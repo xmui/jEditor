@@ -161,10 +161,13 @@ const Export = {
         if (this.isOpen()) this.render();
     },
 
-    // The photos Copies would export
+    // The photos Copies would export. All, the starred and the edited are
+    // the project's own: not the copies exported into it before (the
+    // selected are whatever is selected)
     copies() {
-        const files = this.app.files;
         if (this.which === 'selected' && this.files) return this.files;
+        const into = this.copiesFolders();
+        const files = into.length ? this.app.files.filter(f => !into.some(d => (f.relPath || '').toLowerCase().startsWith(d + '/'))) : this.app.files;
         if (this.which === 'star') return files.filter(f => Flags.has(f, 'star'));
         if (this.which === 'edited') return files.filter(f => f._edit);
         return files;
@@ -347,7 +350,11 @@ const Export = {
         if (!this.QUALITIES.includes(this.custom.quality)) this.custom.quality = this.QUALITIES.reduce((a, b) => Math.abs(b - this.custom.quality) < Math.abs(a - this.custom.quality) ? b : a);
         for (const k of this.SET) this[k] = this.custom[k];
         if (this.codecs === false && Codec.of('x.' + this.format)) this.format = 'png';
-        this.leaveOut = saved.leaveOut !== false;
+        // Copies in the project are listed in it, as photos of its own,
+        // unless the menu says to leave them out (the owner, 2.0.0: "if u
+        // export photos into the same folder or a folder inside the project
+        // they should show up")
+        this.leaveOut = saved.leaveOut === true;
         this.reveal = saved.reveal === true;
         this.preview = saved.preview === true; // off to start with
         this.folder = null; // named after the project (or the preset) until it's typed
@@ -610,6 +617,21 @@ const Export = {
         try { localStorage.setItem(this.LEFT_OUT, JSON.stringify(all)); } catch (e) { /* private */ }
         this._leftOut = null;
     },
+    // The folders in a project copies were exported into ('mine export',
+    // 'sub/deep'), lower case, kept per project as the left-out ones are
+    INTO: 'jeditor-export-into',
+    copiesFolders() {
+        try { return (JSON.parse(localStorage.getItem(this.INTO) || '{}') || {})[this.projectKey()] || []; } catch (e) { return []; }
+    },
+    addCopiesFolder(path) {
+        let all = {};
+        try { all = JSON.parse(localStorage.getItem(this.INTO) || '{}') || {}; } catch (e) { /* none */ }
+        const k = this.projectKey(), p = path.toLowerCase();
+        const list = all[k] || [];
+        if (!list.includes(p)) all[k] = [...list, p];
+        try { localStorage.setItem(this.INTO, JSON.stringify(all)); } catch (e) { /* private */ }
+    },
+
     // (asked for each folder listed: from a copy, read once per project)
     isLeftOut(name) {
         if (!this.app) return false;
@@ -707,6 +729,17 @@ const Export = {
         }
     },
 
+    // A folder's place in the open project (['Sub', 'Smith export']), or
+    // null when it isn't in it
+    async inProject(dir) {
+        const root = this.app.dirHandle;
+        if (!root || !dir || typeof root.resolve !== 'function') return null;
+        try {
+            const parts = await root.resolve(dir);
+            return parts && parts.length ? parts : null;
+        } catch (e) { return null; }
+    },
+
     async go() {
         if (!this.ready) return;
         const app = this.app;
@@ -721,7 +754,7 @@ const Export = {
             this.close();
             if (pick) await Disc.burn(pick, path, label, { saveEdits, eject });
         } else {
-            const list = this.copies();
+            let list = this.copies();
             const folder = this.folderName().trim();
             let dir = null, where = `"${folder}"`, drive = null;
             try {
@@ -742,6 +775,17 @@ const Export = {
             } catch (e) {
                 UI.alert({ title: 'Couldn\'t export there', message: e.message });
                 return;
+            }
+            // Into the project (a folder in it chosen, or in it by name):
+            // the copies are listed as its photos, so a folder of theirs
+            // left out before is listed again. Remembered as a copies'
+            // folder, so the next export of all of them doesn't copy them
+            const inside = await this.inProject(dir);
+            if (inside) {
+                const at = inside.join('/');
+                if (!(this.where === 'project' && this.leaveOut)) for (const name of inside) if (Export.isLeftOut(name)) Export.setLeftOut(name, false);
+                Export.addCopiesFolder(at);
+                list = list.filter(f => !(f.relPath || '').toLowerCase().startsWith(at.toLowerCase() + '/'));
             }
             const eject = this.eject;
             const opts = { maxEdge: this.size || 0, dir, where, format: this.format, quality: this.quality, meta: this.meta, colour: this.colour,
