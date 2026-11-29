@@ -17,6 +17,7 @@ const CHANGELOG = [
         // Each fix that lands on beta adds its line here.
         version: '2.0.1', date: '2026-11-29',
         items: [
+            'Beta builds come less often, each with more in it: a new beta comes out when there\'s something ready to try, not with every change.'
         ]
     },
     {
