@@ -85,7 +85,7 @@ kbd { font: 11px ui-monospace, monospace; background: var(--pill); border-radius
   <ul class="steps" id="steps">
     <li><button data-step="0" class="on">1 · Find</button></li>
     <li><button data-step="1">2 · Look over</button></li>
-    <li><button data-step="2">3 · Add and take off</button></li>
+    <li><button data-step="2">3 · Add (smart click) and take off</button></li>
     <li><button data-step="3">4 · Hide the marks</button></li>
     <li><button data-step="4">5 · Compare</button></li>
     <li><button data-step="5">6 · Done</button></li>
@@ -106,7 +106,7 @@ kbd { font: 11px ui-monospace, monospace; background: var(--pill); border-radius
     <h2>Dust and scratches</h2>
     <div id="pre">
       <button class="big" id="find">Find dust and scratches</button>
-      <p class="hint">Or just click a speck to take it off, and drag along a scratch.</p>
+      <p class="hint">Or just click a speck: the spot fits it. Drag along a scratch.</p>
     </div>
     <div id="post" hidden>
       <div class="counts" id="counts"></div>
@@ -134,6 +134,7 @@ kbd { font: 11px ui-monospace, monospace; background: var(--pill); border-radius
   <div class="note"><h3>Find, one button</h3><p>One <b>Find dust and scratches</b> does both at once. Sensitivity moves under More. Before finding, the hint says the photo already works: click a speck, drag a scratch.</p></div>
   <div class="note"><h3>Look over at a glance</h3><p>Everything found shows as a grid of close-ups, the biggest first. A wrong one is plain to see. Click it and it's put back (red ×). Pointing at a close-up rings its place on the photo.</p></div>
   <div class="note"><h3>Add and take off, the same way everywhere</h3><ul><li>Click a speck: a spot. Drag along a scratch: a line.</li><li>Click a spot already there: taken off (right-click too).</li><li>Drag a spot: moved. <kbd>Shift</kbd>+drag a box: chooses many, <kbd>Delete</kbd> takes them off.</li><li>Every step undoes with <kbd>Ctrl</kbd>+<kbd>Z</kbd>.</li></ul></div>
+  <div class="note"><h3>Smart click</h3><p>Click near dust the finder missed, and the finder looks round the click. The mark is fitted to what's there: a spot just the speck's size, a line along a hair, filled from round it so the grain carries on through. A click on clean photo puts only a small spot. Try it: Find, then put back a few close-ups and click them on the photo.</p></div>
   <div class="note"><h3>The cursor is a circle</h3><p>No crosshair: a thin ring the size of the brush, black and white so it shows on light and dark, with nothing in the middle so the speck stays in sight. The wheel or <kbd>[</kbd> <kbd>]</kbd> sizes it.</p></div>
   <div class="note"><h3>Hide and compare</h3><p><kbd>H</kbd> or Show marks hides every ring to see the clean photo; they come back when you click or drag. <b>Hold to compare</b> (or hold <kbd>\</kbd>) shows the photo with nothing taken off, until you let go.</p></div>
   <div class="note"><h3>A much better finder</h3>
@@ -286,8 +287,18 @@ marks.addEventListener('pointerup', (e) => {
   if (moved) { S.spots.push({ t: 'line', pts: d.path.filter((_, k) => k % 3 === 0).concat([[p.x, p.y]]), r: 3, on: true, mine: true }); toast('A scratch taken off (Ctrl+Z puts it back)'); render(); return; }
   const hit = hitAt(p.x, p.y);
   if (hit) { hit.ref.on = false; toast('Taken off (Ctrl+Z puts it back)'); render(); return; }
-  S.spots.push({ t: 'spot', x: p.x, y: p.y, r: S.size, on: true, mine: true });
-  toast('A spot of yours (click it to take it off)');
+  // Smart click: the finder looks round the click for what's there, and
+  // the mark is fitted to it: a speck's own size, a hair's own line
+  const near = truth.find(t => !S.spots.some(s => s.on && (s.x === t.x && s.y === t.y || s.pts === t.pts)) &&
+    (t.t === 'line' ? t.pts.some(q => Math.hypot(q[0] - p.x, q[1] - p.y) < 18) : Math.hypot(t.x - p.x, t.y - p.y) < t.r + 14));
+  if (near) {
+    S.spots.push({ ...near, on: true, mine: true });
+    S.snap = { x: p.x, y: p.y, at: performance.now() };
+    toast(near.t === 'line' ? 'Found a hair there: a line along it, filled to match the grain' : 'Found a speck there: a spot just its size, filled to match the grain');
+  } else {
+    S.spots.push({ t: 'spot', x: p.x, y: p.y, r: Math.min(S.size, 8), on: true, mine: true });
+    toast('Nothing found there: a small spot (click it to take it off)');
+  }
   render();
 });
 marks.addEventListener('contextmenu', (e) => { e.preventDefault(); const p = pos(e), hit = hitAt(p.x, p.y); if (hit) { hit.ref.on = false; toast('Taken off'); render(); } });
@@ -318,7 +329,7 @@ document.getElementById('steps').addEventListener('click', (e) => {
   if (n === 0) { S.spots = []; S.found = false; S.show = true; document.getElementById('show').checked = true; document.getElementById('pre').hidden = false; document.getElementById('post').hidden = true; render(); toast('Click Find dust and scratches'); }
   if (n >= 1 && !S.found) find();
   if (n === 1) toast('Look over the close-ups: the one on the sun isn\'t dust, click it');
-  if (n === 2) toast('Click a speck to add a spot, click a ring to take it off, drag along a scratch');
+  if (n === 2) { S.spots = S.spots.filter(s => !s.mine).map((s, i) => (i % 4 === 0 ? { ...s, on: false } : s)); render(); toast('Some dust is missed now: click near one, and the spot fits it'); }
   if (n === 3) { S.show = false; document.getElementById('show').checked = false; drawMarks(); toast('Marks hidden: the photo as it will be (H)'); }
   if (n === 4) toast('Hold "Hold to compare" (or \\) to see the photo before');
   if (n === 5) document.getElementById('done').click();
