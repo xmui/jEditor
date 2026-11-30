@@ -50,7 +50,24 @@ const Adjust = {
             if (this.busy) return;
             fn();
         });
-        bind('adj-before', () => this.toggleBefore());
+        bind('adj-before', () => {
+            // (held: let go of, it's After again, and the click that ends the hold doesn't count)
+            if (this._beforeHeld) { this._beforeHeld = false; return; }
+            this.toggleBefore();
+        });
+        // Held down, Before shows till it's let go (as \ held does)
+        const beforeBtn = this.el('adj-before');
+        beforeBtn.addEventListener('pointerdown', (e) => {
+            if (e.button !== 0 || this.before) return;
+            clearTimeout(this._beforeHold);
+            this._beforeHold = setTimeout(() => { this._beforeHeld = true; this.toggleBefore(true); }, this.HOLD_MS);
+        });
+        const letGo = () => {
+            clearTimeout(this._beforeHold);
+            if (this._beforeHeld && this.before) this.toggleBefore(false);
+        };
+        beforeBtn.addEventListener('pointerup', letGo);
+        beforeBtn.addEventListener('pointerleave', () => { letGo(); this._beforeHeld = false; });
         // Done, in the file's pill: back to Photos, what's done is kept (Enter)
         bind('adj-done', () => { if (this.ready && !this.busy) Modes.go('photos'); });
         bind('adj-reset', () => this.reset());

@@ -368,7 +368,9 @@ const PROJECT = `
                 out.line = spots().length === 4 && spots()[3].t === 'line';
                 // Several chosen: Shift-click two, Delete takes both off as one step
                 step = 'several';
-                click(160, 240);
+                // (the line just drawn is chosen: start from none)
+                AdjustSpots.sel = -1;
+                click(160, 240, { shiftKey: true });
                 click(320, 120, { shiftKey: true });
                 out.chosen = AdjustSpots.chosen().length;
                 out.deleteLabel = document.getElementById('adj-spot-delete').textContent;
@@ -377,7 +379,8 @@ const PROJECT = `
                 await Adjust.undo();
                 out.undone = spots().length === 4 && AdjustSpots.chosen().length === 0;
                 // Shift-click again leaves one out
-                click(160, 240);
+                AdjustSpots.sel = -1;
+                click(160, 240, { shiftKey: true });
                 click(320, 120, { shiftKey: true });
                 click(160, 240, { shiftKey: true });
                 out.leftOut = AdjustSpots.chosen().length === 1 && AdjustSpots.current() === spots().find(s => Math.abs(s.x - 320 / W) < 0.01);
@@ -398,6 +401,27 @@ const PROJECT = `
                 out.hiddenWorks = spots().length === n0 + 1;
                 pressKey('h');
                 out.shownAgain = AdjustSpots.show && document.getElementById('adj-restore-show').checked;
+                // In Restore a click on a spot takes it off (one step)
+                step = 'click off';
+                const n1 = spots().length;
+                click(480, 120);
+                out.clickOff = spots().length === n1 - 1;
+                await Adjust.undo();
+                out.clickOffUndo = spots().length === n1;
+                // The cursor is a ring drawn on the photo, not the system's crosshair
+                out.cursor = getComputedStyle(ov).cursor;
+                // Before, held down on its button: Before till it's let go
+                step = 'before button';
+                const bb = document.getElementById('adj-before');
+                bb.dispatchEvent(new PointerEvent('pointerdown', { button: 0, bubbles: true }));
+                await sleep(Adjust.HOLD_MS + 100);
+                out.btnHeld = Adjust.before;
+                bb.dispatchEvent(new PointerEvent('pointerup', { button: 0, bubbles: true }));
+                bb.click();
+                out.btnLetGo = !Adjust.before;
+                bb.click();
+                out.btnTap = Adjust.before;
+                bb.click();
                 // Before: a tap of \ toggles it; held, it's Before till let go
                 step = 'before';
                 const up = (k) => window.dispatchEvent(new KeyboardEvent('keyup', { key: k, bubbles: true }));
@@ -422,7 +446,79 @@ const PROJECT = `
         check('spots: H hides every mark (Show marks off in both tools) and shows them again; spots still go on while hidden',
             !!r.hidden && r.hidden[0] === false && r.hidden[1] && r.hidden[2] === 0 && !r.hidden[3] && !r.hidden[4] && r.hiddenWorks && r.shownAgain, JSON.stringify(r));
         check('adjust: a tap of \\ toggles Before; held, Before shows till it\'s let go', r.tap && r.tapOff && r.held && r.letGo, JSON.stringify(r));
+        check('spots: in Restore a click on a spot takes it off (Ctrl+Z puts it back); the cursor is a ring, not a crosshair', r.clickOff && r.clickOffUndo && r.cursor === 'none', JSON.stringify(r));
+        check('adjust: the Before button held down shows Before till it\'s let go; a click still toggles it', r.btnHeld && r.btnLetGo && r.btnTap, JSON.stringify(r));
         check('spots editing: no JS errors', issues.errors.length === 0, issues.errors.join('; '));
+        await page.close();
+    }
+
+    // ---- Smart click, one Find, and looking over what was found ----
+    if (wanted('spots-smart')) {
+        console.log('smart click, Find dust and scratches, the look-over grid (adjust-spots.js, retouch.js)');
+        const { page, issues } = await open();
+        const r = await page.evaluate(async () => {
+            let step = 'start';
+            try {
+                const out = {};
+                const W = 900, H = 600;
+                // A smooth scan with a big speck, a small one and a hair
+                const c = scene(W, H, { specks: [{ x: 200, y: 200, r: 9, color: '#111' }, { x: 650, y: 420, r: 4, color: '#111' }] });
+                const g = c.getContext('2d');
+                g.strokeStyle = '#151515'; g.lineWidth = 1.5;
+                g.beginPath(); g.moveTo(420, 150); g.bezierCurveTo(440, 170, 450, 190, 470, 196); g.stroke();
+                await openProject('smart', { 'a.png': await canvasBlob(c) });
+                app.openSingle(app.files[0]);
+                pressKey('e');
+                await until(() => Adjust.ready);
+                Adjust.showPane('restore');
+                await sleep(30);
+                const ov = document.getElementById('adj-spot-overlay');
+                const box = () => ov.getBoundingClientRect();
+                const ptr = (type, x, y, o = {}) => ov.dispatchEvent(new PointerEvent(type, { clientX: box().left + box().width * x / W, clientY: box().top + box().height * y / H, pointerId: 1, bubbles: true, button: 0, ...o }));
+                const click = (x, y, o) => { ptr('pointerdown', x, y, o); ptr('pointerup', x, y, o); };
+                const spots = () => Adjust.a.spots || [];
+                // Smart click a little off the big speck: a spot on it, its size
+                step = 'smart speck';
+                AdjustSpots.size = 1;
+                click(206, 204);
+                const sp = spots()[0];
+                out.speck = !!sp && sp.t === 'heal' && !sp.d && Math.hypot(sp.x * W - 200, sp.y * H - 200) < 4 && sp.r * H >= 9 && sp.r * H < 20;
+                // On the hair: a line along it
+                step = 'smart hair';
+                click(448, 184);
+                const hl = spots()[1];
+                out.hair = !!hl && hl.t === 'line' && hl.pts.length >= 4;
+                // On clean photo: the brush's spot
+                step = 'clean';
+                AdjustSpots.size = 2;
+                click(800, 100);
+                const cl = spots()[2];
+                out.clean = !!cl && Math.abs(cl.r - 0.01) < 0.004;
+                await Adjust.undo(); await Adjust.undo(); await Adjust.undo();
+                // One Find: specks and the hair
+                step = 'find';
+                await AdjustSpots.findDust();
+                const found = spots().filter(s => s.d);
+                out.found = [found.filter(s => s.t !== 'line').length, found.filter(s => s.t === 'line').length];
+                // The look-over grid: a close-up of each; a click puts one back, again takes it off
+                step = 'grid';
+                const grid = document.getElementById('adj-found-grid');
+                const pics = () => [...grid.querySelectorAll('.adj-found-pic')];
+                out.pics = [!grid.classList.contains('hidden'), pics().length === found.length];
+                const n0 = spots().length;
+                pics()[0].click();
+                out.putBack = spots().length === n0 - 1 && pics().length === found.length && pics().filter(b => b.classList.contains('off')).length === 1;
+                pics().find(b => b.classList.contains('off')).click();
+                out.again = spots().length === n0 && !pics().some(b => b.classList.contains('off'));
+                await Adjust.undo();
+                out.undo = spots().length === n0 - 1;
+                return out;
+            } catch (e) { return { error: step + ': ' + e.message + ' ' + e.stack }; }
+        });
+        check('spots: a smart click near a speck puts a spot on it, its size; on a hair a line along it; on clean photo the brush\'s spot', !r.error && r.speck && r.hair && r.clean, JSON.stringify(r));
+        check('spots: one Find takes off the specks and the hair', !!r.found && r.found[0] >= 2 && r.found[1] >= 1, JSON.stringify(r));
+        check('spots: the look-over grid has a close-up of each found; a click puts one back, again takes it off, each a step to undo', !!r.pics && r.pics[0] && r.pics[1] && r.putBack && r.again && r.undo, JSON.stringify(r));
+        check('spots smart: no JS errors', issues.errors.length === 0, issues.errors.join('; '));
         await page.close();
     }
 
