@@ -1063,7 +1063,7 @@ const Retouch = {
     // ---- The dust finder ----
 
     // Box blurs, three passes (about a Gaussian), of a W × H field
-    blur(src, W, H, r) {
+    blur(src, W, H, r, passes = 3) {
         const a = new Float32Array(src), b = new Float32Array(src.length);
         const pass = (from, to, horiz) => {
             const len = horiz ? W : H, lines = horiz ? H : W;
@@ -1078,86 +1078,238 @@ const Retouch = {
                 }
             }
         };
-        for (let i = 0; i < 3; i++) { pass(a, b, true); pass(b, a, false); }
+        for (let i = 0; i < passes; i++) { pass(a, b, true); pass(b, a, false); }
         return a;
     },
 
-    // Specks on a picture (ImageData of the whole photo, any size):
-    // heal spots for them. sensitivity 0–100; size: the biggest speck
-    // looked for, in heights of the photo
-    findDust(img, { sensitivity = 50, maxSize = 0.012, max = 300, keep = [] } = {}) {
+    // How grainy each part of the picture is: the spread of D (detail, the
+    // picture less what's round it) in tiles, robustly (the median of |D|,
+    // so a speck in a tile doesn't count), each tile then the most of it
+    // and its neighbours (an edge or texture raises its tile's bar). → a
+    // function (x, y) → the spread there, as one standard deviation
+    noiseMap(D, W, H, T = 32) {
+        const TW = Math.ceil(W / T), TH = Math.ceil(H / T), BINS = 512, TOP = 0.25;
+        const raw = new Float32Array(TW * TH), hist = new Uint32Array(BINS);
+        for (let ty = 0; ty < TH; ty++) for (let tx = 0; tx < TW; tx++) {
+            hist.fill(0);
+            let n = 0;
+            for (let y = ty * T; y < Math.min(H, ty * T + T); y++) for (let x = tx * T; x < Math.min(W, tx * T + T); x++) {
+                hist[Math.min(BINS - 1, Math.floor(Math.abs(D[y * W + x]) / TOP * BINS))]++;
+                n++;
+            }
+            let k = 0, c = 0;
+            while (k < BINS - 1 && c + hist[k] < n / 2) c += hist[k++];
+            raw[ty * TW + tx] = (k + 0.5) / BINS * TOP * 1.4826;
+        }
+        const map = new Float32Array(TW * TH);
+        for (let ty = 0; ty < TH; ty++) for (let tx = 0; tx < TW; tx++) {
+            // its own, and a little of the busiest neighbour
+            let m = 0;
+            for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+                const x = tx + dx, y = ty + dy;
+                if (x >= 0 && y >= 0 && x < TW && y < TH) m = Math.max(m, raw[y * TW + x]);
+            }
+            map[ty * TW + tx] = Math.max(raw[ty * TW + tx], m * 0.6);
+        }
+        return (x, y) => map[Math.min(TH - 1, (y / T) | 0) * TW + Math.min(TW - 1, (x / T) | 0)];
+    },
+
+    // Specks and hairs on a picture (ImageData of the whole photo, any
+    // size): a heal spot on each speck, a line along each hair. sensitivity
+    // 0–100; maxSize: the biggest speck looked for, in heights of the photo
+    //
+    // A speck is a small blob much darker or lighter than what's round it,
+    // by more than the picture's own grain and texture there (noiseMap): the
+    // picture is softened a little first, so film grain's clumps don't
+    // stand out, and each blob is judged as a whole (its contrast against
+    // the grain, for its size). A hair is a thin, curled mark on a smooth
+    // part, standing out the same way, that isn't the edge of anything
+    // (what's either side of it is alike).
+    findDust(img, { sensitivity = 50, maxSize = 0.016, max = 300, keep = [] } = {}) {
         const W = img.width, H = img.height, n = W * H;
         const Y = this.luma(img);
         // What's round each pixel, a little bigger than the biggest speck
-        const r = Math.max(2, Math.round(maxSize * H * 1.2));
-        const B = this.blur(Y, W, H, r);
-        // How busy it is round there (texture, edges): a wider look
-        const Y2 = new Float32Array(n);
-        for (let i = 0; i < n; i++) { const d = Y[i] - B[i]; Y2[i] = d * d; }
-        const V = this.blur(Y2, W, H, r * 2);
-        const sens = Math.min(100, Math.max(0, sensitivity)) / 100;
-        const thr = 0.11 - 0.075 * sens;          // how much darker or lighter
-        const busy = 4.2 - 1.6 * sens;            // and how far above the texture
-        const mark = new Uint8Array(n);
-        for (let i = 0; i < n; i++) {
-            const d = Math.abs(Y[i] - B[i]);
-            if (d > thr && d > busy * Math.sqrt(V[i])) mark[i] = Y[i] < B[i] ? 1 : 2;
-        }
-        // Joined into specks
-        const seen = new Int32Array(n).fill(-1);
-        const found = [];
         const maxPx = Math.max(2, maxSize * H);
+        const r = Math.max(2, Math.round(maxPx * 1.2));
+        const B = this.blur(Y, W, H, r);
+        // Softened a little (3 × 3): the grain's clumps evened out
+        const S = this.blur(Y, W, H, 1, 1);
+        const D = new Float32Array(n);
+        for (let i = 0; i < n; i++) D[i] = S[i] - B[i];
+        // The grain: what's left of the softened picture less a little
+        // wider blur of it (fine, so the scene's own shapes hardly count)
+        const S2 = this.blur(S, W, H, 2, 1), E = new Float32Array(n);
+        for (let i = 0; i < n; i++) E[i] = S[i] - S2[i];
+        // (as D sees it: the grain spreads 1.8 times as far there)
+        const sigE = this.noiseMap(E, W, H), sigma = (x, y) => sigE(x, y) * 1.8;
+        const sens = Math.min(100, Math.max(0, sensitivity)) / 100;
+        // Measured on the dust kit (test/dust.test.js)
+        const thr = 0.08 - 0.05 * sens;      // how much darker or lighter, at least
+        const k = 7 - 3 * sens;              // and how many times the grain there
+        const mark = new Uint8Array(n);
+        for (let y = 0; y < H; y++) {
+            for (let x = 0; x < W; x++) {
+                const i = y * W + x, d = D[i];
+                if (Math.abs(d) > Math.max(thr * 1.4, k * 0.5 * sigma(x, y))) mark[i] = d < 0 ? 1 : 2;
+            }
+        }
+        // Joined into blobs
+        const seen = new Uint8Array(n);
+        const found = [];
         const stack = [];
+        const pixels = [];
+        const longest = maxPx * 6;
         for (let i0 = 0; i0 < n; i0++) {
-            if (!mark[i0] || seen[i0] >= 0) continue;
+            if (!mark[i0] || seen[i0]) continue;
             const kind = mark[i0];
-            let area = 0, sx = 0, sy = 0, minX = W, minY = H, maxX = 0, maxY = 0, contrast = 0;
+            let area = 0, sx = 0, sy = 0, sxx = 0, syy = 0, sxy = 0, minX = W, minY = H, maxX = 0, maxY = 0, sum = 0, peak = 0;
+            pixels.length = 0;
             stack.push(i0);
-            seen[i0] = i0;
+            seen[i0] = 1;
+            let tooBig = false;
             while (stack.length) {
                 const i = stack.pop();
                 const x = i % W, y = (i - x) / W;
-                area++; sx += x; sy += y;
+                area++; sx += x; sy += y; sxx += x * x; syy += y * y; sxy += x * y;
                 if (x < minX) minX = x; if (x > maxX) maxX = x;
                 if (y < minY) minY = y; if (y > maxY) maxY = y;
-                contrast += Math.abs(Y[i] - B[i]);
-                if (area > maxPx * maxPx * 4) continue; // too big: stop growing
+                const a = Math.abs(D[i]);
+                sum += a;
+                if (a > peak) peak = a;
+                if (pixels.length < 4000) pixels.push(i);
+                if (area > longest * longest) { tooBig = true; continue; }
                 for (let dy = -1; dy <= 1; dy++) {
                     for (let dx = -1; dx <= 1; dx++) {
                         const xx = x + dx, yy = y + dy;
                         if (xx < 0 || yy < 0 || xx >= W || yy >= H) continue;
                         const j = yy * W + xx;
-                        if (mark[j] === kind && seen[j] < 0) { seen[j] = i0; stack.push(j); }
+                        if (mark[j] === kind && !seen[j]) { seen[j] = 1; stack.push(j); }
                     }
                 }
             }
-            const bw = maxX - minX + 1, bh = maxY - minY + 1;
-            const big = Math.max(bw, bh);
-            if (big > maxPx * 2 || area > maxPx * maxPx * 3) continue;   // a thing, not a speck
-            if (big > 3 && area < big * 0.6) continue;                   // a thin line: an edge
+            if (tooBig) continue;
+            const bw = maxX - minX + 1, bh = maxY - minY + 1, big = Math.max(bw, bh);
             const cx = sx / area + 0.5, cy = sy / area + 0.5;
-            // On an edge of the photo's own (what's round it changes fast): left
-            const gi = Math.min(n - 1, Math.round(cy - 0.5) * W + Math.round(cx - 0.5));
+            const g = sigma(cx, cy);
+            // As a whole, against the grain: its contrast summed over it is
+            // what a blob of grain that size could hardly add up to
+            const snr = sum / (Math.max(g, 0.004) * Math.sqrt(area));
+            if (peak < thr || peak < k * g || snr < k * 1.6) continue;
+            // How fast what's round it changes (a hair is only looked for
+            // on a smooth part)
             const xl = Math.max(0, Math.round(cx - 0.5) - r), xr = Math.min(W - 1, Math.round(cx - 0.5) + r);
             const yt = Math.max(0, Math.round(cy - 0.5) - r), yb = Math.min(H - 1, Math.round(cy - 0.5) + r);
-            const grad = Math.max(Math.abs(B[Math.round(cy - 0.5) * W + xr] - B[Math.round(cy - 0.5) * W + xl]), Math.abs(B[yb * W + Math.round(cx - 0.5)] - B[yt * W + Math.round(cx - 0.5)]));
-            if (grad > thr * 1.5 || !isFinite(B[gi])) continue;
+            const row = Math.min(H - 1, Math.round(cy - 0.5)) * W, col = Math.min(W - 1, Math.round(cx - 0.5));
+            const grad = Math.max(Math.abs(B[row + xr] - B[row + xl]), Math.abs(B[yb * W + col] - B[yt * W + col]));
+            if (!isFinite(grad)) continue;
+            // Its shape: how much longer than wide (the spread's two ways)
+            const vx = sxx / area - (sx / area) ** 2, vy = syy / area - (sy / area) ** 2, vxy = sxy / area - (sx / area) * (sy / area);
+            const h1 = (vx + vy) / 2, h2 = Math.sqrt(((vx - vy) / 2) ** 2 + vxy * vxy);
+            const thin = big > 4 && (h1 + h2) > 6 * Math.max(0.05, h1 - h2);
+            if (thin) {
+                // A hair: long and thin, on a smooth part (not an edge)
+                if (big < maxPx * 1.2 || big > longest || grad > thr * 1.2 || g > thr * 0.6) continue;
+                const hair = this.hairLine(pixels, W, H);
+                if (hair) found.push({ hair, score: sum * 2 });
+                continue;
+            }
+            if (big > maxPx * 2 || area > maxPx * maxPx * 3) continue;   // a thing, not a speck
+            // Darker (or lighter) than even the darkest (lightest) of what's
+            // round it: dust. Next to an edge of the photo's own, what's
+            // marked is only its darker side, as dark as the ring's dark part
+            const ring = this.ringGap(S, W, H, cx, cy, Math.hypot(bw, bh) / 2 + 2, kind === 1 ? -1 : 1, pixels);
+            if (ring < Math.max(thr * 0.8, k * 0.6 * g)) continue;
             const rad = Math.max(1.2, Math.hypot(bw, bh) / 2 * 1.35 + 1);
-            found.push({ x: cx / W, y: cy / H, r: rad / H, score: contrast * Math.sqrt(area) });
+            found.push({ x: cx / W, y: cy / H, r: rad / H, score: sum * Math.sqrt(area) });
         }
         found.sort((a, b) => b.score - a.score);
         const out = [];
         const avoid = keep.slice();
+        const covered = (x, y, r) => avoid.some(s => s.t === 'line'
+            ? s.pts && this.nearLine(s.pts, x, y, W, H) < (s.r + r) * H
+            : Math.hypot((s.x - x) * W, (s.y - y) * H) < Math.max(s.r, r) * H);
         for (const f of found) {
             if (out.length >= max) break;
+            if (f.hair) {
+                const { pts, half } = f.hair;
+                if (covered(pts[0], pts[1], half / H)) continue;
+                const s = { t: 'line', x: pts[0], y: pts[1], sx: pts[0], sy: pts[1], r: Math.max(this.MIN_R, half / H), f: 0.3, o: 1, pts, d: 1 };
+                out.push(s);
+                avoid.push(s);
+                continue;
+            }
             // Already covered by a spot there
-            if (avoid.some(s => Math.hypot((s.x - f.x) * W, (s.y - f.y) * H) < Math.max(s.r, f.r) * H)) continue;
+            if (covered(f.x, f.y, f.r)) continue;
             const r0 = Math.min(this.MAX_R, Math.max(this.MIN_R, f.r, 1.5 / H));
-            const src = this.autoSource(Y, W, H, f.x, f.y, r0, avoid.concat(out));
+            const src = this.autoSource(Y, W, H, f.x, f.y, r0, avoid.concat(out).filter(s => s.t !== 'line'));
             const s = { t: 'heal', x: f.x, y: f.y, r: r0, sx: src.sx, sy: src.sy, f: 0.35, o: 1, d: 1 };
             out.push(s);
             avoid.push(s);
         }
         return out;
+    },
+
+    // How far a blob stands out from the ring round it (radius R): its
+    // core (the strongest third of it) against the ring's own darkest fifth
+    // for a dark one (sign -1), lightest for a light one (sign 1)
+    ringGap(S, W, H, cx, cy, R, sign, pixels) {
+        const core = pixels.map(i => S[i] * sign).sort((a, b) => b - a);
+        const n = Math.max(1, Math.ceil(core.length / 3));
+        let c = 0;
+        for (let k = 0; k < n; k++) c += core[k];
+        c /= n;
+        const ring = [];
+        for (const rr of [R, R + 1.5]) {
+            const m = Math.max(16, Math.round(rr * 6));
+            for (let k = 0; k < m; k++) {
+                const a = k / m * Math.PI * 2, x = Math.round(cx - 0.5 + Math.cos(a) * rr), y = Math.round(cy - 0.5 + Math.sin(a) * rr);
+                if (x < 0 || y < 0 || x >= W || y >= H) continue;
+                ring.push(S[y * W + x] * sign);
+            }
+        }
+        if (!ring.length) return 0;
+        ring.sort((a, b) => b - a);
+        const top = ring[Math.floor(ring.length * 0.2)];
+        return c - top;
+    },
+
+    // A hair's pixels → a line along it ({ pts in 0–1, half its width in
+    // px }), or null: in order along its long way, a point every few pixels
+    hairLine(pixels, W, H) {
+        let mx = 0, my = 0;
+        for (const i of pixels) { mx += i % W; my += (i / W) | 0; }
+        mx /= pixels.length; my /= pixels.length;
+        let sxx = 0, syy = 0, sxy = 0;
+        for (const i of pixels) { const dx = i % W - mx, dy = ((i / W) | 0) - my; sxx += dx * dx; syy += dy * dy; sxy += dx * dy; }
+        const ang = 0.5 * Math.atan2(2 * sxy, sxx - syy), ux = Math.cos(ang), uy = Math.sin(ang);
+        // binned along it: the middle of each bin
+        const along = pixels.map(i => { const x = i % W + 0.5, y = ((i / W) | 0) + 0.5; return [(x - mx) * ux + (y - my) * uy, x, y]; });
+        along.sort((a, b) => a[0] - b[0]);
+        const len = along[along.length - 1][0] - along[0][0];
+        if (len < 4) return null;
+        const step = 3, bins = [];
+        for (const [t, x, y] of along) {
+            const b = Math.floor((t - along[0][0]) / step);
+            (bins[b] || (bins[b] = [])).push([x, y]);
+        }
+        const P = bins.filter(Boolean).map(b => [b.reduce((s, p) => s + p[0], 0) / b.length, b.reduce((s, p) => s + p[1], 0) / b.length]);
+        if (P.length < 2) return null;
+        // a curl folds back on itself: not a hair this can follow
+        const width = pixels.length / Math.max(1, len);
+        if (width > 4) return null;
+        const pts = this.simplify(P, 0.6, this.LINE_POINTS).flatMap(([x, y]) => [x / W, y / H]);
+        return { pts, half: width / 2 + 1.2 };
+    },
+
+    // How far (x, y) (0–1) is from a line's points (0–1), in px
+    nearLine(pts, x, y, W, H) {
+        let d = Infinity;
+        for (let k = 0; k + 3 < pts.length; k += 2) {
+            const ax = pts[k] * W, ay = pts[k + 1] * H, bx = pts[k + 2] * W, by = pts[k + 3] * H;
+            const dx = bx - ax, dy = by - ay, l2 = dx * dx + dy * dy || 1;
+            const t = Math.max(0, Math.min(1, ((x * W - ax) * dx + (y * H - ay) * dy) / l2));
+            d = Math.min(d, Math.hypot(x * W - ax - dx * t, y * H - ay - dy * t));
+        }
+        return d;
     }
 };
