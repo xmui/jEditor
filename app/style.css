@@ -14042,6 +14042,16 @@ body.has-unsaved[data-view="single"]:not(:has(:is(#adjust-editor, #paint-editor)
 .tile-edit.unsaved {
     background: var(--unsaved);
 }
+/* Show on thumbnails (View menu, Settings): a mark not wanted isn't shown.
+   Unsaved off, an unsaved edit's dot is the plain edited one */
+.no-mark-flags .tile-flags,
+.no-mark-edited .tile-edit:not(.unsaved),
+.no-mark-edited.no-mark-unsaved .tile-edit {
+    display: none;
+}
+.no-mark-unsaved .tile-edit.unsaved {
+    background: var(--on-photo-text);
+}
 /* A selected tile's check sits in that corner: the dot beside it, so the
    photos chosen to save or export still show it (the design review) */
 .grid-item.selected > .tile-edit {

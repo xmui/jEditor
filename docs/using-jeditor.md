@@ -45,7 +45,7 @@ jEditor keeps an eye on the open folder. Photos a scanner saves into the order s
 Mark photos while you work through an order:
 
 - `P` picks a photo and `X` rejects it (a rejected tile dims; a pick takes the reject off), `Shift+X` marks it as needing a rescan, `1`–`5` give it a color label (red, yellow, green, blue, purple; the same key again takes it off) and `U` clears them all. Search finds them with `is:picked` and `is:rejected`. In the grid they apply to the selection, in single view to the photo shown. They're also at the top of the right-click menu, and `Ctrl+Z` undoes them.
-- Flags show on the grid tiles, the film strip and beside the file name.
+- Flags show on the grid tiles, the film strip and beside the file name. **View → Show on thumbnails** (or Settings → Toolbar & keys → Show on thumbnails) turns each mark on the thumbnails on or off: **Flags**, **Edited** (the dot on an edited photo) and **Unsaved** (the dot's amber while an edit isn't saved or exported). All are on to start with. A hidden mark is only not shown: flags, search and filters work as ever.
 - The **Flags** section at the bottom of the folder list counts each flag. Click one to show only those photos (click again, or the × on the chip in the folder pill, to show everything). `Ctrl+A` then selects just them, ready for **Move to…**, **Export** (under ⋯ on the selection bar) or **Delete**: moving every "needs rescan" photo into a Rescan folder takes two clicks and `M`.
 - Right-click a flag in the list to **Copy list of names** or **Save list as text…**: one path per line, for whoever is on the scanner.
 
