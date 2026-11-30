@@ -247,7 +247,7 @@ const PHOTO_SCENES = fs.readFileSync(path.join(__dirname, 'scenes.js'), 'utf8');
             out.closed = !app.isWhatsNewOpen();
             out.inMore = app.uiPrefs.placement.whatsnew === 'more' && !!app.headerButton('whatsnew');
             // Shown by itself only on the first 2.x after 1.x
-            out.first = [Highlights.firstTime('1.51.0', '2.0.0'), Highlights.firstTime('2.0.0', '2.1.0'), Highlights.firstTime(null, '2.0.0'), Highlights.firstTime('1.50.1', '1.51.0')].join();
+            out.first = [Highlights.firstTime('1.51.0', '2.0.0'), Highlights.firstTime('2.0.0', '2.1.0'), Highlights.firstTime(null, '2.0.0'), Highlights.firstTime('1.50.1', '1.51.0'), Highlights.firstTime('2.0.0', '2.0.1'), Highlights.firstTime('1.51.0', '2.0.1')].join();
             // In a theme: the list, as before
             document.documentElement.dataset.skin = 'test';
             app.openWhatsNew();
@@ -312,7 +312,7 @@ const PHOTO_SCENES = fs.readFileSync(path.join(__dirname, 'scenes.js'), 'utf8');
         check("What's new's last card counts the changelog's 2.0 lines by kind (big, polish), every line has a kind, and See all gives the total",
             !!r.counts && r.counts[0] === r.counts[1] && r.counts[2] && r.counts[3] && r.counts[4] === r.counts[5] && r.lastBtns.startsWith(`See all ${r.counts[4]} changes`), JSON.stringify([r.counts, r.lastBtns]));
         check("What's new's cards: keys as key caps; Show me only with a folder open; the start card offers the tour", r.keysShown && r.noShow && r.tourBtn, JSON.stringify(r));
-        check("What's new's cards come by themselves only on the first 2.x after 1.x", r.first === 'true,false,false,false', r.first);
+        check("What's new's cards come by themselves only on the first 2.x after 1.x (not again for a patch, 2.0.1; yes from 1.x straight to it)", r.first === 'true,false,false,false,false,true', r.first);
         check("in a theme What's new is the list; Show me is one stop of the tour, with Done", r.themeList && r.spot && r.spotEnds, JSON.stringify(r));
         check("What's New lists every version, this one marked", r.open && r.sections === log.length && r.firstIsCurrent, JSON.stringify(r));
         check("What's New shows `keys` as key caps", r.keys > 0 && r.noRawBackticks);

@@ -13,6 +13,14 @@
 
 const CHANGELOG = [
     {
+        // A patch: fixes only (no 2.0 cards again: Highlights.firstTime).
+        // Each fix that lands on beta adds its line here.
+        version: '2.0.1', date: '2026-11-29',
+        items: [
+            'Beta builds come less often, each with more in it: a new beta comes out when there\'s something ready to try, not with every change.'
+        ]
+    },
+    {
         version: '2.0.0', date: '2026-11-26',
         items: [
             { polish: 'On macOS 26, Adjust and Paint have one row at the top, as Photos does: the Mac\'s own toolbar has their buttons (Before and after in Adjust, Undo and Redo in Paint), Settings, ⋯ and Done, with the photo\'s name as its title, so the photo gets the room their second row took. The sidebar\'s button is beside the window\'s buttons in every mode.' },

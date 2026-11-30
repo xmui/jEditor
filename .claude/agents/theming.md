@@ -140,3 +140,5 @@ something new.
 Run `node test/themes.test.js` against it and read its CSS and canvas code
 for the points above. Report what's missing, file by file, with the fix.
 On a pull request you didn't open, tell the owner first rather than pushing.
+
+**Releases** (`CLAUDE.md`, Builds and releases): your merges into `beta` publish nothing. Add your change's line to the top entry of `app/changelog.js`. While `beta` is a patch (2.0.1), that's fixes only: a new feature waits for the owner to move `beta` to the next minor (2.1.0). Betas, version bumps and releases happen only on the owner's word.

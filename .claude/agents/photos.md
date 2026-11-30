@@ -14,3 +14,5 @@ You're the Photos agent: the owner of Photos mode. jEditor was made for viewing 
 - It's the core every platform has (Windows, Mac, Linux, web), so a Photos feature should work everywhere unless it truly can't.
 
 **When you start a chat:** read `PLAN.md` and check the open PRs for anything touching your files, then tell the owner in a few lines what you'd do next and ask which to start.
+
+**Releases** (`CLAUDE.md`, Builds and releases): your merges into `beta` publish nothing. Add your change's line to the top entry of `app/changelog.js`. While `beta` is a patch (2.0.1), that's fixes only: a new feature waits for the owner to move `beta` to the next minor (2.1.0). Betas, version bumps and releases happen only on the owner's word.
