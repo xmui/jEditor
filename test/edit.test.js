@@ -328,6 +328,104 @@ const PROJECT = `
         await page.close();
     }
 
+    // ---- Editing spots: Restore's click, choosing several, hiding the marks ----
+    if (wanted('spots-edit')) {
+        console.log('editing spots: Restore\'s tool, several chosen, marks hidden, Before held (adjust-spots.js)');
+        const { page, issues } = await open();
+        const r = await page.evaluate(async () => {
+            let step = 'start';
+            try {
+                const out = {};
+                const W = 640, H = 480;
+                const specks = [{ x: 160, y: 240, r: 5, color: '#000' }, { x: 320, y: 120, r: 5, color: '#000' }, { x: 480, y: 360, r: 5, color: '#000' }];
+                await openProject('spot-edit', { 'a.jpg': await canvasBlob(scene(W, H, { specks }), 'image/jpeg', 0.95) });
+                app.openSingle(app.files[0]);
+                pressKey('e');
+                await until(() => Adjust.ready);
+                const ov = document.getElementById('adj-spot-overlay');
+                const box = () => ov.getBoundingClientRect();
+                const ptr = (type, x, y, o = {}) => ov.dispatchEvent(new PointerEvent(type, { clientX: box().left + box().width * x / W, clientY: box().top + box().height * y / H, pointerId: 1, bubbles: true, button: 0, ...o }));
+                const click = (x, y, o) => { ptr('pointerdown', x, y, o); ptr('pointerup', x, y, o); };
+                const spots = () => Adjust.a.spots || [];
+                // Restore: a click takes a speck of dust off (a heal spot of
+                // your own, not one found), Red-eye makes a click red-eye
+                step = 'restore click';
+                Adjust.showPane('restore');
+                await sleep(30);
+                out.restoreTool = [AdjustSpots.restoreTool, document.getElementById('adj-restore-dust').getAttribute('aria-pressed'), !ov.classList.contains('hidden')];
+                click(160, 240);
+                click(320, 120);
+                out.dust = spots().map(s => [s.t, !!s.d]);
+                document.getElementById('adj-restore-eye').click();
+                click(480, 360);
+                out.eye = spots().length === 3 && spots()[2].t === 'eye';
+                document.getElementById('adj-restore-dust').click();
+                // A drag along a scratch: a line
+                step = 'drag';
+                ptr('pointerdown', 100, 400);
+                for (let k = 1; k <= 8; k++) ptr('pointermove', 100 + 40 * k, 400 + 5 * k);
+                ptr('pointerup', 420, 440);
+                out.line = spots().length === 4 && spots()[3].t === 'line';
+                // Several chosen: Shift-click two, Delete takes both off as one step
+                step = 'several';
+                click(160, 240);
+                click(320, 120, { shiftKey: true });
+                out.chosen = AdjustSpots.chosen().length;
+                out.deleteLabel = document.getElementById('adj-spot-delete').textContent;
+                document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Delete', bubbles: true, cancelable: true }));
+                out.deleted = spots().map(s => s.t).join();
+                await Adjust.undo();
+                out.undone = spots().length === 4 && AdjustSpots.chosen().length === 0;
+                // Shift-click again leaves one out
+                click(160, 240);
+                click(320, 120, { shiftKey: true });
+                click(160, 240, { shiftKey: true });
+                out.leftOut = AdjustSpots.chosen().length === 1 && AdjustSpots.current() === spots().find(s => Math.abs(s.x - 320 / W) < 0.01);
+                // H hides every mark (the chosen one too), and shows them again
+                step = 'hide';
+                const inked = () => { const d = ov.getContext('2d').getImageData(0, 0, ov.width, ov.height).data; let n = 0; for (let i = 3; i < d.length; i += 4) if (d[i]) n++; return n; };
+                ptr('pointermove', 600, 30);
+                AdjustSpots.hover = null;
+                AdjustSpots.draw();
+                const shown = inked();
+                pressKey('h');
+                AdjustSpots.hover = null;
+                AdjustSpots.draw();
+                out.hidden = [AdjustSpots.show, shown > 0, inked(), document.getElementById('adj-restore-show').checked, document.getElementById('adj-spot-show').checked];
+                // Still working: a click while hidden still takes a speck off
+                const n0 = spots().length;
+                click(480, 120);
+                out.hiddenWorks = spots().length === n0 + 1;
+                pressKey('h');
+                out.shownAgain = AdjustSpots.show && document.getElementById('adj-restore-show').checked;
+                // Before: a tap of \ toggles it; held, it's Before till let go
+                step = 'before';
+                const up = (k) => window.dispatchEvent(new KeyboardEvent('keyup', { key: k, bubbles: true }));
+                pressKey('\\'); up('\\');
+                out.tap = Adjust.before;
+                pressKey('\\'); up('\\');
+                out.tapOff = !Adjust.before;
+                pressKey('\\');
+                pressKey('\\', { repeat: true });
+                pressKey('\\', { repeat: true });
+                out.held = Adjust.before;
+                await sleep(Adjust.HOLD_MS + 100);
+                up('\\');
+                out.letGo = !Adjust.before;
+                return out;
+            } catch (e) { return { error: step + ': ' + e.message + ' ' + e.stack }; }
+        });
+        check('spots: Restore\'s click takes a speck of dust off (a spot of your own, not one found); Red-eye makes it red-eye', !r.error && JSON.stringify(r.restoreTool) === '["dust","true",true]' && JSON.stringify(r.dust) === '[["heal",false],["heal",false]]' && r.eye, JSON.stringify(r));
+        check('spots: in Restore a drag along a scratch is a line', r.line, JSON.stringify(r));
+        check('spots: Shift-click chooses several, Delete takes them all off as one step (Ctrl+Z brings them back), Shift-click again leaves one out',
+            r.chosen === 2 && r.deleteLabel === 'Delete 2' && r.deleted === 'eye,line' && r.undone && r.leftOut, JSON.stringify(r));
+        check('spots: H hides every mark (Show marks off in both tools) and shows them again; spots still go on while hidden',
+            !!r.hidden && r.hidden[0] === false && r.hidden[1] && r.hidden[2] === 0 && !r.hidden[3] && !r.hidden[4] && r.hiddenWorks && r.shownAgain, JSON.stringify(r));
+        check('adjust: a tap of \\ toggles Before; held, Before shows till it\'s let go', r.tap && r.tapOff && r.held && r.letGo, JSON.stringify(r));
+        check('spots editing: no JS errors', issues.errors.length === 0, issues.errors.join('; '));
+        await page.close();
+    }
+
     // ---- Sync: one photo's settings onto the rest (adjust-sync.js) ----
     // ---- Zoom in Adjust ----
     if (wanted('zoom')) {
