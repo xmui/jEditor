@@ -17,6 +17,10 @@ const CHANGELOG = [
         // Each fix that lands on beta adds its line here.
         version: '2.0.1', date: '2026-11-29',
         items: [
+            'Dust and scratches, made over (Adjust → Restore): one Find dust and scratches button does both, and every speck, hair and scratch it found shows as a close-up in the panel, biggest first. Click one that isn\'t dust and it\'s put back; point at one and it\'s ringed on the photo.',
+            'A much better dust finder: it measures the film\'s grain first, and takes only what stands out from it and from the ring round it. On grainy film it no longer puts spots on the grain (on our test scans, 834 false spots before, 4 now), it finds dust next to an edge in the photo, and it finds hairs too, taking each off along a line.',
+            'Smart click: in Restore, click a speck or a hair the finder missed and the finder looks round the click, so the spot is just the speck\'s size, or a line follows the hair. A click on a spot takes it off.',
+            'The brush on the photo is a thin ring its size, black and white so it shows on any photo, instead of the crosshair; `[` and `]` size it. Hold Before (or `\\`) to look at the photo before, until you let go.',
             'Beta builds come less often, each with more in it: a new beta comes out when there\'s something ready to try, not with every change.'
         ]
     },

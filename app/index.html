@@ -494,7 +494,7 @@
             <span id="adj-sync-chip" class="adj-sync-chip hidden" role="status">Auto sync: <span id="adj-sync-n"></span><button id="adj-sync-off" class="adj-sync-x" title="Turn Auto Sync off (Ctrl+Alt+Shift+S)" aria-label="Turn Auto Sync off">✕</button></span>
             <!-- No Done bar: what's done is kept; the mode switch (or Esc) goes back to Photos -->
             <span class="mode-head-acts" role="toolbar" aria-label="Adjust">
-                <button id="adj-before" class="btn ghost sm" aria-pressed="false" title="Before and after (\)">Before</button>
+                <button id="adj-before" class="btn ghost sm" aria-pressed="false" title="Before and after (\). Hold it down to look at Before until you let go">Before</button>
                 <button id="adj-reset" class="btn ghost sm" title="Reset everything (R)">Reset</button>
                 <span class="mode-head-sep" aria-hidden="true"></span>
                 <button id="adj-copy" class="btn ghost sm" title="Copy these adjustments, to paste onto other photos (Ctrl+Shift+C)">Copy</button>
@@ -637,11 +637,12 @@
                         </div>
                         <p id="adj-restore-hint" class="adj-hint"></p>
                         <div id="adj-eye-tools" class="adj-rows"></div>
-                        <div id="adj-dust-tools" class="adj-rows"></div>
-                        <div class="adj-mask-add">
-                            <button id="adj-dust-find" class="btn secondary sm" title="Put a heal spot on every speck of dust found">Find dust</button>
-                            <button id="adj-scratch-find" class="btn secondary sm" title="Put a line on every scratch and crease found">Find scratches</button>
-                        </div>
+                        <button id="adj-dust-find" class="btn primary sm adj-find" title="Take off every speck of dust, hair and scratch found, then look them over">Find dust and scratches</button>
+                        <div id="adj-found-grid" class="adj-found hidden" aria-label="What was found: click one that isn't dust to put it back"></div>
+                        <details class="adj-more-opts">
+                            <summary>More</summary>
+                            <div id="adj-dust-tools" class="adj-rows"></div>
+                        </details>
                         <div class="adj-mask-opts">
                             <label class="adj-switch" title="Show or hide the marks on the photo, to see it as it will be (H)">Show marks<input type="checkbox" id="adj-restore-show" class="switch" checked></label>
                             <button id="adj-dust-clear" class="btn ghost sm" title="Take off the dust spots and scratches Find dust and Find scratches put on" disabled>Clear found</button>

@@ -5925,8 +5925,76 @@ body:has(#loading-indicator:not(.hidden)) #toast-stack {
     display: none;
 }
 
+/* The brush is drawn as a ring on the overlay (adjust-spots.js: draw),
+   so the photo under it stays in sight */
 #adj-spot-overlay {
-    cursor: crosshair;
+    cursor: none;
+}
+
+/* Restore: one Find, and a close-up of everything it found */
+.adj-find {
+    width: 100%;
+    margin: var(--sp-2) 0;
+}
+
+.adj-found {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(36px, 1fr));
+    gap: 4px;
+    margin: var(--sp-1) 0 var(--sp-2);
+}
+
+.adj-found-pic {
+    position: relative;
+    aspect-ratio: 1;
+    padding: 0;
+    border: 2px solid transparent;
+    border-radius: 8px;
+    overflow: hidden;
+    background: #000;
+    cursor: pointer;
+}
+
+.adj-found-pic canvas {
+    display: block;
+    width: 100%;
+    height: 100%;
+}
+
+.adj-found-pic:hover,
+.adj-found-pic:focus-visible {
+    border-color: var(--accent);
+}
+
+/* Put back (it wasn't dust) */
+.adj-found-pic.off {
+    border-color: var(--danger, #e5484d);
+    opacity: 0.5;
+}
+
+.adj-found-pic.off::after {
+    content: "×";
+    position: absolute;
+    inset: 0;
+    display: grid;
+    place-items: center;
+    color: #fff;
+    font-size: 20px;
+    font-weight: 700;
+}
+
+.adj-found-more {
+    display: grid;
+    place-items: center;
+    color: var(--text-2);
+    font-size: var(--fs-caption);
+}
+
+.adj-more-opts > summary {
+    cursor: pointer;
+    color: var(--text-2);
+    font-size: var(--fs-caption);
+    margin: var(--sp-1) 0;
 }
 
 /* Picking white balance: the click is on the photo, whatever's over it */

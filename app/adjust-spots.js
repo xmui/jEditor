@@ -106,7 +106,6 @@ const AdjustSpots = {
         for (const id of ['adj-spot-show', 'adj-restore-show']) this.el(id).addEventListener('change', (e) => this.toggleShow(e.target.checked, false));
         this.el('adj-spot-delete').addEventListener('click', (e) => { e.currentTarget.blur(); this.removeChosen(); });
         this.el('adj-dust-find').addEventListener('click', (e) => { e.currentTarget.blur(); this.findDust(); });
-        this.el('adj-scratch-find').addEventListener('click', (e) => { e.currentTarget.blur(); this.findScratches(); });
         this.el('adj-dust-clear').addEventListener('click', (e) => { e.currentTarget.blur(); this.clearFound(); });
 
         // One section drawing on the photo at a time: masks or spots
@@ -133,6 +132,17 @@ const AdjustSpots = {
             if (chosen.length > 1 && chosen.includes(this.spots()[hit.i])) this.removeChosen();
             else this.remove(hit.i);
         });
+        // [ and ]: the brush smaller or bigger
+        document.addEventListener('keydown', (e) => {
+            if (!this.active() || (e.key !== '[' && e.key !== ']') || e.ctrlKey || e.metaKey || e.altKey) return;
+            if (e.target && /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName)) return;
+            e.preventDefault();
+            e.stopPropagation();
+            this.size = Math.round(Math.min(20, Math.max(0.2, this.size * (e.key === ']' ? 1.25 : 0.8))) * 10) / 10;
+            this.remember();
+            this.ed.sync();
+            this.draw();
+        }, true);
         // Delete or Backspace: the spots chosen
         document.addEventListener('keydown', (e) => {
             if (!this.active() || !this.chosen().length || (e.key !== 'Delete' && e.key !== 'Backspace')) return;
@@ -284,30 +294,38 @@ const AdjustSpots = {
         return this._Y;
     },
 
+    // Find dust and scratches, together: a heal spot on every speck, a line
+    // along every hair and scratch (Retouch.findDust, findScratches), at
+    // one Sensitivity. What was found before goes; spots of your own stay
     async findDust() {
         const ed = this.ed, app = ed.app;
         if (!ed.ready || this._finding) return;
         this._finding = true;
-        app.beginTask('dust', 'Finding dust…');
+        app.beginTask('dust', 'Finding dust and scratches…');
         try {
             await new Promise(r => setTimeout(r, 30));
             const base = ed.base;
-            const g = base.getContext('2d', { willReadFrequently: true });
-            const img = g.getImageData(0, 0, base.width, base.height);
+            const img = base.getContext('2d', { willReadFrequently: true }).getImageData(0, 0, base.width, base.height);
             const keep = this.spots().filter(s => !s.d);
-            const found = Retouch.findDust(img, { sensitivity: this.dust, keep });
+            const dust = Retouch.findDust(img, { sensitivity: this.dust, keep });
+            const room = Retouch.MAX_SPOTS - keep.length - dust.length;
+            const lines = room > 0 ? Retouch.findScratches(img, { sensitivity: this.dust, keep: keep.concat(dust), max: Math.min(60, room) }) : [];
             if (!ed.ready) return;
+            const found = dust.concat(lines);
             const had = this.spots().length - keep.length;
             if (!found.length && !had) {
-                app.showToast('No dust found. Try a higher Sensitivity', 2200);
+                app.showToast('No dust or scratches found. Click a speck to take it off, or try a higher Sensitivity', 3000);
                 return;
             }
             ed.pushHistory();
             ed.a.spots = keep.concat(found).slice(0, Retouch.MAX_SPOTS);
             this.sel = -1;
+            this.picked.clear();
+            this.putBack = new Set();
             this.sync();
             ed.changed();
-            app.showToast(found.length ? `Found ${found.length} speck${found.length === 1 ? '' : 's'} of dust: check them, right-click any that aren't` : 'No dust found this time', 3000, null, null, { kind: 'adjust' });
+            const m = found.filter(s => s.t === 'line').length;
+            app.showToast(found.length ? `Found ${this.foundWords(found.length - m, m)}: look them over in the panel` : 'Nothing found this time', 3000, null, null, { kind: 'adjust' });
         } catch (e) {
             console.error('Finding dust failed:', e);
             app.showToast('Couldn\'t look for dust: ' + e.message, 3000);
@@ -317,39 +335,98 @@ const AdjustSpots = {
         }
     },
 
-    // Scratches and creases on the working copy (the whole photo, as on
-    // disk): a line on each (Retouch.findScratches)
-    async findScratches() {
-        const ed = this.ed, app = ed.app;
-        if (!ed.ready || this._finding) return;
-        this._finding = true;
-        app.beginTask('scratches', 'Finding scratches…');
-        try {
-            await new Promise(r => setTimeout(r, 30));
-            const base = ed.base;
-            const img = base.getContext('2d', { willReadFrequently: true }).getImageData(0, 0, base.width, base.height);
-            const keep = this.spots().filter(s => !(s.d && s.t === 'line'));
-            const room = Retouch.MAX_SPOTS - keep.length;
-            const found = room > 0 ? Retouch.findScratches(img, { keep, max: Math.min(60, room) }) : [];
-            if (!ed.ready) return;
-            const had = this.spots().length - keep.length;
-            if (!found.length && !had) {
-                app.showToast('No scratches found. Drag along one to take it off', 2600);
-                return;
-            }
-            ed.pushHistory();
-            ed.a.spots = keep.concat(found);
-            this.sel = -1;
-            this.sync();
-            ed.changed();
-            app.showToast(found.length ? `Found ${found.length} scratch${found.length === 1 ? '' : 'es'}: check them, right-click any that aren't` : 'No scratches found this time', 3000, null, null, { kind: 'adjust' });
-        } catch (e) {
-            console.error('Finding scratches failed:', e);
-            app.showToast('Couldn\'t look for scratches: ' + e.message, 3000);
-        } finally {
-            this._finding = false;
-            app.endTask('scratches');
+    // ---- Smart click ----
+    //
+    // A click in Restore: the finder looks round it (a small piece of the
+    // photo), and the mark is fitted to what's there: a spot the speck's own
+    // size, a line along a hair. Nothing there: a spot as the tool makes it
+
+    smartAt(p) {
+        const base = this.ed.base, W = base.width, H = base.height;
+        const R = Math.round(Math.max(48, H * 0.05));
+        const cx = Math.round(p.u * W), cy = Math.round(p.v * H);
+        const x0 = Math.max(0, cx - R), y0 = Math.max(0, cy - R), x1 = Math.min(W, cx + R), y1 = Math.min(H, cy + R);
+        if (x1 - x0 < 16 || y1 - y0 < 16) return null;
+        const img = base.getContext('2d', { willReadFrequently: true }).getImageData(x0, y0, x1 - x0, y1 - y0);
+        const w = img.width, h = img.height;
+        // (its sizes are in heights of the piece: the photo's, scaled)
+        const found = Retouch.findDust(img, { sensitivity: Math.max(this.dust, 70), maxSize: 0.016 * H / h, max: 40 });
+        const reach = Math.max(6, H * 0.006);
+        let best = null, bestD = Infinity;
+        for (const f of found) {
+            const d = f.t === 'line' ? Retouch.nearLine(f.pts, (cx - x0) / w, (cy - y0) / h, w, h)
+                : Math.max(0, Math.hypot(f.x * w - (cx - x0), f.y * h - (cy - y0)) - f.r * h);
+            if (d <= reach && d < bestD) { best = f; bestD = d; }
         }
+        if (!best) return null;
+        // From the piece's 0–1 to the photo's
+        const u = (x) => (x * w + x0) / W, v = (y) => (y * h + y0) / H;
+        const s = { ...best, x: u(best.x), y: v(best.y), sx: u(best.sx), sy: v(best.sy), r: best.r * h / H };
+        delete s.d;
+        if (best.pts) s.pts = best.pts.map((c, k) => (k % 2 ? v(c) : u(c)));
+        return s;
+    },
+
+    // ---- Looking over what was found ----
+    //
+    // A close-up of each spot and line found, biggest first: a click takes
+    // one off (it wasn't dust) or puts it back, pointing at one rings it on
+    // the photo
+
+    grid() {
+        const box = this.el('adj-found-grid');
+        if (!box) return;
+        const list = this.spots();
+        const back = this.putBack || (this.putBack = new Set());
+        for (const x of back) if (list.includes(x)) back.delete(x);
+        const found = list.filter(s => s.d).concat([...back]);
+        box.classList.toggle('hidden', !found.length || this.pane !== 'restore');
+        const key = found.map(s => `${s.x},${s.y},${list.includes(s)}`).join('|');
+        if (key === this._gridKey) return;
+        this._gridKey = key;
+        box.textContent = '';
+        const base = this.ed.base;
+        const MOST = 60;
+        found.sort((a, b) => b.r - a.r).slice(0, MOST).forEach((s) => {
+            const b = document.createElement('button');
+            b.type = 'button';
+            const on = list.includes(s);
+            b.className = 'adj-found-pic' + (on ? '' : ' off');
+            b.title = on ? (s.t === 'line' ? 'A scratch or hair taken off: click if it isn\'t one' : 'A speck taken off: click if it isn\'t dust') : 'Put back: click to take it off again';
+            const c = document.createElement('canvas');
+            c.width = c.height = 44;
+            const at = s.t === 'line' ? [s.pts[Math.floor(s.pts.length / 4) * 2], s.pts[Math.floor(s.pts.length / 4) * 2 + 1]] : [s.x, s.y];
+            const R = Math.max(8, s.r * base.height * 2.4);
+            if (base) c.getContext('2d').drawImage(base, at[0] * base.width - R, at[1] * base.height - R, R * 2, R * 2, 0, 0, 44, 44);
+            b.appendChild(c);
+            b.addEventListener('click', (e) => { e.currentTarget.blur(); this.toggleFound(s); });
+            b.addEventListener('pointerenter', () => { this.pointed = s; this.draw(); });
+            b.addEventListener('pointerleave', () => { this.pointed = null; this.draw(); });
+            box.appendChild(b);
+        });
+        if (found.length > MOST) {
+            const more = document.createElement('span');
+            more.className = 'adj-found-more';
+            more.textContent = `+${found.length - MOST}`;
+            box.appendChild(more);
+        }
+    },
+
+    // One found: off (it isn't dust) or back on, a step to undo
+    toggleFound(s) {
+        const ed = this.ed, list = this.spots();
+        ed.pushHistory();
+        if (list.includes(s)) {
+            list.splice(list.indexOf(s), 1);
+            this.putBack.add(s);
+        } else {
+            this.putBack.delete(s);
+            list.push(s);
+        }
+        this.sel = -1;
+        this.picked.clear();
+        this.sync();
+        ed.changed();
     },
 
     sync() {
@@ -379,8 +456,9 @@ const AdjustSpots = {
         this.el('adj-restore-hint').textContent = n > 1 ? `${n} chosen: Delete takes them off. Shift-click adds or leaves one out`
             : this.restoreTool === 'eye' ? 'Click an eye that\'s red from a flash. Drag along a scratch to take it off'
                 : s ? 'Drag it to move it; right-click or Delete takes it off. Shift-click chooses more'
-                    : 'Click a speck to take it off, or drag along a scratch or crease. H hides the marks';
+                    : 'Click a speck and the spot fits it; click a spot to take it off; drag along a scratch. H hides the marks';
         this.cv.classList.toggle('hidden', !this.active());
+        this.grid();
         this.place();
         this.draw();
     },
@@ -497,6 +575,11 @@ const AdjustSpots = {
             return;
         }
         this.picked.clear();
+        if (hit && this.pane === 'restore' && hit.part === 'spot') {
+            // In Restore a click on one takes it off; a drag moves it
+            this.drag = { kind: 'spot', start: p, wait: true, i: hit.i };
+            return;
+        }
         if (hit) {
             ed.pushHistory();
             // Last, so dragging it does only it again (Adjust.retouchedBase)
@@ -550,6 +633,17 @@ const AdjustSpots = {
             this.ed.changed();
             return;
         }
+        if (d.wait) {
+            if (Math.hypot(p.x - d.start.x, p.y - d.start.y) < 4) return;
+            // dragged after all: chosen, and moved from here
+            this.ed.pushHistory();
+            const list = this.spots();
+            const [m] = list.splice(d.i, 1);
+            list.push(m);
+            this.sel = list.length - 1;
+            d.wait = false;
+            d.orig = { ...m, pts: m.pts && m.pts.slice() };
+        }
         const s = this.current();
         if (!s) return;
         const du = p.u - d.start.u, dv = p.v - d.start.v;
@@ -570,6 +664,13 @@ const AdjustSpots = {
         const d = this.drag;
         this.drag = null;
         if (this.cv.hasPointerCapture && this.cv.hasPointerCapture(e.pointerId)) this.cv.releasePointerCapture(e.pointerId);
+        if (d && d.wait) {
+            // A click on a spot in Restore: taken off
+            this.remove(d.i);
+            this.ed.app.showToast('Taken off (Ctrl+Z puts it back)', 1400, 'adj-spot-off', null, { kind: 'adjust' });
+            this.ed.sync();
+            return;
+        }
         if (d && d.kind === 'new' && d.path) {
             const path = d.path.concat(this.point(e));
             if (path.length >= 2) {
@@ -578,11 +679,17 @@ const AdjustSpots = {
                 this.sel = this.spots().length - 1;
             }
         } else if (d && d.kind === 'new' && !d.moved) {
-            // A click: the source picked for it
+            // A click: in Restore, the finder looks round it first (smart
+            // click); else the source picked for it
+            const smart = this.pane === 'restore' && this.tool !== 'eye' ? this.smartAt(d.start) : null;
             this.ed.pushHistory();
-            const s = this.make(d.start, null);
+            const s = smart || this.make(d.start, null);
             this.spots().push(s);
             this.sel = this.spots().length - 1;
+            if (this.pane === 'restore' && this.tool !== 'eye') {
+                this.ed.app.showToast(smart ? (smart.t === 'line' ? 'A hair found there: a line along it' : 'A speck found there: a spot just its size') : 'Nothing found there: a spot the Size of the brush',
+                    1600, 'adj-smart', null, { kind: 'adjust' });
+            }
         }
         // Dragged onto itself: nothing to copy, so gone
         const s = this.current();
@@ -655,7 +762,8 @@ const AdjustSpots = {
             }
             const d = this.fromPhoto(s.x, s.y);
             const color = selected ? '#fff' : s.d ? '#ffd166' : 'rgba(255,255,255,0.8)';
-            circle(d, R, [], color, selected ? 2 : 1.25);
+            circle(d, R, [], color, selected || s === this.pointed ? 2.5 : 1.25);
+            if (s === this.pointed) circle(d, R + 5, [], '#fff', 1.5);
             if (s.t !== 'eye' && (selected || (this.show && R > 6))) {
                 const src = this.fromPhoto(s.sx, s.sy);
                 circle(src, R, [4, 3], color, selected ? 1.5 : 1);
@@ -681,9 +789,23 @@ const AdjustSpots = {
             stroke(P, 3, 'rgba(0,0,0,0.6)');
             stroke(P, 1.5, '#fff', [4, 3]);
         }
-        // Where a click would put one
-        if (this.hover && !this.drag && !this.hit(this.hover)) {
-            circle(this.hover, Math.max(3, this.size / 200 * hp), [], 'rgba(255,255,255,0.6)', 1);
+        // The cursor: a thin ring the brush's size, black and white so it
+        // shows on any photo, nothing in the middle; over a spot in Restore,
+        // a dashed red one (a click takes it off)
+        if (this.hover && !this.drag) {
+            const over = this.hit(this.hover);
+            if (!over) {
+                const R = Math.max(3, this.size / 200 * hp);
+                ctx.setLineDash([]);
+                for (const [col, wd] of [['rgba(0,0,0,0.7)', 2.5], ['#fff', 1]]) {
+                    ctx.strokeStyle = col; ctx.lineWidth = wd;
+                    ctx.beginPath(); ctx.arc(this.hover.x, this.hover.y, R, 0, Math.PI * 2); ctx.stroke();
+                }
+            } else if (this.pane === 'restore' && over.part === 'spot' && this.show) {
+                const s = this.spots()[over.i];
+                const c = s.t === 'line' ? this.hover : this.fromPhoto(s.x, s.y);
+                circle(c, Math.max(6, s.r * hp) + 4, [4, 3], '#ff5a5f', 1.5);
+            }
         }
     }
 };
