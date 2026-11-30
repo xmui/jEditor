@@ -803,6 +803,23 @@ const Adjust = {
         this.schedule();
     },
 
+    // Before and after's key: a tap toggles it, held it shows Before only
+    // till it's let go (a quick look, as holding it in Lightroom does)
+    beforeKey(e) {
+        if (e && e.repeat) return;
+        const was = this.before;
+        this.toggleBefore();
+        if (!e || !e.key || was) return;
+        const t0 = performance.now(), key = e.key;
+        const up = (u) => {
+            if (u.key !== key) return;
+            removeEventListener('keyup', up, true);
+            if (performance.now() - t0 > this.HOLD_MS && this.before) this.toggleBefore(false);
+        };
+        addEventListener('keyup', up, true);
+    },
+    HOLD_MS: 350,
+
     toggleBefore(on = !this.before) {
         this.before = on;
         this.el('adj-before').setAttribute('aria-pressed', String(on));

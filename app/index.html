@@ -630,19 +630,21 @@
                             </div>
                             <p id="adj-restore-found" class="adj-hint"></p>
                         </div>
-                        <div class="adj-sub">Red-eye</div>
-                        <p class="adj-hint" data-hint-once="adjust.redeye">Click an eye that's red from a flash. Drag a spot to move it; right-click takes it off</p>
+                        <div class="adj-sub">Dust, scratches and red-eye</div>
+                        <div class="adj-tabs adj-brush-mode" role="group" aria-label="A click on the photo">
+                            <button id="adj-restore-dust" class="adj-tab" aria-pressed="true" title="A click takes a speck of dust off; a drag along a scratch or crease takes it off">Dust and scratches</button>
+                            <button id="adj-restore-eye" class="adj-tab" aria-pressed="false" title="A click on an eye that's red from a flash makes it dark again">Red-eye</button>
+                        </div>
+                        <p id="adj-restore-hint" class="adj-hint"></p>
                         <div id="adj-eye-tools" class="adj-rows"></div>
-                        <div class="adj-sub">Dust on scans</div>
                         <div id="adj-dust-tools" class="adj-rows"></div>
                         <div class="adj-mask-add">
                             <button id="adj-dust-find" class="btn secondary sm" title="Put a heal spot on every speck of dust found">Find dust</button>
-                            <button id="adj-dust-clear" class="btn ghost sm" title="Take off the dust spots and scratches Find dust and Find scratches put on" disabled>Clear found</button>
+                            <button id="adj-scratch-find" class="btn secondary sm" title="Put a line on every scratch and crease found">Find scratches</button>
                         </div>
-                        <div class="adj-sub">Scratches and creases</div>
-                        <p class="adj-hint" data-hint-once="adjust.scratch">Drag along a scratch or crease to take it off</p>
-                        <div class="adj-mask-add">
-                            <button id="adj-scratch-find" class="btn secondary sm" title="Put a line on every scratch and crease found: check them, and right-click any that aren't">Find scratches</button>
+                        <div class="adj-mask-opts">
+                            <label class="adj-switch" title="Show or hide the marks on the photo, to see it as it will be (H)">Show marks<input type="checkbox" id="adj-restore-show" class="switch" checked></label>
+                            <button id="adj-dust-clear" class="btn ghost sm" title="Take off the dust spots and scratches Find dust and Find scratches put on" disabled>Clear found</button>
                         </div>
                         <p id="adj-spot-count" class="adj-hint"></p>
                         <div class="adj-sub">Printed photos</div>
@@ -662,7 +664,7 @@
                         <p id="adj-spot-hint" class="adj-hint"></p>
                         <div id="adj-spot-tools" class="adj-rows"></div>
                         <div class="adj-mask-opts">
-                            <label class="adj-switch">Show spots<input type="checkbox" id="adj-spot-show" class="switch" checked></label>
+                            <label class="adj-switch" title="Show or hide the marks on the photo, to see it as it will be (H)">Show marks<input type="checkbox" id="adj-spot-show" class="switch" checked></label>
                             <button id="adj-spot-delete" class="btn ghost sm danger-text" disabled>Delete</button>
                         </div>
                     </details>

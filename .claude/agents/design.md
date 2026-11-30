@@ -75,3 +75,5 @@ far; use it as context, not as rules you have to keep.
   Before you start, check the open PRs and keep changes to shared files
   small.
 - **Never** put model identifiers in commits, PRs or artifacts.
+
+**Releases** (`CLAUDE.md`, Builds and releases): your merges into `beta` publish nothing. Add your change's line to the top entry of `app/changelog.js`. While `beta` is a patch (2.0.1), that's fixes only: a new feature waits for the owner to move `beta` to the next minor (2.1.0). Betas, version bumps and releases happen only on the owner's word.

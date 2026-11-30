@@ -7,19 +7,26 @@
 //     it's copied from yourself.
 //   Drag a spot to move it, its source (the dashed circle) to copy from
 //     somewhere else, its edge to make it bigger or smaller.
-//   Right-click a spot, or Delete, to take it away.
+//   Right-click a spot, or Delete, to take it away. Shift-click (or
+//     Ctrl-click) picks more than one, and Delete or a right-click takes
+//     them all off, as one step to undo.
+//   H (or Show marks) hides every mark, to see the photo as it will be.
 //   Find dust puts a heal spot on every speck it finds (Sensitivity: how
 //     faint a speck it looks for); Clear found takes those off again.
-//   In Restore, a click is red-eye and a drag along a scratch or crease
-//     takes it off (a line, its width fitted to the scratch: Size sets it
-//     when it's chosen); Find scratches puts a line on every one it finds.
+//   In Restore, a click takes a speck off (Dust and scratches) or makes a
+//     red eye dark (Red-eye), and a drag along a scratch or crease takes it
+//     off (a line, its width fitted to the scratch: Size sets it when it's
+//     chosen); Find scratches puts a line on every one it finds.
 //
 // Places are on the photo as it is on disk (Develop.cropMap), as masks'
 // are, so a crop later doesn't move them.
 
 const AdjustSpots = {
     sel: -1,
+    picked: new Set(), // more spots chosen with it (Shift-click)
     tool: 'heal',
+    pane: 'heal',      // Heal or Restore (usePane)
+    restoreTool: 'dust', // what a click in Restore does: 'dust' or 'eye'
     size: 2,          // % of the photo's height (the diameter)
     feather: 40,
     opacity: 100,
@@ -36,6 +43,7 @@ const AdjustSpots = {
             const kept = JSON.parse(localStorage.getItem('jeditor.spotTool') || 'null');
             if (kept && typeof kept === 'object') {
                 if (kept.tool === 'clone') this.tool = 'clone';
+                if (kept.restore === 'eye') this.restoreTool = 'eye';
                 for (const k of ['size', 'feather', 'opacity', 'dust']) if (typeof kept[k] === 'number') this[k] = kept[k];
             }
         } catch (e) { /* private mode */ }
@@ -81,8 +89,22 @@ const AdjustSpots = {
                 this.sync();
             });
         }
-        this.el('adj-spot-show').addEventListener('change', (e) => { this.show = e.target.checked; this.draw(); });
-        this.el('adj-spot-delete').addEventListener('click', (e) => { e.currentTarget.blur(); this.remove(this.sel); });
+        // Restore: what a click does, a speck of dust or a red eye
+        for (const t of ['dust', 'eye']) {
+            this.el(`adj-restore-${t}`).addEventListener('click', (e) => {
+                e.currentTarget.blur();
+                this.restoreTool = t;
+                if (this.pane === 'restore') {
+                    this.tool = t === 'eye' ? 'eye' : 'heal';
+                    this.sel = -1;
+                    this.picked.clear();
+                }
+                this.remember();
+                this.sync();
+            });
+        }
+        for (const id of ['adj-spot-show', 'adj-restore-show']) this.el(id).addEventListener('change', (e) => this.toggleShow(e.target.checked, false));
+        this.el('adj-spot-delete').addEventListener('click', (e) => { e.currentTarget.blur(); this.removeChosen(); });
         this.el('adj-dust-find').addEventListener('click', (e) => { e.currentTarget.blur(); this.findDust(); });
         this.el('adj-scratch-find').addEventListener('click', (e) => { e.currentTarget.blur(); this.findScratches(); });
         this.el('adj-dust-clear').addEventListener('click', (e) => { e.currentTarget.blur(); this.clearFound(); });
@@ -105,36 +127,60 @@ const AdjustSpots = {
         cv.addEventListener('contextmenu', (e) => {
             e.preventDefault();
             const hit = this.hit(this.point(e));
-            if (hit) this.remove(hit.i);
+            if (!hit) return;
+            // One of several chosen: all of them
+            const chosen = this.chosen();
+            if (chosen.length > 1 && chosen.includes(this.spots()[hit.i])) this.removeChosen();
+            else this.remove(hit.i);
         });
-        // Delete or Backspace: the selected spot
+        // Delete or Backspace: the spots chosen
         document.addEventListener('keydown', (e) => {
-            if (!this.active() || this.sel < 0 || (e.key !== 'Delete' && e.key !== 'Backspace')) return;
+            if (!this.active() || !this.chosen().length || (e.key !== 'Delete' && e.key !== 'Backspace')) return;
             if (e.target && /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName)) return;
             e.preventDefault();
             e.stopPropagation();
-            this.remove(this.sel);
+            this.removeChosen();
         }, true);
     },
 
-    // Restore's tool is Red-eye, Heal's is Heal or Clone (whichever was
-    // used last): a spot chosen in one isn't carried to the other
+    // Restore's tool is Dust and scratches (a heal spot, or a line when
+    // dragged) or Red-eye; Heal's is Heal or Clone (whichever was used
+    // last): a spot chosen in one isn't carried to the other
     usePane(id) {
-        const eye = id === 'restore';
-        if (eye === (this.tool === 'eye')) return;
+        const restore = id === 'restore';
+        if (restore === (this.pane === 'restore')) return;
         this.sel = -1;
+        this.picked.clear();
         this.drag = null;
-        if (eye) { this.healTool = this.tool; this.tool = 'eye'; } else this.tool = this.healTool || 'heal';
+        if (restore) {
+            this.healTool = this.tool;
+            this.pane = 'restore';
+            this.tool = this.restoreTool === 'eye' ? 'eye' : 'heal';
+        } else {
+            this.pane = 'heal';
+            this.tool = this.healTool || 'heal';
+        }
         this.sync();
     },
 
     remember() {
-        try { localStorage.setItem('jeditor.spotTool', JSON.stringify({ tool: this.tool === 'eye' ? (this.healTool || 'heal') : this.tool, size: this.size, feather: this.feather, opacity: this.opacity, dust: this.dust })); } catch (e) { /* private mode */ }
+        const tool = this.pane === 'restore' ? (this.healTool || 'heal') : this.tool;
+        try { localStorage.setItem('jeditor.spotTool', JSON.stringify({ tool, restore: this.restoreTool, size: this.size, feather: this.feather, opacity: this.opacity, dust: this.dust })); } catch (e) { /* private mode */ }
+    },
+
+    // The marks on the photo shown or hidden (H, Show marks), to see the
+    // photo as it will be; the spots stay and still work
+    toggleShow(on = !this.show, say = true) {
+        this.show = !!on;
+        for (const id of ['adj-spot-show', 'adj-restore-show']) { const c = this.el(id); if (c) c.checked = this.show; }
+        if (say) this.ed.app.showToast(this.show ? 'Marks shown (H)' : 'Marks hidden: the photo as it will be (H)', 1400, 'adj-marks', null, { kind: 'adjust' });
+        this.draw();
     },
 
     // Opened on a photo
     reset() {
         this.sel = -1;
+        this.picked.clear();
         this.drag = null;
         this._Y = null;
         this.sync();
@@ -158,10 +204,50 @@ const AdjustSpots = {
     remove(i) {
         if (!this.spots()[i]) return;
         this.ed.pushHistory();
-        this.spots().splice(i, 1);
+        const [gone] = this.spots().splice(i, 1);
+        this.picked.delete(gone);
         this.sel = -1;
         this.sync();
         this.ed.changed();
+    },
+
+    // The spots chosen: the one being worked on and those Shift-clicked
+    chosen() {
+        const list = this.spots(), out = [...this.picked].filter(s => list.includes(s));
+        const s = this.current();
+        if (s && !out.includes(s)) out.push(s);
+        return out;
+    },
+
+    // Every spot chosen, taken off as one step
+    removeChosen() {
+        const gone = new Set(this.chosen());
+        if (!gone.size) return;
+        this.ed.pushHistory();
+        this.ed.a.spots = this.spots().filter(s => !gone.has(s));
+        this.sel = -1;
+        this.picked.clear();
+        this.sync();
+        this.ed.changed();
+        if (gone.size > 1) this.ed.app.showToast(`Took off ${gone.size} spots (Ctrl+Z puts them back)`, 1800, null, null, { kind: 'adjust' });
+    },
+
+    // Shift-click (or Ctrl-click) on a spot: in or out of the ones chosen
+    pick(i) {
+        const list = this.spots(), s = list[i], cur = this.current();
+        if (!s) return;
+        if (s === cur) {
+            // out: another chosen one takes its place
+            const next = [...this.picked].find(x => list.includes(x));
+            this.picked.delete(next);
+            this.sel = next ? list.indexOf(next) : -1;
+        } else if (this.picked.has(s)) {
+            this.picked.delete(s);
+        } else {
+            if (cur) this.picked.add(cur);
+            this.sel = i;
+        }
+        this.sync();
     },
 
     // What the finders put on: n dust spots and m scratches, in words
@@ -176,6 +262,7 @@ const AdjustSpots = {
         this.ed.pushHistory();
         this.ed.a.spots = this.spots().filter(s => !s.d);
         this.sel = -1;
+        this.picked.clear();
         this.sync();
         this.ed.changed();
         this.ed.app.showToast(`Cleared ${this.foundWords(found.length - m, m)}`, 1600, null, null, { kind: 'adjust' });
@@ -267,22 +354,32 @@ const AdjustSpots = {
 
     sync() {
         if (!this.sec) return;
+        // (undone or redone: the spots are new copies, so none is chosen)
+        for (const x of this.picked) if (!this.spots().includes(x)) this.picked.delete(x);
         const s = this.current();
         if (s) {
             // a spot chosen takes the tool over, within its own tool: Heal
-            // and Clone in Heal, Red-eye in Restore
-            if ((s.t === 'eye') === (this.tool === 'eye')) this.tool = s.t;
+            // and Clone, or Red-eye (a line is no tool to click with)
+            if (s.t !== 'line' && (s.t === 'eye') === (this.tool === 'eye')) this.tool = s.t;
             this.size = Math.round(s.r * 200 * 10) / 10;
             this.feather = Math.round(s.f * 100);
             this.opacity = Math.round(s.o * 100);
         }
         for (const t of ['heal', 'clone']) this.el(`adj-spot-${t}`).setAttribute('aria-pressed', String(this.tool === t));
-        this.el('adj-spot-delete').disabled = !s;
+        for (const t of ['dust', 'eye']) this.el(`adj-restore-${t}`).setAttribute('aria-pressed', String(this.restoreTool === t));
+        const n = this.chosen().length;
+        this.el('adj-spot-delete').disabled = !n;
+        this.el('adj-spot-delete').textContent = n > 1 ? `Delete ${n}` : 'Delete';
         const list = this.spots(), found = list.filter(x => x.d), m = found.filter(x => x.t === 'line').length;
         this.el('adj-dust-clear').disabled = !found.length;
         this.el('adj-spot-count').textContent = !list.length ? '' : `${list.length} spot${list.length === 1 ? '' : 's'}` + (found.length - m ? `, ${found.length - m} found as dust` : '') + (m ? `, ${m} found as scratch${m === 1 ? '' : 'es'}` : '');
-        this.el('adj-spot-hint').textContent = s ? 'Drag the spot, its source (dashed) or its edge; right-click or Delete takes it off'
-            : 'Click a speck to heal it, or drag from it to where to copy from';
+        this.el('adj-spot-hint').textContent = n > 1 ? `${n} chosen: Delete takes them off. Shift-click adds or leaves one out`
+            : s ? 'Drag the spot, its source (dashed) or its edge; right-click or Delete takes it off. Shift-click chooses more'
+                : 'Click a speck to heal it, or drag from it to where to copy from';
+        this.el('adj-restore-hint').textContent = n > 1 ? `${n} chosen: Delete takes them off. Shift-click adds or leaves one out`
+            : this.restoreTool === 'eye' ? 'Click an eye that\'s red from a flash. Drag along a scratch to take it off'
+                : s ? 'Drag it to move it; right-click or Delete takes it off. Shift-click chooses more'
+                    : 'Click a speck to take it off, or drag along a scratch or crease. H hides the marks';
         this.cv.classList.toggle('hidden', !this.active());
         this.place();
         this.draw();
@@ -348,7 +445,7 @@ const AdjustSpots = {
             const dd = Math.hypot(p.x - d.x, p.y - d.y);
             if (Math.abs(dd - R) <= 5 && R > 10) return { i, part: 'edge' };
             if (dd <= R) return { i, part: 'spot' };
-            if (s.t !== 'eye' && (i === this.sel || this.show) && Math.hypot(p.x - src.x, p.y - src.y) <= R) return { i, part: 'source' };
+            if (s.t !== 'eye' && this.show && Math.hypot(p.x - src.x, p.y - src.y) <= R) return { i, part: 'source' };
         }
         return null;
     },
@@ -393,6 +490,13 @@ const AdjustSpots = {
         e.stopPropagation();
         try { this.cv.setPointerCapture(e.pointerId); } catch (err) { /* not a live pointer */ }
         const hit = this.hit(p);
+        const more = e.shiftKey || e.ctrlKey || e.metaKey;
+        if (more) {
+            // Choosing more than one: no new spot, nothing moved
+            if (hit) this.pick(hit.i);
+            return;
+        }
+        this.picked.clear();
         if (hit) {
             ed.pushHistory();
             // Last, so dragging it does only it again (Adjust.retouchedBase)
@@ -419,7 +523,7 @@ const AdjustSpots = {
         this.hover = p;
         const d = this.drag;
         if (!d) { this.draw(); return; }
-        if (d.kind === 'new' && this.tool === 'eye') {
+        if (d.kind === 'new' && this.pane === 'restore') {
             // In Restore, a drag is along a scratch
             if (!d.moved && Math.hypot(p.x - d.start.x, p.y - d.start.y) < 5) return;
             d.moved = true;
@@ -537,8 +641,9 @@ const AdjustSpots = {
             ctx.setLineDash([]);
         };
         this.spots().forEach((s, i) => {
-            const selected = i === this.sel;
-            if (!this.show && !selected) return;
+            const selected = i === this.sel || this.picked.has(s);
+            // Hidden (H): none, but the one being dragged
+            if (!this.show && !(i === this.sel && this.drag)) return;
             const R = Math.max(3, s.r * hp);
             if (s.t === 'line') {
                 // its width, faintly, and its middle

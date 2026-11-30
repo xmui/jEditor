@@ -1,6 +1,8 @@
 #!/usr/bin/env node
 // Bumps the app version everywhere it lives:
 //   npm run bump 1.3.1
+// Semantic versions: the patch (2.0.1) for fixes only, the minor (2.1.0)
+// for new features, the major (3.0.0) for a big redesign.
 // Updates app/version.js (UI + service worker cache), package.json and
 // package-lock.json.
 
@@ -37,4 +39,5 @@ console.log(`Version bumped to ${version} (app/version.js, package.json, package
 if (!fs.readFileSync(path.join(ROOT, 'app', 'changelog.js'), 'utf8').includes(`version: '${version}'`)) {
     console.log(`Add what changed in ${version} to the top of app/changelog.js (shown in What's New and used as the release notes).`);
 }
-console.log('Commit and merge to main — the Release workflow tags and publishes automatically.');
+console.log('Merging it to beta publishes nothing: say [beta] in the last commit for a beta (CLAUDE.md, Builds and releases).');
+console.log('Merged to main, the Release workflow tags and publishes the release.');

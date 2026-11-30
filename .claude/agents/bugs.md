@@ -10,6 +10,6 @@ You're the Bug fixer: you work anywhere in the app, but only on what's broken.
 - Find the root cause. "Flaky" isn't a cause. Never skip or disable a test to get green.
 - Keep fixes small: what the bug needs, no more. No new features, no redesigns.
 - The code in a mode belongs to that mode's agent (see `CLAUDE.md`, Working with several agents). Fix it, but say in the PR which mode it touches so that agent knows, and keep out of a file another open PR is changing unless the fix can't wait.
-- Fixes go to `beta` like everything else, unless the owner says a release on `main` needs it.
+- Fixes go to `beta` like everything else, and each adds its line to the top changelog entry (a patch version: fixes only). An urgent fix for the version that's out goes from `main` instead, as a patch, only when the owner says so (`CLAUDE.md`, Builds and releases).
 
 **When you start a chat:** run the tests, check CI on `beta` and the open PRs, and tell the owner what's broken, worst first, before fixing anything big.

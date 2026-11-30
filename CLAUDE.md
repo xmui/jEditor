@@ -26,13 +26,39 @@ unless the user says they're testing on Mac or Linux:
 - **Pull requests** build and test Windows (plus the UI and bridge tests).
   Add the `build:mac` or `build:linux` label to a PR to build that app too.
   Adding the label starts just that build.
-- **Betas** (a push to `beta`) have the Windows app and the web page only,
-  unless the last commit's message says `[mac]`, `[linux]` or `[all]`.
+- **Merges to `beta` are quiet.** A push to `beta` is built and tested
+  (Windows, plus the UI and bridge tests) and publishes nothing.
+- **Betas come only when the owner says "beta".** Then the last commit's
+  message (the merge's title) says `[beta]` (the Windows app and the web
+  page), `[beta mac]`, `[beta linux]` or `[beta all]`, or the Release
+  workflow is run by hand on `beta`. `[mac]`, `[linux]` and `[all]` on
+  their own no longer publish anything. A beta is `X.Y.Z-beta.N`, and N
+  starts at 1 for each version.
 - **Releases** (a version bump merged to `main`) always build every app,
   because Homebrew and the Mac and Linux updaters need them.
 
-Don't bump the version or push to `main` or `beta` for a release without
-asking first, since both publish (`.github/workflows/release.yml`).
+**Versions are semantic:** the patch (2.0.1) is fixes only, the minor
+(2.1.0) is new features, and the major (3.0.0) is a big redesign. After
+a release, `beta` moves to the next version (`npm run bump`) with a new
+entry at the top of `app/changelog.js`; each fix or feature that lands
+adds its line there.
+
+**A release, step by step** (only on the owner's word):
+1. The changelog entry says everything new since the last release.
+2. What's new is right: the cards' counts (`app/highlights.js`) for a
+   major or minor that has them.
+3. A beta with every app (`[beta all]`), and its CI green on each.
+4. The owner tries it.
+5. `beta` merged into `main`, which releases it.
+6. `beta` moves to the next version.
+
+**An urgent fix** for the version that's out (2.0.x): a `claude/...` branch
+from `main`, a patch bump, and a PR into `main`, with the owner's word.
+Then merge `main` back into `beta`.
+
+Don't bump the version, ask for a beta, or push to `main` or `beta`
+without the owner's word, since betas and releases publish
+(`.github/workflows/release.yml`).
 
 ## Platforms
 
@@ -105,7 +131,8 @@ history with every message, so that's where most usage goes:
   After a `/clear`, read your agent file again.
 - Routine work (a status check, a small fix, a merge) runs at medium
   effort; keep high effort for real features.
-- Merge ready PRs into `beta` together, so one beta builds instead of
-  several, and put `[mac]`, `[linux]` or `[all]` on the last merge only.
+- Merges to `beta` publish nothing, so they can go in one by one. When
+  the owner asks for a beta, put `[beta]` (or `[beta mac]`, `[beta linux]`,
+  `[beta all]`) on the last merge only.
 - Check other chats with their summaries and usage figures, not their
   full transcripts.
