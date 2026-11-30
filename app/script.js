@@ -601,6 +601,7 @@ const app = {
             sides: {}, // each sidebar's width as dragged (SIDEBARS); none: its own
             panelsHidden: {}, // Adjust's and Paint's panel, dragged away (SIDE_HIDES): { adjust: true }
             thumbContain: true, // fit whole image in tiles by default
+            thumbMarks: { flags: true, edited: true, unsaved: true }, // what thumbnails show (View → Show on thumbnails); hidden is only not shown
             folderCache: true, // keep thumbnails / duplicate data with the order's data (folder-cache.js)
             autoUpdate: true, // the Windows app looks for a new version once a day
             autoCheck: true, // pick up photos added, removed or edited outside jEditor
@@ -686,6 +687,9 @@ const app = {
                     for (const k of ['adjust', 'paint']) if (saved.panelsHidden[k] === true) this.uiPrefs.panelsHidden[k] = true;
                 }
                 if (typeof saved.thumbContain === 'boolean') this.uiPrefs.thumbContain = saved.thumbContain;
+                if (saved.thumbMarks && typeof saved.thumbMarks === 'object') {
+                    for (const k of ['flags', 'edited', 'unsaved']) if (typeof saved.thumbMarks[k] === 'boolean') this.uiPrefs.thumbMarks[k] = saved.thumbMarks[k];
+                }
                 if (typeof saved.folderCache === 'boolean') this.uiPrefs.folderCache = saved.folderCache;
                 if (typeof saved.autoCheck === 'boolean') this.uiPrefs.autoCheck = saved.autoCheck;
                 if (typeof saved.openLibraries === 'boolean') this.uiPrefs.openLibraries = saved.openLibraries;
@@ -856,6 +860,8 @@ const app = {
         this.elements.gridView.classList.toggle('thumb-contain', !!p.thumbContain);
         this.elements.thumbnailStrip.classList.toggle('thumb-contain', !!p.thumbContain);
         document.getElementById('btn-toggle-fit').setAttribute('aria-pressed', String(!!p.thumbContain));
+        // What the thumbnails show (style.css: no-mark-*): only shown or not
+        for (const k of ['flags', 'edited', 'unsaved']) document.documentElement.classList.toggle('no-mark-' + k, !!p.thumbMarks && p.thumbMarks[k] === false);
         this.applyAccent(p.accent);
         const controls = this.singleControls();
         if (controls) controls.classList.toggle('off', p.singleControls === false);
@@ -1128,6 +1134,7 @@ const app = {
             this.applyUiPrefs();
             if (e.target.checked && this.viewMode === 'single') this.showControls(false);
         });
+        for (const k of ['flags', 'edited', 'unsaved']) $('cust-mark-' + k).addEventListener('change', (e) => this.setThumbMark(k, e.target.checked));
         $('cust-fill-height').addEventListener('change', (e) => {
             this.uiPrefs.fillHeight = e.target.checked;
             this.saveUiPrefs();
@@ -1241,6 +1248,7 @@ const app = {
         CropLog.refresh();
         $('cust-single-controls').checked = this.uiPrefs.singleControls !== false;
         $('cust-fill-height').checked = !!this.uiPrefs.fillHeight;
+        for (const k of ['flags', 'edited', 'unsaved']) $('cust-mark-' + k).checked = this.uiPrefs.thumbMarks[k] !== false;
         this.syncAccentPicker();
         $('cust-scale').value = this.uiPrefs.scale;
         $('cust-scale-out').textContent = `${Math.round(this.uiPrefs.scale * 100)}%`;
@@ -1523,6 +1531,17 @@ const app = {
         };
         panel.addEventListener('animationend', done);
         panel.addEventListener('animationcancel', done);
+    },
+
+    // Show on thumbnails: the flags, the edited dot, the unsaved dot, each
+    // shown or not (View menu, Settings → Toolbar & keys). Only the marks:
+    // flags, filters and the count work as ever
+    setThumbMark(k, on) {
+        this.uiPrefs.thumbMarks = { ...this.uiPrefs.thumbMarks, [k]: !!on };
+        this.saveUiPrefs();
+        this.applyUiPrefs();
+        const el = document.getElementById('cust-mark-' + k);
+        if (el) el.checked = !!on;
     },
 
     toggleThumbnailFit() {
