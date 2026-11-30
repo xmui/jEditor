@@ -247,7 +247,7 @@ const PHOTO_SCENES = fs.readFileSync(path.join(__dirname, 'scenes.js'), 'utf8');
             out.closed = !app.isWhatsNewOpen();
             out.inMore = app.uiPrefs.placement.whatsnew === 'more' && !!app.headerButton('whatsnew');
             // Shown by itself only on the first 2.x after 1.x
-            out.first = [Highlights.firstTime('1.51.0', '2.0.0'), Highlights.firstTime('2.0.0', '2.1.0'), Highlights.firstTime(null, '2.0.0'), Highlights.firstTime('1.50.1', '1.51.0')].join();
+            out.first = [Highlights.firstTime('1.51.0', '2.0.0'), Highlights.firstTime('2.0.0', '2.1.0'), Highlights.firstTime(null, '2.0.0'), Highlights.firstTime('1.50.1', '1.51.0'), Highlights.firstTime('2.0.0', '2.0.1'), Highlights.firstTime('1.51.0', '2.0.1')].join();
             // In a theme: the list, as before
             document.documentElement.dataset.skin = 'test';
             app.openWhatsNew();
@@ -312,7 +312,7 @@ const PHOTO_SCENES = fs.readFileSync(path.join(__dirname, 'scenes.js'), 'utf8');
         check("What's new's last card counts the changelog's 2.0 lines by kind (big, polish), every line has a kind, and See all gives the total",
             !!r.counts && r.counts[0] === r.counts[1] && r.counts[2] && r.counts[3] && r.counts[4] === r.counts[5] && r.lastBtns.startsWith(`See all ${r.counts[4]} changes`), JSON.stringify([r.counts, r.lastBtns]));
         check("What's new's cards: keys as key caps; Show me only with a folder open; the start card offers the tour", r.keysShown && r.noShow && r.tourBtn, JSON.stringify(r));
-        check("What's new's cards come by themselves only on the first 2.x after 1.x", r.first === 'true,false,false,false', r.first);
+        check("What's new's cards come by themselves only on the first 2.x after 1.x (not again for a patch, 2.0.1; yes from 1.x straight to it)", r.first === 'true,false,false,false,false,true', r.first);
         check("in a theme What's new is the list; Show me is one stop of the tour, with Done", r.themeList && r.spot && r.spotEnds, JSON.stringify(r));
         check("What's New lists every version, this one marked", r.open && r.sections === log.length && r.firstIsCurrent, JSON.stringify(r));
         check("What's New shows `keys` as key caps", r.keys > 0 && r.noRawBackticks);
@@ -4854,6 +4854,98 @@ const PHOTO_SCENES = fs.readFileSync(path.join(__dirname, 'scenes.js'), 'utf8');
         check('delete: one file that never finishes doesn\'t hold up the rest', r.hungDelete, JSON.stringify(r));
         check('watch: an edit that never ends stops holding up folder checks', r.staleOp, JSON.stringify(r));
         check('watch suite: no JS errors', issues.errors.length === 0, issues.errors.join('; '));
+        await page.close();
+    }
+
+    // ---- Exported into the project: its photos, and they stay ----
+    // (the owner, 2.0.0: "if u export photos into the same folder or a
+    // folder inside the project they should show up and they do for a
+    // second but are removed")
+    console.log('export into the project');
+    {
+        const { page, issues } = await newPage(browser, `${baseUrl}/index.html`);
+        const r = await page.evaluate(async () => {
+            const out = {};
+            const sleep = (ms) => new Promise(res => setTimeout(res, ms));
+            const until = async (fn, ms = 5000) => { const t0 = Date.now(); while (!fn() && Date.now() - t0 < ms) await sleep(30); return fn(); };
+            const opfs = await navigator.storage.getDirectory();
+            try { await opfs.removeEntry('exportorder', { recursive: true }); } catch (e) { /* fresh */ }
+            const dir = await opfs.getDirectoryHandle('exportorder', { create: true });
+            const bytes = await makeRealJpeg(240, 160);
+            for (const n of ['a.jpg', 'b.jpg']) {
+                const w = await (await dir.getFileHandle(n, { create: true })).createWritable();
+                await w.write(new Blob([bytes], { type: 'image/jpeg' }));
+                await w.close();
+            }
+            const sub = await dir.getDirectoryHandle('Sub', { create: true });
+            window.showDirectoryPicker = async () => dir;
+            await app.browseFolder();
+            app.setView('grid');
+            await until(() => app.files.length === 2);
+            const paths = () => app.files.map(f => f.relPath || f.name).sort().join(',');
+            // Every photo in the project, through the window, to where it says
+            const exportTo = async (set) => {
+                Export.open({ tab: 'copies' });
+                await sleep(100);
+                set();
+                Export.which = 'all';
+                Export.ready = true;
+                await Export.go();
+            };
+            // Seen at once, and still there a few seconds later (not just for a moment)
+            const stays = async (want) => {
+                await until(() => want.every(p => app.files.some(f => f.relPath === p)));
+                const seen = want.every(p => app.files.some(f => f.relPath === p));
+                await sleep(2500);
+                return seen && want.every(p => app.files.some(f => f.relPath === p));
+            };
+            // 1. In this project, as it starts (not left out)
+            out.notLeftOut = !Export.leaveOut;
+            await exportTo(() => { Export.where = 'project'; Export.folder = 'Mine'; });
+            out.project = await stays(['Mine/a.jpg', 'Mine/b.jpg']);
+            // 2. The project's own folder, chosen: only its own photos copied, not the copies in it
+            await exportTo(() => { Export.chosen = { handle: dir, label: 'exportorder' }; Export.where = 'chosen'; Export.folder = 'Again'; });
+            out.same = await stays(['Again/a.jpg', 'Again/b.jpg']);
+            // 3. A folder inside it, chosen
+            await exportTo(() => { Export.chosen = { handle: sub, label: 'Sub' }; Export.where = 'chosen'; Export.folder = 'Deep'; });
+            out.sub = await stays(['Sub/Deep/a.jpg', 'Sub/Deep/b.jpg']);
+            // Only the project's own two each time: nothing numbered, no copies of copies
+            out.noCopiesOfCopies = !/\(\d+\)|Again\/Mine|Deep\/Again/.test(paths()) && app.files.length === 8;
+            // 4. A folder left out before, exported into again from inside: listed again
+            Export.setLeftOut('Old', true);
+            const old = await sub.getDirectoryHandle('Old', { create: true });
+            await exportTo(() => { Export.chosen = { handle: old, label: 'Old' }; Export.where = 'chosen'; Export.folder = 'In'; });
+            out.leftOutBefore = await stays(['Sub/Old/In/a.jpg']) && !Export.isLeftOut('Old');
+            const all = paths();
+            // Rescan: all still there
+            await app.refreshFolder();
+            await sleep(800);
+            out.rescan = paths() === all;
+            // Opened again: all there, counted, each with its own thumbnail
+            await app.browseFolder();
+            await until(() => app.files.length === all.split(',').length);
+            await sleep(1500);
+            out.reopened = paths() === all;
+            const copy = app.files.find(f => f.relPath === 'Sub/Deep/a.jpg');
+            await until(() => copy && copy.thumbnailUrl, 5000);
+            out.thumb = !!(copy && copy.thumbnailUrl && copy._gridEl && copy._gridEl.isConnected);
+            // Left out on purpose (the menu): Rescan doesn't list them
+            await exportTo(() => { Export.where = 'project'; Export.leaveOut = true; Export.folder = 'Hidden'; });
+            await app.refreshFolder();
+            await sleep(800);
+            out.leftOutOnPurpose = Watch.skipDir('Hidden') && !app.files.some(f => (f.relPath || '').startsWith('Hidden/'));
+            Export.setLeftOut('Hidden', false);
+            out.paths = paths();
+            return out;
+        });
+        check('export into the project: listed in it to start with (not left out), and the copies stay', r.notLeftOut && r.project, JSON.stringify(r));
+        check('... into the project\'s own folder, chosen: they stay', r.same, JSON.stringify(r));
+        check('... into a folder inside it: they stay', r.sub, JSON.stringify(r));
+        check('... the copies already there aren\'t copied again', r.noCopiesOfCopies, r.paths);
+        check('... a folder left out before is listed again once exported into', r.leftOutBefore, JSON.stringify(r));
+        check('... still there after Rescan, and after opening the project again, with thumbnails', r.rescan && r.reopened && r.thumb, JSON.stringify(r));
+        check('... and Leave them out of the project still leaves them out', r.leftOutOnPurpose, JSON.stringify(r));
+        check('export into the project: no JS errors', issues.errors.length === 0, issues.errors.join('; '));
         await page.close();
     }
 

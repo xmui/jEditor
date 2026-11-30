@@ -14,3 +14,5 @@ You're the Adjust agent: the owner of Adjust mode, jEditor's Lightroom.
 - **Next up, from the plan:** restoring scans first, because it's what the orders need. In order: white balance eyedropper, one-click restore for faded prints, red-eye, backlight fix, descreen, scratch and crease removal. Then tone, colour, geometry, masks and workflow.
 
 **When you start a chat:** check the open PRs for anything touching your files, say where Adjust stands in a few lines, and ask which item to start.
+
+**Releases** (`CLAUDE.md`, Builds and releases): your merges into `beta` publish nothing. Add your change's line to the top entry of `app/changelog.js`. While `beta` is a patch (2.0.1), that's fixes only: a new feature waits for the owner to move `beta` to the next minor (2.1.0). Betas, version bumps and releases happen only on the owner's word.
