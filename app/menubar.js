@@ -56,6 +56,7 @@ const MenuBar = {
             ['Sidebar', 'folders.rail', { project: true }],
             ['Info', 'view.info', { project: true }],
             ['Sort by', () => MenuBar.sortRows(), { project: true }],
+            ['Show on thumbnails', () => MenuBar.markRows(), { rows: true }],
             ['Rescan folder', 'app.refresh', { project: true }],
             '—',
             ['Zoom in', 'view.zoomIn', { project: true }],
@@ -193,7 +194,7 @@ const MenuBar = {
             const [label, act, o = {}] = row;
             if (o.needs && !Host.has(o.needs)) continue;
             if (o.inPage && !inPage) continue;
-            if (Array.isArray(act) || (typeof act === 'function' && label === 'Sort by')) {
+            if (Array.isArray(act) || (typeof act === 'function' && (label === 'Sort by' || o.rows))) {
                 const items = this.items(name, { inPage, rows: Array.isArray(act) ? act : act() });
                 const enabled = (!o.project || !!app.dirHandle) && items.some(it => it.enabled);
                 if (items.length) out.push({ label, items: enabled ? items : items.map(it => ({ ...it, enabled: false })), enabled });
@@ -218,6 +219,13 @@ const MenuBar = {
     // Mac's toolbar reads it, and a change to it sorts.
     SORTS: [['name', 'Name', 'A to Z', 'Z to A'], ['taken', 'Date taken', 'Oldest first', 'Newest first'],
         ['date', 'Date modified', 'Oldest first', 'Newest first'], ['size', 'Size', 'Smallest first', 'Largest first']],
+
+    // View ▸ Show on thumbnails: each mark ticked while it shows
+    markRows() {
+        const app = this.app, on = (app.uiPrefs && app.uiPrefs.thumbMarks) || {};
+        return [['Flags', 'flags'], ['Edited', 'edited'], ['Unsaved', 'unsaved']]
+            .map(([label, k]) => [label, () => app.setThumbMark(k, on[k] === false), { checked: on[k] !== false }]);
+    },
 
     sortRows() {
         const sel = document.getElementById('sort-mode');

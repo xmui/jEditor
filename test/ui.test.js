@@ -4857,6 +4857,91 @@ const PHOTO_SCENES = fs.readFileSync(path.join(__dirname, 'scenes.js'), 'utf8');
         await page.close();
     }
 
+    // ---- Show on thumbnails: flags, edited, unsaved, each hidden on its own ----
+    // (the owner, 2.0.0: "also add the ability to hide flags in the grid like edited")
+    console.log('show on thumbnails');
+    {
+        const { page, issues } = await newPage(browser, `${baseUrl}/index.html`);
+        const open = async () => page.evaluate(async () => {
+            const sleep = (ms) => new Promise(res => setTimeout(res, ms));
+            const opfs = await navigator.storage.getDirectory();
+            const dir = await opfs.getDirectoryHandle('marksorder', { create: true });
+            const bytes = await makeRealJpeg(240, 160);
+            for (const n of ['a.jpg', 'b.jpg', 'c.jpg']) {
+                if (await dir.getFileHandle(n).then(() => true, () => false)) continue;
+                const w = await (await dir.getFileHandle(n, { create: true })).createWritable();
+                await w.write(new Blob([bytes], { type: 'image/jpeg' }));
+                await w.close();
+            }
+            window.showDirectoryPicker = async () => dir;
+            keepEdits(true); // (edits kept in jEditor: the unsaved ones counted, their dots amber)
+            await app.browseFolder();
+            app.setView('grid');
+            for (let i = 0; i < 100 && app.files.length < 3; i++) await sleep(30);
+        });
+        await open();
+        const r = await page.evaluate(async () => {
+            const out = {};
+            const frame = () => new Promise(res => requestAnimationFrame(() => requestAnimationFrame(res)));
+            const f = (n) => app.files.find(x => x.name === n);
+            const turn = { q: 1, angle: 0, n: { x0: -0.5, y0: -0.5, x1: 0.5, y1: 0.5 } };
+            Flags.apply('star', [f('a.jpg')]);
+            Edits.set([{ file: f('b.jpg'), edit: turn }, { file: f('c.jpg'), edit: { ...turn, q: 2 } }], 'turn');
+            Unsaved.exported([f('c.jpg')], 'a folder'); // c: edited, saved; b: edited, unsaved
+            await frame();
+            const shows = (el) => !!el && getComputedStyle(el).display !== 'none';
+            const look = () => {
+                const flag = f('a.jpg')._gridEl.querySelector('.tile-flags');
+                const unsaved = f('b.jpg')._gridEl.querySelector('.tile-edit'), edited = f('c.jpg')._gridEl.querySelector('.tile-edit');
+                return { flag: shows(flag), edited: shows(edited), unsaved: shows(unsaved),
+                    amber: shows(unsaved) && getComputedStyle(unsaved).backgroundColor !== getComputedStyle(edited).backgroundColor };
+            };
+            out.start = look();
+            // View → Show on thumbnails: each ticked, each its own
+            const rows = MenuBar.items('View').find(it => it.label === 'Show on thumbnails');
+            out.menu = rows && rows.enabled && rows.items.map(it => it.label + (it.checked ? '*' : '')).join();
+            rows.items.find(it => it.label === 'Flags').run();
+            await frame();
+            out.noFlags = look();
+            // Hidden, flags still work: the filter finds the starred one
+            out.stillFlagged = Flags.has(f('a.jpg'), 'star') && app.files.filter(x => Flags.has(x, 'star')).length === 1;
+            app.setThumbMark('edited', false);
+            await frame();
+            out.noEdited = look();
+            app.setThumbMark('unsaved', false);
+            await frame();
+            out.none = look();
+            app.setThumbMark('edited', true);
+            await frame();
+            out.editedNotUnsaved = look();
+            out.menuAfter = MenuBar.items('View').find(it => it.label === 'Show on thumbnails').items.map(it => it.label + (it.checked ? '*' : '')).join();
+            // Settings → Toolbar & keys has the same switches
+            app.toggleCustomizePanel(true);
+            out.settings = ['flags', 'edited', 'unsaved'].map(k => document.getElementById('cust-mark-' + k).checked).join();
+            document.getElementById('cust-mark-flags').click();
+            out.settingsFlag = app.uiPrefs.thumbMarks.flags === true;
+            app.toggleCustomizePanel(false);
+            return out;
+        });
+        // Remembered: the same after the page is opened again
+        await page.reload({ waitUntil: 'networkidle' });
+        await page.evaluate(PAGE_HELPERS);
+        await open();
+        const again = await page.evaluate(async () => {
+            await new Promise(res => setTimeout(res, 300));
+            return { prefs: app.uiPrefs.thumbMarks, classes: ['flags', 'edited', 'unsaved'].map(k => document.documentElement.classList.contains('no-mark-' + k)).join() };
+        });
+        check('thumbnails: flags, the edited dot and the amber unsaved one all show to start with', r.start.flag && r.start.edited && r.start.unsaved && r.start.amber, JSON.stringify(r.start));
+        check('thumbnails: View → Show on thumbnails has Flags, Edited and Unsaved, ticked', r.menu === 'Flags*,Edited*,Unsaved*', r.menu);
+        check('... Flags off: no flags on the thumbnails, the dots still there, and flags still work', !r.noFlags.flag && r.noFlags.edited && r.noFlags.unsaved && r.stillFlagged, JSON.stringify(r));
+        check('... Edited off: the edited dot gone, the unsaved one kept; both off: no dots', !r.noEdited.edited && r.noEdited.unsaved && !r.none.edited && !r.none.unsaved, JSON.stringify(r));
+        check('... Unsaved off (Edited on): an unsaved edit has the plain dot, not the amber one', r.editedNotUnsaved.edited && r.editedNotUnsaved.unsaved && !r.editedNotUnsaved.amber && r.menuAfter === 'Flags,Edited*,Unsaved', JSON.stringify(r));
+        check('... Settings → Toolbar & keys has the same switches', r.settings === 'false,true,false' && r.settingsFlag, JSON.stringify(r));
+        check('... remembered', again.prefs.flags === true && again.prefs.edited === true && again.prefs.unsaved === false && again.classes === 'false,false,true', JSON.stringify(again));
+        check('show on thumbnails: no JS errors', issues.errors.length === 0, issues.errors.join('; '));
+        await page.close();
+    }
+
     // ---- 7r. Flags and search ----
     console.log('flags and search');
     {
