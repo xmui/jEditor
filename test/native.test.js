@@ -2240,7 +2240,8 @@ async function newPage(context, baseUrl, host = null) {
             const dir = await makeOrder('Beta', 3);
             await openOrder(dir);
             await Places.refresh();
-            const f = (n) => app.files.find(x => x.name === n);
+            // (the project's own, not a copy of it in "Beta export")
+            const f = (n) => app.files.find(x => (x.relPath || x.name) === n);
             Flags.apply('star', [f('photo2.jpg'), f('photo3.jpg')]);
             window.__burners = [{ id: 'b1', name: 'HL-DT-ST DVDRAM', drive: 'F:' + BS, media: 'DVD-R', blank: true, free: 4.7e9, canWrite: true }];
             // From the project card: the USB drive to start with, room shown
@@ -2293,8 +2294,10 @@ async function newPage(context, baseUrl, host = null) {
             const exported = await (await dir.getDirectoryHandle('Beta export')).getFileHandle('photo1.jpg').then(h => h.getFile());
             const bmp = await createImageBitmap(exported);
             out.size = Math.max(bmp.width, bmp.height);
-            // Left out of the project: Rescan doesn't list them
-            out.leftOut = Watch.skipDir('Beta export') && !Watch.skipDir('Beta');
+            // In the project: listed as its photos, and they stay
+            await wait(() => app.files.some(x => x.relPath === 'Beta export/photo1.jpg'));
+            await new Promise(r => setTimeout(r, 1500));
+            out.listed = !Watch.skipDir('Beta export') && app.files.some(x => x.relPath === 'Beta export/photo1.jpg');
             // Remembered: the settings and their size, not the drive
             out.kept = JSON.parse(localStorage.getItem('jeditor.export'));
             // Again into the same folder: asked, as the system's file copy does. Keep both: the copy numbered
@@ -2427,7 +2430,7 @@ async function newPage(context, baseUrl, host = null) {
         check('... Copies: no presets of its own, the sections of an export window (location, naming, file settings, sizing, metadata, after) closed and saying their settings, the line by the buttons, the folder named after the project', r.copiesTab === 'Copies' && r.noPresets &&
             r.secs === 'Photos: 1 selected | Export location: Beta export, in this project | File naming: Original names · photo1.jpg | File settings: Original format | Image sizing: Full size | Metadata: All metadata | After export: Do nothing' &&
             /^1 photo, about .+, into Beta export in this project\.$/.test(r.sum) && r.folder === 'Beta export', JSON.stringify([r.noPresets, r.secs, r.sum, r.folder]));
-        check('... the photo selected, a size typed, into "Beta export", left out of the project', /The photo selected\*/.test(r.which) && /2 picked/.test(r.which) && r.copiesGo === 'Export 1 photo' && r.size === 100 && r.leftOut, JSON.stringify(r));
+        check('... the photo selected, a size typed, into "Beta export", listed in the project', /The photo selected\*/.test(r.which) && /2 picked/.test(r.which) && r.copiesGo === 'Export 1 photo' && r.size === 100 && r.listed, JSON.stringify(r));
         check('... a name already there is asked about: keep both (the copy numbered), replace, or cancel', r.asksFirst === 'ask' && r.asked === '“photo1.jpg” is already there | Keep both | Replace | false'
             && r.both === 'photo1 (2).jpg,photo1.jpg' && r.replaced === r.both && r.canceled === r.both, JSON.stringify([r.asksFirst, r.asked, r.both, r.replaced, r.canceled]));
         check('... or, set to skip, the photo is skipped', r.skipped === r.both, r.skipped);
