@@ -2210,7 +2210,7 @@ const app = {
                 const taken = this._takeIn && this._takeIn.dir === this.dirHandle ? this._takeIn : null;
                 this._takeIn = null;
                 if (taken && !this.fixedFiles) {
-                    const all = FolderCache.native() ? await FolderCache.native().dataDir().catch(() => null) : null;
+                    const all = FolderCache.native() ? await Recents.within_(FolderCache.native().dataDir(), 2000, null) : null;
                     for (const t of taken.inner) {
                         if (t.store && all) nested.push({ path: t.rel, parent: all, handles: [t.store], stored: true });
                         if (t.rec) Recents.forget(t.rec.id).catch(() => { });

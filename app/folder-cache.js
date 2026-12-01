@@ -347,7 +347,8 @@ const FolderCache = {
             }
             if (at >= 0) return { project: await this.storeProject(parts.slice(at + 1)[0], handle, at === parts.length - 1) };
             // The cache where it was at first, or chosen under another name
-            const cache = native.cacheDir ? await Promise.resolve(native.cacheDir()).catch(() => null) : null;
+            // (never for long: an app that doesn't answer has no cache to compare)
+            const cache = typeof native.cacheDir === 'function' ? await Recents.within_(native.cacheDir(), 2000, null) : null;
             const same = cache && cache.path && (Recents.pathKey(cache.path) || {}).key === (Recents.pathKey(path) || {}).key;
             const inside = same ? [] : cache && cache.path ? Recents.within(cache.path, path) : null;
             if (inside) return { project: inside.length ? await this.storeProject(inside[0], null, false) : null };
@@ -373,7 +374,8 @@ const FolderCache = {
         if (isRoot || !key) return null;
         const native = this.native();
         try {
-            const all = await native.dataDir();
+            const all = await Recents.within_(native.dataDir(), 2000, null);
+            if (!all) throw new Error('no storage');
             const dir = await all.getDirectoryHandle(key);
             const p = await this.storedFor(dir);
             return p ? { ...p, handle: null } : null;

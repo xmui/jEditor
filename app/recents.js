@@ -638,7 +638,9 @@ const Recents = {
         // The apps: what's kept for projects inside it, opened or not lately
         if (path && native && typeof native.dataDir === 'function') {
             try {
-                for await (const [key, h] of (await native.dataDir()).entries()) {
+                const all = await this.within_(native.dataDir(), 2000, null);
+                if (!all) throw new Error('no storage');
+                for await (const [key, h] of all.entries()) {
                     if (h.kind !== 'directory') continue;
                     const info = await FolderCache.storedFor(h);
                     const parts = info && this.within(path, info.path);
