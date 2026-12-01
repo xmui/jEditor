@@ -6295,6 +6295,79 @@ const PHOTO_SCENES = fs.readFileSync(path.join(__dirname, 'scenes.js'), 'utf8');
         await page.close();
     }
 
+    // ---- 7t2b. jEditor's own folders never open as a project ----
+    console.log('data folders never open');
+    {
+        const { page, issues } = await newPage(browser, `${baseUrl}/index.html`);
+        const r = await page.evaluate(async () => {
+            const out = {};
+            const sleep = (ms) => new Promise(res => setTimeout(res, ms));
+            const opfs = await navigator.storage.getDirectory();
+            try { await opfs.removeEntry('dataorder', { recursive: true }); } catch (e) { /* fresh */ }
+            const dir = await opfs.getDirectoryHandle('dataorder', { create: true });
+            const bytes = await makeRealJpeg(200, 140);
+            const put = async (d, name, data = bytes) => {
+                const fh = await d.getFileHandle(name, { create: true });
+                const w = await fh.createWritable(); await w.write(new Blob([data])); await w.close();
+            };
+            await put(dir, 'a.jpg');
+            const own = await dir.getDirectoryHandle('.jeditor', { create: true });
+            await put(own, 'edits.json', JSON.stringify({ version: 1, edits: {} }));
+            const paint = await own.getDirectoryHandle('paint', { create: true });
+            await put(paint, 'layer.png', bytes);
+            // The Windows app's cache, chosen inside the project
+            const cache = await dir.getDirectoryHandle('jEditor cache', { create: true });
+            await put(cache, 'thumb.png', bytes);
+            const dialog = () => !document.getElementById('ui-dialog').classList.contains('hidden') ? document.getElementById('uid-text').textContent : '';
+            const waitDialog = async () => { for (let i = 0; i < 100 && !dialog(); i++) await sleep(20); return dialog(); };
+
+            // Not known yet: refused, nothing opened
+            Recents.list = async () => [];
+            window.showDirectoryPicker = async () => own;
+            let opening = app.browseFolder();
+            out.unknownSaid = /where jEditor keeps/.test(await waitDialog());
+            document.getElementById('uid-ok').click();
+            await opening;
+            out.unknownRefused = app.dirHandle !== own && !app.files.some(f => /layer/.test(f.name));
+
+            // Known: the project is offered, and opens
+            Recents.list = async () => [{ id: 'd', name: 'dataorder', handle: dir, openedAt: 1 }];
+            opening = app.browseFolder();
+            const said = await waitDialog();
+            out.offered = /“dataorder”/.test(said) && document.getElementById('uid-ok').textContent === 'Open dataorder';
+            document.getElementById('uid-ok').click();
+            await opening;
+            for (let i = 0; i < 100 && app.dirHandle !== dir; i++) await sleep(20);
+            await sleep(200);
+            out.opened = app.dirHandle === dir;
+            // Neither .jeditor nor the cache folder shows as a folder or photos
+            out.hidden = !app.files.some(f => /layer|thumb/.test(f.name)) && !Folders.map.has('jEditor cache') && !Folders.map.has('.jeditor')
+                && ![...document.querySelectorAll('#grid-view .folder-tile, #grid-view [data-folder]')].some(el => /jEditor cache|\.jeditor/.test(el.textContent));
+
+            // A folder inside .jeditor, dropped: refused too, the project offered
+            window.showDirectoryPicker = async () => paint;
+            opening = app.browseFolder();
+            out.innerSaid = /“dataorder”/.test(await waitDialog());
+            document.getElementById('uid-cancel').click();
+            await opening;
+            out.innerRefused = app.dirHandle === dir;
+
+            // Never on Recent
+            const before = (await Recents.all()).length;
+            await Recents.save(own);
+            out.notRemembered = (await Recents.all()).length === before;
+            out.names = ['.jeditor', '.jeditor-trash', 'jEditor cache'].every(n => FolderCache.isDataName(n)) && !FolderCache.isDataName('Ceremony');
+            return out;
+        });
+        check('data folders: .jeditor not known: refused, saying what it is', r.unknownSaid && r.unknownRefused, JSON.stringify(r));
+        check('data folders: the project it belongs to is offered, and opens', r.offered && r.opened, JSON.stringify(r));
+        check('data folders: .jeditor and jEditor cache aren\'t shown in the project', r.hidden);
+        check('data folders: a folder inside .jeditor is refused too', r.innerSaid && r.innerRefused);
+        check('data folders: never kept on Recent', r.notRemembered && r.names);
+        check('data folders suite: no JS errors', issues.errors.length === 0, issues.errors.join('; '));
+        await page.close();
+    }
+
     // ---- 7t3. Single view: the controls above the film strip fade away ----
     console.log('single view controls fade');
     {

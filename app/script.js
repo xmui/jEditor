@@ -434,6 +434,8 @@ const app = {
     // library: an album of the Mac's Photos library (bridge.js: photosAlbum),
     // read-only for now, never in Recent and not watched for changes.
     async openDirectory(dirHandle, { scope = null, library = false } = {}) {
+        // jEditor's own folders (.jeditor, the cache) are never a project
+        if (!library && await FolderCache.refuseData(this, dirHandle)) return;
         if (scope === null && !library) {
             let order = null;
             try {
@@ -2031,6 +2033,11 @@ const app = {
                 try {
                     // Check if it's a modern FileSystemHandle
                     if (handle.kind === 'directory') {
+                        // jEditor's own folder: refused (its project offered)
+                        if (await FolderCache.refuseData(this, handle)) {
+                            this.endTask('scan');
+                            return;
+                        }
                         // Part of an order opened before? Maybe open that instead
                         const order = droppedHandles.length === 1 && await Recents.offerOrder(handle);
                         if (order) {

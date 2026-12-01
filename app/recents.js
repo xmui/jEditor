@@ -64,14 +64,15 @@ const Recents = {
 
     // Folders, newest first
     async list() {
-        return (await this.all()).filter(r => r.kind !== 'photo');
+        // (jEditor's own folders, if one got in before: never a project)
+        return (await this.all()).filter(r => r.kind !== 'photo' && !FolderCache.isDataName(r.name));
     },
 
     // What lies on the table: the last folders, with the photo first if
     // it was the last thing opened
     async table() {
         const all = await this.all();
-        const folders = all.filter(r => r.kind !== 'photo');
+        const folders = all.filter(r => r.kind !== 'photo' && !FolderCache.isDataName(r.name));
         const first = all[0] && all[0].kind === 'photo' ? [all[0]] : [];
         return first.concat(folders).slice(0, this.SHOWN);
     },
@@ -222,6 +223,7 @@ const Recents = {
 
     async save(handle) {
         if (!this.supported() || !handle || handle.kind !== 'directory') return;
+        if (FolderCache.isDataName(handle.name)) return; // jEditor's own: never a project
         const list = await this.list();
         const path = await this.pathOf(handle);
         let same = null;

@@ -195,7 +195,7 @@ const Places = {
         const dir = this.projectsDir();
         const [places, projects] = await Promise.all([
             native.places().catch(() => ({ drives: [], home: [] })),
-            dir ? native.listProjects(dir).catch(() => null) : Promise.resolve(null)
+            dir ? native.listProjects(dir).then(l => FolderCache.keepProjects(l), () => null) : Promise.resolve(null)
         ]);
         if (this.drives === null) this.known = new Set(places.drives.map(d => this.key(d.path)));
         this.drives = places.drives;
@@ -207,7 +207,10 @@ const Places = {
         const k = this.key(path);
         if (!this.listings.has(k)) {
             try {
-                this.listings.set(k, await this.native().listDir(path));
+                const l = await this.native().listDir(path);
+                // jEditor's own folders (.jeditor, the cache) aren't shown
+                if (l && Array.isArray(l.folders)) l.folders = l.folders.filter(f => !FolderCache.isDataName(f.name));
+                this.listings.set(k, l);
             } catch (e) {
                 this.listings.set(k, { folders: [], gone: true });
             }

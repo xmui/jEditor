@@ -132,7 +132,7 @@ const OpenCard = {
         const recents = typeof Recents !== 'undefined' && Recents.supported() ? await Recents.list().catch(() => []) : [];
         let projects = null;
         const dir = Host.has('places') && typeof Places !== 'undefined' ? Places.projectsDir() : null;
-        if (dir) projects = await FolderCache.native().listProjects(dir).catch(() => null);
+        if (dir) projects = FolderCache.keepProjects(await FolderCache.native().listProjects(dir).catch(() => null));
         if (gen !== this._gen) return;
         this.recents = recents.slice(0, this.SHOWN_RECENTS);
         this.projects = projects;
