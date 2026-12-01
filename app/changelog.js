@@ -21,7 +21,11 @@ const CHANGELOG = [
             'A much better dust finder: it measures the film\'s grain first, and takes only what stands out from it and from the ring round it. On grainy film it no longer puts spots on the grain (on our test scans, 834 false spots before, 4 now), it finds dust next to an edge in the photo, and it finds hairs too, taking each off along a line.',
             'Smart click: in Restore, click a speck or a hair the finder missed and the finder looks round the click, so the spot is just the speck\'s size, or a line follows the hair. A click on a spot takes it off.',
             'The brush on the photo is a thin ring its size, black and white so it shows on any photo, instead of the crosshair; `[` and `]` size it. Hold Before (or `\\`) to look at the photo before, until you let go.',
-            'Beta builds come less often, each with more in it: a new beta comes out when there\'s something ready to try, not with every change.'
+            'Beta builds come less often, each with more in it: a new beta comes out when there\'s something ready to try, not with every change.',
+            'Renaming one photo is simple again: `F2`, Rename… or a click on its name makes the name a field right there, on its tile or in the name pill, with the name picked out but not its ending. `Enter` renames it, `Esc` leaves it. The Rename tool, with patterns and numbering, is for two or more photos (or Rename several… under the field).',
+            'After a rename, the grid no longer jumps back to the top: it stays where it was, and the renamed photo stays selected and in view, even when the sort moves it.',
+            'Copies exported into the project, or into a folder inside it, are the project\'s photos and stay: they no longer showed for a moment and then went. Leave them out of the project is off to start with, and a later export doesn\'t copy the copies again.',
+            'View → Show on thumbnails: flags, the edited dot and the unsaved dot can each be hidden on the grid\'s thumbnails (also in Settings → Toolbar & keys). Hidden, they still work: search, filters and the unsaved count are as before.'
         ]
     },
     {

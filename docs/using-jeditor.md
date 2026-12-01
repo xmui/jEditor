@@ -265,7 +265,11 @@ Some orders are collated: the photos go into labeled folders. Open the order fol
 
 ## Renaming
 
-Press `F2`, use **Rename…** on the selection bar, or right-click the grid background for **Rename all…**. It works on the selected photos or the whole folder.
+**One photo:** press `F2`, choose **Rename…** from its right-click menu, or click its name (in the viewer's name pill, or in Info). The name becomes a field right there, on the photo's tile in the grid, with the name picked out but not its ending (`.jpg`). Type the new name and press `Enter`, or click elsewhere; `Esc` leaves it as it was. A name another file has, or one with a character Windows doesn't allow, is said under the field and nothing changes. **Rename several…** under the field opens the Rename tool below.
+
+**Several photos:** select two or more and press `F2`, use **Rename…** on the selection bar, or right-click the grid background for **Rename all…**. It works on the selected photos or the whole folder.
+
+After a rename, the grid stays where it was and the photo stays selected and in view, even when the sort moves it.
 
 - **New names** builds names from a pattern, such as `Smith_{###}` → `Smith_001.jpg`, `Smith_002.jpg`, …
 - **Find & replace** changes part of the existing names, such as replacing `IMG_` with `Smith_`.

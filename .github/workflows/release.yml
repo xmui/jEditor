@@ -21,9 +21,17 @@ name: Release
 # than the last release (bump it on beta first: npm run bump); Homebrew and
 # the website stay on releases. (The Mac and Linux apps look for the newest
 # beta with them in it.) Releases always have every app.
+#
+# publish-beta (a repository_dispatch, for the Wrangler, which can't run
+# this by hand): a beta from the beta branch's head, exactly as a hand run
+# on beta, with client_payload {mac, linux} for the boxes. It only ever
+# publishes a beta: it checks out beta, never releases and never touches
+# main. GitHub runs it from main's copy of this file, so main's has it too.
 on:
   push:
     branches: [main, beta]
+  repository_dispatch:
+    types: [publish-beta]
   workflow_dispatch:
     inputs:
       mac:
@@ -46,8 +54,13 @@ jobs:
   # What this run releases, if anything: a push to main releases a new
   # version once (nothing to do when it's already out); beta, a new beta
   tag:
+    # (publish-beta only, of every repository_dispatch)
+    if: github.event_name != 'repository_dispatch' || github.event.action == 'publish-beta'
     runs-on: ubuntu-latest
     outputs:
+      # The commit it's built from: beta's head for publish-beta (the run
+      # itself is on main's), else the one pushed or run on
+      sha: ${{ steps.tag.outputs.sha }}
       skip: ${{ steps.tag.outputs.skip }}
       tag: ${{ steps.tag.outputs.tag }}
       version: ${{ steps.tag.outputs.version }}
@@ -57,22 +70,28 @@ jobs:
       linux: ${{ steps.tag.outputs.linux }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event_name == 'repository_dispatch' && 'beta' || github.sha }}
       - name: Pick the tag
         id: tag
         env:
           GH_TOKEN: ${{ github.token }}
           EVENT: ${{ github.event_name }}
           MESSAGE: ${{ github.event.head_commit.message }}
-          ASK_MAC: ${{ inputs.mac }}
-          ASK_LINUX: ${{ inputs.linux }}
+          ASK_MAC: ${{ inputs.mac || github.event.client_payload.mac }}
+          ASK_LINUX: ${{ inputs.linux || github.event.client_payload.linux }}
         run: |
+          echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+          # publish-beta: a beta from beta, whichever branch the run is on
+          branch=$GITHUB_REF_NAME
+          if [ "$EVENT" = repository_dispatch ]; then branch=beta; fi
           version=$(sed -nE "s/.*APP_VERSION = '([0-9.]+)'.*/\1/p" app/version.js)
           tags=$(gh release list --repo "$GITHUB_REPOSITORY" --limit 300 --json tagName --jq '.[].tagName')
           has() { printf '%s\n' "$tags" | grep -qx "$1"; }
           beta=false
           # A beta, asked for: [beta], [beta mac], [beta linux] or [beta all]
           asks() { printf '%s' "$MESSAGE" | grep -qiE "$1"; }
-          if [ "$GITHUB_REF_NAME" = beta ]; then
+          if [ "$branch" = beta ]; then
             beta=true
             if [ "$EVENT" = push ] && ! asks '\[beta( (mac|linux|all))?\]'; then
               echo "::notice::Built and tested (the Build workflow); no beta, as the last commit doesn't ask for one ([beta], [beta mac], [beta linux] or [beta all])"
@@ -114,6 +133,8 @@ jobs:
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.tag.outputs.sha }}
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -146,6 +167,8 @@ jobs:
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.tag.outputs.sha }}
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -169,6 +192,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.tag.outputs.sha }}
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -200,6 +225,8 @@ jobs:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.tag.outputs.sha }}
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: 8.0.x
@@ -296,7 +323,7 @@ jobs:
           # Every app built for it (a beta may leave the Mac or Linux one out)
           $files = @('dist/jEditor-Setup-*.exe', 'dist/jEditor-*-portable.zip', 'dist/jEditor-*-mac.dmg', 'dist/jEditor-*-mac-tauri.dmg', 'dist/jEditor-*-linux.AppImage', 'dist/jEditor-*-linux.deb', 'dist/jEditor-*-linux.pacman', 'standalone.html') |
             ForEach-Object { Get-Item $_ -ErrorAction SilentlyContinue } | ForEach-Object { $_.FullName }
-          gh release create "${{ needs.tag.outputs.tag }}" --repo $env:GITHUB_REPOSITORY --target $env:GITHUB_SHA `
+          gh release create "${{ needs.tag.outputs.tag }}" --repo $env:GITHUB_REPOSITORY --target ${{ needs.tag.outputs.sha }} `
             --title "${{ needs.tag.outputs.title }}" --notes-file release-notes.md `
             $(if ('${{ needs.tag.outputs.beta }}' -eq 'true') { '--prerelease' } else { '--latest' }) `
             @files
