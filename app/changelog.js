@@ -25,6 +25,8 @@ const CHANGELOG = [
             'Renaming one photo is simple again: `F2`, Rename… or a click on its name makes the name a field right there, on its tile or in the name pill, with the name picked out but not its ending. `Enter` renames it, `Esc` leaves it. The Rename tool, with patterns and numbering, is for two or more photos (or Rename several… under the field).',
             'After a rename, the grid no longer jumps back to the top: it stays where it was, and the renamed photo stays selected and in view, even when the sort moves it.',
             'Copies exported into the project, or into a folder inside it, are the project\'s photos and stay: they no longer showed for a moment and then went. Leave them out of the project is off to start with, and a later export doesn\'t copy the copies again.',
+            'jEditor\'s own folders (`.jeditor` and what\'s in it, and the Windows app\'s jEditor cache folder) never open as a project, however they\'re opened: a short message says what the folder is and offers to open its project instead. They\'re never shown in the grid, the sidebar or the projects lists.',
+            'Two projects never keep flags and edits for the same photos: a folder inside a project opens as part of it (or not at all: "Just this folder" is gone), and a folder with a project inside it asks whether to open that one or make the whole folder one project, taking in the inner one\'s flags and edits (in the apps, what was kept for it too).',
             'View → Show on thumbnails: flags, the edited dot and the unsaved dot can each be hidden on the grid\'s thumbnails (also in Settings → Toolbar & keys). Hidden, they still work: search, filters and the unsaved count are as before.'
         ]
     },

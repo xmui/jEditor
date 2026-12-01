@@ -428,6 +428,23 @@ const app = {
         }
     },
 
+    // A folder with projects inside it (Recents.inside): asked which to
+    // open. → true to go on opening it (as one project, taking them in)
+    async offerInside(dirHandle) {
+        let inner = [];
+        try {
+            inner = await Recents.within_(Recents.inside(dirHandle), Recents.CONTAINING_MS, []);
+        } catch (e) {
+            this.reportOpenProblem('looking for projects inside it', e);
+        }
+        if (!inner.length) return true;
+        this.endTask('scan'); // (a question, not a scan, while it's asked)
+        const answer = await Recents.offerInside(dirHandle, inner);
+        if (answer !== 'whole') return false;
+        this._takeIn = { dir: dirHandle, inner };
+        return true;
+    },
+
     // Open a folder with read/write access: from the picker, or a recent
     // order. A folder inside an order opened before can open as part of
     // that order instead (scope: the folder to show, see Recents.offerOrder).
@@ -446,7 +463,10 @@ const app = {
                 // (never a reason not to open the folder itself)
                 this.reportOpenProblem('offering the whole project', e);
             }
+            if (order === 'cancel') return; // (nothing changed yet: what was open stays)
             if (order) return this.openDirectory(order.handle, { scope: order.path });
+            // Projects inside it: one of them, or one project for all
+            if (!(await this.offerInside(dirHandle))) return;
         }
         this._openScope = scope;
         // A newer open (or drop) supersedes this one: it stops where it is
@@ -2036,13 +2056,25 @@ const app = {
                         // jEditor's own folder: refused (its project offered)
                         if (await FolderCache.refuseData(this, handle)) {
                             this.endTask('scan');
+                            // (its project, if that was opened instead, stays)
+                            if (!this.dirHandle) this.openCancelled(this._openGen);
                             return;
                         }
                         // Part of an order opened before? Maybe open that instead
                         const order = droppedHandles.length === 1 && await Recents.offerOrder(handle);
+                        if (order === 'cancel') {
+                            this.endTask('scan');
+                            return this.openCancelled(this._openGen);
+                        }
                         if (order) {
                             this.endTask('scan');
                             await this.openDirectory(order.handle, { scope: order.path });
+                            return;
+                        }
+                        // Projects inside it: one of them, or one for all
+                        if (droppedHandles.length === 1 && !(await this.offerInside(handle))) {
+                            this.endTask('scan');
+                            if (!this.dirHandle) this.openCancelled(this._openGen);
                             return;
                         }
                         // Request persistent permission immediately to avoid per-file prompts
@@ -2174,6 +2206,16 @@ const app = {
                 if (!this.library) Watch.start();
                 const nested = this._nestedJeditor || [];
                 this._nestedJeditor = null;
+                // Projects inside it, taken in (offerInside): kept by the app
+                const taken = this._takeIn && this._takeIn.dir === this.dirHandle ? this._takeIn : null;
+                this._takeIn = null;
+                if (taken && !this.fixedFiles) {
+                    const all = FolderCache.native() ? await FolderCache.native().dataDir().catch(() => null) : null;
+                    for (const t of taken.inner) {
+                        if (t.store && all) nested.push({ path: t.rel, parent: all, handles: [t.store], stored: true });
+                        if (t.rec) Recents.forget(t.rec.id).catch(() => { });
+                    }
+                }
                 if (nested.length && this.dirHandle && !this.fixedFiles) FolderCache.absorbNested(this, nested);
                 Modes.afterLoad();
             } else if (this.dirHandle && !this.fixedFiles) {

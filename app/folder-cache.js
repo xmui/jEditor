@@ -501,7 +501,9 @@ const FolderCache = {
         if (edits) what.push(`${edits} edit${edits === 1 ? '' : 's'}`);
         if (trashed) what.push(`${trashed} deleted photo${trashed === 1 ? '' : 's'}`);
         if (merged) {
-            app.showToast(`Merged the .jeditor folder in ${where} into this project's` + (what.length ? ` (${what.join(', ')})` : ''), 5000, null, null, { type: 'success' });
+            // (a project inside, opened on its own in the apps: kept by the app, not in a .jeditor)
+            const from = nested.every(n => n.stored) ? `what was kept for ${where}` : `the .jeditor folder in ${where}`;
+            app.showToast(`Merged ${from} into this project's` + (what.length ? ` (${what.join(', ')})` : ''), 5000, null, null, { type: 'success' });
         }
         if (kept) app.showToast(`Couldn't merge ${kept} .jeditor folder${kept === 1 ? '' : 's'} inside this project — left where ${kept === 1 ? 'it is' : 'they are'}`, 5000);
     },

@@ -6364,24 +6364,63 @@ const PHOTO_SCENES = fs.readFileSync(path.join(__dirname, 'scenes.js'), 'utf8');
             window.showDirectoryPicker = async () => sub;
             const opening = app.browseFolder();
             for (let i = 0; i < 50 && !Recents.isPromptOpen(); i++) await new Promise(res => setTimeout(res, 20));
-            out.asked = Recents.isPromptOpen() && /inside “parentorder”/.test(document.getElementById('op-text').textContent);
+            out.asked = Recents.isPromptOpen() && /inside the project “parentorder”/.test(document.getElementById('op-text').textContent) &&
+                document.getElementById('op-order').textContent === 'Open parentorder at Ceremony' && document.getElementById('op-folder').textContent === 'Cancel';
             document.getElementById('op-order').click();
             await opening;
             await new Promise(res => setTimeout(res, 300));
             out.order = app.dirHandle === dir && Folders.scope === 'Ceremony' && app.viewMode === 'grid' &&
                 app.viewFiles().length === 2 && app.files.length === 3;
             out.noNewJeditor = await sub.getDirectoryHandle('.jeditor').then(() => false, () => true);
-            // Just this folder
+            // Cancel: never a second project for the same photos; what's open stays
             const again = app.browseFolder();
             for (let i = 0; i < 50 && !Recents.isPromptOpen(); i++) await new Promise(res => setTimeout(res, 20));
             document.getElementById('op-folder').click();
             await again;
-            out.justFolder = app.dirHandle === sub && app.files.length === 2;
+            await new Promise(res => setTimeout(res, 200));
+            out.cancelled = app.dirHandle === dir && app.files.length === 3 && !(await sub.getDirectoryHandle('.jeditor').then(() => true, () => false));
+
+            // ---- A folder with a project inside it ----
+            const sleep = (ms) => new Promise(res => setTimeout(res, ms));
+            const dialog = () => !document.getElementById('ui-dialog').classList.contains('hidden') ? document.getElementById('uid-text').textContent : '';
+            const waitDialog = async () => { for (let i = 0; i < 100 && !dialog(); i++) await sleep(20); return dialog(); };
+            const forgot = [];
+            Recents.forget = async (id) => { forgot.push(id); };
+            Recents.list = async () => [{ id: 'c', name: 'Ceremony', handle: sub, openedAt: 2 }];
+            window.showDirectoryPicker = async () => dir;
+            // Cancel: nothing opens
+            await app.closeFolder();
+            let opening2 = app.browseFolder();
+            const said = await waitDialog();
+            out.insideAsked = /has “Ceremony” in it/.test(said) && document.getElementById('uid-ok').textContent === 'Open parentorder as one project' &&
+                document.getElementById('uid-alt').textContent === 'Open Ceremony';
+            document.getElementById('uid-cancel').click();
+            await opening2;
+            out.insideCancel = !app.dirHandle;
+            // The inner one
+            opening2 = app.browseFolder();
+            await waitDialog();
+            document.getElementById('uid-alt').click();
+            await opening2;
+            for (let i = 0; i < 100 && app.dirHandle !== sub; i++) await sleep(20);
+            out.innerOpened = app.dirHandle === sub && app.files.length === 2;
+            // One project: the inner one off Recent, its .jeditor merged
+            opening2 = app.browseFolder();
+            await waitDialog();
+            document.getElementById('uid-ok').click();
+            await opening2;
+            for (let i = 0; i < 100 && !(app.dirHandle === dir && forgot.length); i++) await sleep(20);
+            for (let i = 0; i < 100 && await sub.getDirectoryHandle('.jeditor').then(() => true, () => false); i++) await sleep(20);
+            out.whole = app.dirHandle === dir && app.files.length === 3 && forgot.join() === 'c' &&
+                !(await sub.getDirectoryHandle('.jeditor').then(() => true, () => false));
             return out;
         });
         check('subfolder: opening a folder inside a known order offers the order', r.asked);
         check('subfolder: the order opens at that folder; no second .jeditor', r.order && r.noNewJeditor, JSON.stringify(r));
-        check('subfolder: or just the folder', r.justFolder);
+        check('subfolder: or Cancel, which opens nothing (no second project for the same photos)', r.cancelled, JSON.stringify(r));
+        check('a project inside: asked, with Open it, One project or Cancel; Cancel opens nothing', r.insideAsked && r.insideCancel, JSON.stringify(r));
+        check('a project inside: Open it opens the inner one', r.innerOpened);
+        check('a project inside: one project takes it in (merged, off Recent)', r.whole, JSON.stringify(r));
         check('subfolder suite: no JS errors', issues.errors.length === 0, issues.errors.join('; '));
         await page.close();
     }
