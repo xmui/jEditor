@@ -31,7 +31,9 @@ unless the user says they're testing on Mac or Linux:
 - **Betas come only when the owner says "beta".** Then the last commit's
   message (the merge's title) says `[beta]` (the Windows app and the web
   page), `[beta mac]`, `[beta linux]` or `[beta all]`, or the Release
-  workflow is run by hand on `beta`. `[mac]`, `[linux]` and `[all]` on
+  workflow is run by hand on `beta`, or it gets a `publish-beta`
+  dispatch (how the Wrangler does it: `.claude/agents/wrangler.md`),
+  which publishes a beta from `beta`'s head and never a release. `[mac]`, `[linux]` and `[all]` on
   their own no longer publish anything. A beta is `X.Y.Z-beta.N`, and N
   starts at 1 for each version.
 - **Releases** (a version bump merged to `main`) always build every app,
