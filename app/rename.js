@@ -342,3 +342,144 @@ const Renamer = {
         }
     }
 };
+
+// Renaming one photo: the name is edited where it shows (on its tile in
+// the grid, the name pill in the viewer, or Info), with the name picked
+// out but not its ending, as the Finder and Explorer do. Enter or a click
+// elsewhere renames it, Esc leaves it. Rename several… opens the tool
+// above, for patterns and numbering. The grid keeps its place after.
+const InlineRename = {
+    active: null, // { file, wrap, input, note, done }
+
+    isOpen() { return !!this.active; },
+
+    // where: 'tile', 'pill' or an element (Info's name) to edit over;
+    // left out, the one that shows the photo now
+    open(app, file, where) {
+        if (!file) return false;
+        if (!app.ensureWritable({ files: true })) return false;
+        if (!app.dirHandle) {
+            app.showToast('Renaming needs a folder opened with Open folder');
+            return false;
+        }
+        this.close();
+        this.app = app;
+        Renamer.init(app);
+        if (!where) where = app.viewMode === 'grid' ? 'tile' : 'pill';
+        let host = where;
+        if (where === 'tile') {
+            host = app.revealInGrid(file) || file._gridEl;
+            if (!host || !host.isConnected) return false;
+            app.keepTileInView(host);
+        } else if (where === 'pill') {
+            host = app.elements.fileNameBtn;
+        }
+        if (!host || !host.isConnected) return false;
+        // Nowhere on screen to edit it (the name pill hidden): the Rename tool
+        if (!host.getClientRects().length) { app.openRename([file]); return true; }
+
+        const wrap = document.createElement('div');
+        wrap.className = 'rename-inline' + (where === 'tile' ? ' on-tile' : where === 'pill' ? ' on-pill' : ' on-info');
+        const input = document.createElement('input');
+        input.type = 'text';
+        input.className = 'field sm';
+        input.spellcheck = false;
+        input.value = file.name;
+        input.setAttribute('aria-label', 'Name');
+        const note = document.createElement('div');
+        note.className = 'rename-inline-note hidden';
+        note.setAttribute('role', 'alert');
+        const several = document.createElement('button');
+        several.type = 'button';
+        several.className = 'link-btn rename-inline-several';
+        several.textContent = 'Rename several…';
+        wrap.append(input, note, several);
+
+        if (where === 'pill') {
+            host.classList.add('hidden');
+            host.after(wrap);
+        } else if (where === 'tile') {
+            host.appendChild(wrap);
+            host.classList.add('renaming');
+        } else {
+            host.classList.add('renaming');
+            host.appendChild(wrap);
+        }
+        const active = this.active = { file, wrap, input, note, host, where };
+
+        // A click on the field or its link stays with them: not the tile's
+        wrap.addEventListener('click', (e) => e.stopPropagation());
+        wrap.addEventListener('dblclick', (e) => e.stopPropagation());
+        wrap.addEventListener('mousedown', (e) => e.stopPropagation());
+        // (mousedown, so the field doesn't lose focus and rename first)
+        several.addEventListener('mousedown', (e) => e.preventDefault());
+        several.addEventListener('click', () => {
+            this.close();
+            app.openRename(app.viewMode === 'grid' && app.selection.size > 1 ? [...app.selection] : [file]);
+        });
+        input.addEventListener('keydown', (e) => {
+            e.stopPropagation();
+            if (e.key === 'Enter') { e.preventDefault(); this.commit(); }
+            else if (e.key === 'Escape') { e.preventDefault(); this.close(); }
+        });
+        input.addEventListener('input', () => note.classList.add('hidden'));
+        input.addEventListener('blur', () => { if (this.active === active) this.commit(); });
+
+        input.focus();
+        const dot = file.name.lastIndexOf('.');
+        input.setSelectionRange(0, dot > 0 ? dot : file.name.length);
+        return true;
+    },
+
+    // What's wrong with the name, or '' when it's fine
+    problem(file, newName) {
+        const ext = (file.name.match(/\.[^.]+$/) || [''])[0];
+        if (ext && newName.slice(-ext.length).toLowerCase() !== ext.toLowerCase()) {
+            return `Keep ${ext} at the end`;
+        }
+        const row = { file, oldName: file.name, newName, base: newName.slice(0, newName.length - ext.length) };
+        Renamer.validate([row]);
+        return row.error || '';
+    },
+
+    async commit() {
+        const a = this.active;
+        if (!a || a.busy) return;
+        let newName = a.input.value.trim();
+        const ext = (a.file.name.match(/\.[^.]+$/) || [''])[0];
+        // The ending left off: put back
+        if (ext && newName && !/\.[^.]+$/.test(newName)) newName += ext;
+        if (!newName || newName === a.file.name) { this.close(); return; }
+        const why = this.problem(a.file, newName);
+        if (why) {
+            a.note.textContent = why;
+            a.note.classList.remove('hidden');
+            // Still editing: back to the field (a click elsewhere took it)
+            setTimeout(() => { if (this.active === a) a.input.focus(); });
+            return;
+        }
+        a.busy = true;
+        const file = a.file;
+        this.close();
+        const done = await this.app.renameMany([{ file, newName }]);
+        if (!done) return;
+        this.app.showToast(`Renamed to ${file.name} — Ctrl+Z to undo`, 3000, null, null, { kind: 'rename' });
+        if (a.where !== 'pill' && a.where !== 'tile' && this.app._infoOpen) this.app.fillInfoPanel(file);
+    },
+
+    close() {
+        const a = this.active;
+        if (!a) return;
+        this.active = null;
+        a.wrap.remove();
+        if (a.where === 'pill') a.host.classList.remove('hidden');
+        else a.host.classList.remove('renaming');
+        // Info, held still while its name was edited: filled in now
+        if (a.where !== 'pill' && a.where !== 'tile' && this.app._infoOpen) this.app.fillInfoPanel(a.file);
+        // Back to the grid or the viewer's keys, not left on nothing
+        if (document.activeElement === document.body || !document.activeElement) {
+            const g = this.app && this.app.elements.gridView;
+            if (g && this.app.viewMode === 'grid') g.focus({ preventScroll: true });
+        }
+    }
+};

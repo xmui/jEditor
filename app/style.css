@@ -823,6 +823,73 @@ body[data-view="grid"] .interface[data-fit~="name-off"] .file-info {
     opacity: 1;
 }
 
+/* Renaming one photo in place (rename.js, InlineRename): on its tile,
+   in the name pill, or Info's name */
+.rename-inline {
+    display: flex;
+    flex-direction: column;
+    gap: var(--sp-1);
+    min-width: 0;
+    cursor: default;
+}
+
+.rename-inline input {
+    width: 100%;
+    min-width: 0;
+    font-weight: var(--fw-medium);
+}
+
+.rename-inline.on-pill {
+    position: relative;
+    flex: 0 1 320px;
+}
+
+.rename-inline.on-pill input {
+    border-radius: var(--r-pill);
+}
+
+/* Under the field, on the glass: Rename several… or what's wrong */
+.rename-inline.on-pill .rename-inline-note,
+.rename-inline.on-pill .rename-inline-several {
+    position: absolute;
+    left: var(--sp-3);
+    top: calc(100% + var(--sp-2));
+    white-space: nowrap;
+}
+
+.rename-inline.on-pill .rename-inline-note:not(.hidden) + .rename-inline-several {
+    display: none;
+}
+
+.rename-inline.on-tile {
+    position: absolute;
+    left: var(--sp-1);
+    right: var(--sp-1);
+    bottom: var(--sp-1);
+    z-index: 3;
+    padding: var(--sp-1);
+    border-radius: var(--r-md);
+    background: var(--glass-bg);
+}
+
+.rename-inline-several {
+    align-self: flex-start;
+    font-size: var(--fs-caption);
+}
+
+.rename-inline-note {
+    color: var(--danger-text);
+    font-size: var(--fs-caption);
+}
+
+.grid-item.renaming {
+    z-index: 2;
+}
+
+#info-list dd.info-name {
+    cursor: text;
+}
+
 #file-count {
     flex: none;
     padding: 0 var(--sp-2) 0 var(--sp-1);

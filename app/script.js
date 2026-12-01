@@ -2820,7 +2820,7 @@ const app = {
         const token = (this._infoToken = (this._infoToken || 0) + 1);
 
         const rows = [];
-        rows.push(['Name', file.name]);
+        rows.push(['Name', file.name, 'info-name']);
         rows.push(['Location', this.getDisplayPath(file)]);
         rows.push(['Type', (file.name.match(/\.(\w+)$/) || [, '?'])[1].toUpperCase()]);
         rows.push(['Size', this.formatBytes(file.size)]);
@@ -2828,8 +2828,10 @@ const app = {
 
         const render = () => {
             if (token !== this._infoToken) return; // superseded by newer fill
+            // Its name being edited here: filled again when that's done
+            if (InlineRename.active && list.contains(InlineRename.active.wrap)) return;
             list.innerHTML = '';
-            rows.forEach(([k, v]) => {
+            rows.forEach(([k, v, cls]) => {
                 if (k === '—') {
                     const hr = document.createElement('div');
                     hr.className = 'info-sep';
@@ -2840,6 +2842,12 @@ const app = {
                 dt.textContent = k;
                 const dd = document.createElement('dd');
                 dd.textContent = v == null ? '—' : v;
+                // The name: click to rename the photo, there
+                if (cls === 'info-name' && this.dirHandle && !this.fixedFiles) {
+                    dd.className = cls;
+                    dd.title = 'Rename (F2)';
+                    dd.addEventListener('click', () => { if (!dd.querySelector('.rename-inline')) this.promptRename(file, dd); });
+                }
                 list.appendChild(dt);
                 list.appendChild(dd);
             });
@@ -5735,7 +5743,7 @@ const app = {
             'edit.copyImage': () => (String(getSelection()) ? false : this.copyImage()),
             // The paste event brings the image (paste below)
             'edit.pasteImage': () => false,
-            'edit.rename': () => this.openRename(grid() && this.selection.size ? [...this.selection] : [this.currentFile]),
+            'edit.rename': () => this.batchRename(grid() && this.selection.size ? [...this.selection] : [this.currentFile]),
             'edit.trash': () => this.moveToTrash(grid() && this.selection.size
                 ? [...this.selection] : [this.currentFile]),
             'edit.undo': () => this.undo(),
@@ -7265,7 +7273,7 @@ const app = {
                 if (failed) throw new Error(`${failed} photo${failed === 1 ? '' : 's'} could not be put back`);
                 this.showToast(`Undid ${what} on ${items.length} photo${items.length === 1 ? '' : 's'}`, 3000, null, null, { kind: 'undo' });
             } else if (entry.type === 'rename') {
-                await this.renameFile(entry.file, entry.oldName, { skipUndo: true });
+                if (await this.renameFile(entry.file, entry.oldName, { skipUndo: true })) this.resortKeepingPlace([entry.file]);
                 this.showToast('Rename undone', 3000, null, null, { kind: 'undo' });
             } else if (entry.type === 'batch-rename') {
                 const ok = await this.renameMany(entry.items.map(it => ({ file: it.file, newName: it.oldName })), { skipUndo: true });
@@ -8127,10 +8135,33 @@ const app = {
         if (!skipUndo) {
             this.pushUndo({ type: 'batch-rename', items: pairs.map(p => ({ file: p.file, oldName: original.get(p.file) })) });
         }
-        this.sortFiles();
+        this.resortKeepingPlace(pairs.map(p => p.file));
         return true;
     },
 
+    // After a rename the order can change (sorted by name): the grid stays
+    // where it was scrolled to, the same photos stay selected, and the
+    // renamed one stays in view, wherever the sort put it. (The grid was
+    // emptied to be built again, and that sent it back to the top.)
+    resortKeepingPlace(files = []) {
+        const grid = this.elements.gridView;
+        const top = grid.scrollTop;
+        this.sortFiles(true, { sync: true });
+        grid.scrollTop = top;
+        if (this._gridWin) this.updateGridWindow();
+        if (this.viewMode !== 'grid' || !grid.clientWidth) return;
+        const file = files.find(f => f === this.currentFile) || files.find(f => this.selection.has(f)) || files[0];
+        if (file) this.keepTileInView(this.revealInGrid(file) || file._gridEl);
+    },
+
+    // A tile scrolled just into view, when it isn't
+    keepTileInView(el) {
+        if (!el || !el.isConnected) return;
+        const r = el.getBoundingClientRect(), g = this.elements.gridView.getBoundingClientRect();
+        if (r.top < g.top || r.bottom > g.bottom) el.scrollIntoView({ block: 'nearest' });
+    },
+
+    // The Rename tool: patterns and numbering, for several photos (or all)
     openRename(files) {
         if (!this.ensureWritable({ files: true })) return;
         if (!this.dirHandle) {
@@ -8140,12 +8171,16 @@ const app = {
         Renamer.open(this, files);
     },
 
-    promptRename(file = this.currentFile) {
-        if (file) this.openRename([file]);
+    // One photo: its name edited where it shows (rename.js, InlineRename)
+    promptRename(file = this.currentFile, where) {
+        if (file) InlineRename.open(this, file, where);
     },
 
+    // F2, the menus: one photo is renamed in place, two or more in the tool
     batchRename(files) {
-        this.openRename(files.filter(Boolean));
+        files = files.filter(Boolean);
+        if (files.length === 1) this.promptRename(files[0]);
+        else this.openRename(files);
     },
 
     // ---- Persistent thumbnail cache (IndexedDB) ----
@@ -8892,7 +8927,7 @@ const app = {
                     ['—'],
                     [`Move ${n} to…`, () => Folders.openPicker(sel, 'move'), false, undefined, 'edit.moveTo'],
                     [`Copy ${n} to…`, () => Folders.openPicker(sel, 'copy'), false, undefined, 'edit.copyTo'],
-                    [`Rename ${n}…`, () => this.openRename(sel), false, undefined, 'edit.rename'],
+                    [`Rename ${n}…`, () => this.batchRename(sel), false, undefined, 'edit.rename'],
                     [`Export ${n}…`, () => Export.open({ files: sel })],
                     [`Convert ${n}…`, () => Convert.open({ files: sel })],
                     ...(this.canAddToPhotos() ? [[`Add ${n} to Photos library`, () => this.addToPhotos(sel)]] : []),
