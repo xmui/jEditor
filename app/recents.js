@@ -64,14 +64,15 @@ const Recents = {
 
     // Folders, newest first
     async list() {
-        return (await this.all()).filter(r => r.kind !== 'photo');
+        // (jEditor's own folders, if one got in before: never a project)
+        return (await this.all()).filter(r => r.kind !== 'photo' && !FolderCache.isDataName(r.name));
     },
 
     // What lies on the table: the last folders, with the photo first if
     // it was the last thing opened
     async table() {
         const all = await this.all();
-        const folders = all.filter(r => r.kind !== 'photo');
+        const folders = all.filter(r => r.kind !== 'photo' && !FolderCache.isDataName(r.name));
         const first = all[0] && all[0].kind === 'photo' ? [all[0]] : [];
         return first.concat(folders).slice(0, this.SHOWN);
     },
@@ -222,6 +223,7 @@ const Recents = {
 
     async save(handle) {
         if (!this.supported() || !handle || handle.kind !== 'directory') return;
+        if (FolderCache.isDataName(handle.name)) return; // jEditor's own: never a project
         const list = await this.list();
         const path = await this.pathOf(handle);
         let same = null;
@@ -609,8 +611,84 @@ const Recents = {
         return hits[hits.length - 1];
     },
 
-    // Ask; → { handle, path } to open the order at the folder, or null to
-    // open just the folder
+    // ---- Projects inside a folder being opened ----
+    //
+    // Opening Smith Order when Smith Order/Ceremony was opened as a project
+    // of its own: two projects would keep flags and edits for the same
+    // photos. So it asks: open Ceremony, or open Smith Order as one project,
+    // taking Ceremony's flags, edits, trash and paint into it (absorbNested;
+    // in the apps from the app's storage, where Ceremony's are kept) and
+    // Ceremony off Recent. → [{ name, rel, rec, store }]
+    async inside(handle) {
+        if (!this.supported() || !handle || handle.kind !== 'directory') return [];
+        const found = new Map();
+        const native = FolderCache.native();
+        const path = native ? await this.pathOf(handle) : null;
+        for (const rec of await this.list().catch(() => [])) {
+            let parts = null;
+            if (path && rec.path) parts = this.within(path, rec.path);
+            else if (!native && rec.handle && typeof handle.resolve === 'function') {
+                try { parts = await handle.resolve(rec.handle); } catch (e) { parts = null; }
+            }
+            if (parts && parts.length && !parts.some(p => FolderCache.isDataName(p))) {
+                const rel = parts.join('/');
+                found.set(rel, { name: rec.name, rel, rec, path: rec.path || null, store: null });
+            }
+        }
+        // The apps: what's kept for projects inside it, opened or not lately
+        if (path && native && typeof native.dataDir === 'function') {
+            try {
+                const all = await this.within_(native.dataDir(), 2000, null);
+                if (!all) throw new Error('no storage');
+                for await (const [key, h] of all.entries()) {
+                    if (h.kind !== 'directory') continue;
+                    const info = await FolderCache.storedFor(h);
+                    const parts = info && this.within(path, info.path);
+                    if (!parts || !parts.length) continue;
+                    const rel = parts.join('/');
+                    const hit = found.get(rel) || { name: info.name, rel, rec: null, path: info.path };
+                    hit.store = h;
+                    found.set(rel, hit);
+                }
+            } catch (e) { /* nothing kept to look through */ }
+        }
+        return [...found.values()].sort((a, b) => a.rel.localeCompare(b.rel));
+    },
+
+    // Ask about them; → 'whole' (open it as one project, taking them in),
+    // 'inner' (opened the inner one instead) or null (nothing opened)
+    async offerInside(handle, inner) {
+        const first = inner[0];
+        const more = inner.length - 1;
+        const answer = await UI.choose({
+            title: 'A project inside this one',
+            message: `“${handle.name}” has “${first.rel.split('/').join(' / ')}” in it, which is a project of its own` +
+                (more ? `, and ${more} more` : '') + '. Open it, or open the whole folder as one project? ' +
+                'Then its flags and edits join the whole folder\'s, so the photos are kept in one project, not two.',
+            ok: `Open ${handle.name} as one project`,
+            alt: `Open ${first.name}`,
+            cancel: 'Cancel'
+        });
+        if (answer === 'ok') return 'whole';
+        if (answer !== 'alt') return null;
+        const native = FolderCache.native();
+        if (first.path && native && typeof native.openPath === 'function') {
+            if (!await native.openPath(first.path).catch(() => false)) this.app.showToast(`Couldn't open ${first.name}`, 4000);
+            return 'inner';
+        }
+        const h = first.rec && first.rec.handle;
+        if (!h) return null;
+        try {
+            if (typeof h.queryPermission === 'function' && await h.queryPermission({ mode: 'readwrite' }) !== 'granted' &&
+                await h.requestPermission({ mode: 'readwrite' }) !== 'granted') return null;
+        } catch (e) { return null; }
+        await this.app.openDirectory(h);
+        return 'inner';
+    },
+
+    // Ask; → { handle, path } to open the order at the folder, 'cancel'
+    // (nothing opens: never a second project for the same photos), or null
+    // when it isn't inside one
     async offerOrder(handle) {
         // Looking through what was opened before never holds an open up: if
         // it fails (something kept by an older jEditor it can't read) or
@@ -628,26 +706,26 @@ const Recents = {
         }
         if (!hit) return null;
         const label = hit.path.split('/').join(' / ');
-        this.el('op-text').textContent = `“${handle.name}” is inside “${hit.rec.name}”, which you've opened before. ` +
-            `Open the whole project at ${label}? ` + (FolderCache.native()
-                ? 'Its flags and cache are then kept together for the whole project, not separately for this folder.'
-                : 'Its trash, cache and flags are kept in the project\'s .jeditor, so this folder doesn\'t get one of its own.');
+        this.el('op-text').textContent = `“${handle.name}” is inside the project “${hit.rec.name}”, so it opens as part of it, at ${label}: ` +
+            'its photos\' flags and edits are kept by one project, not two. ' +
+            `(To make “${handle.name}” a project of its own, take “${hit.rec.name}” off Recent first.)`;
+        this.el('op-order').textContent = `Open ${hit.rec.name} at ${handle.name}`;
         const panel = this.el('order-prompt');
         panel.classList.remove('hidden');
         this.el('op-order').focus();
         const yes = await new Promise((resolve) => { this._orderResolve = resolve; });
-        if (!yes) return null;
+        if (!yes) return 'cancel';
         const h = hit.rec.handle;
         try {
             // Still inside the click on "Open the order", so Chrome may ask
             if (typeof h.queryPermission === 'function' && await h.queryPermission({ mode: 'readwrite' }) !== 'granted' &&
                 await h.requestPermission({ mode: 'readwrite' }) !== 'granted') {
-                this.app.showToast(`No permission to open ${hit.rec.name} — opening just ${handle.name}`, 4000);
-                return null;
+                this.app.showToast(`No permission to open ${hit.rec.name}`, 4000);
+                return 'cancel';
             }
         } catch (e) {
-            this.app.showToast(`Couldn't open ${hit.rec.name} — opening just ${handle.name}`, 4000);
-            return null;
+            this.app.showToast(`Couldn't open ${hit.rec.name}`, 4000);
+            return 'cancel';
         }
         return { handle: h, path: hit.path };
     },

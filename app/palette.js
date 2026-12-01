@@ -241,7 +241,7 @@ const Palette = {
             }
             const dir = typeof Host !== 'undefined' && Host.has('places') && typeof Places !== 'undefined' ? Places.projectsDir() : null;
             if (dir) {
-                const list = await FolderCache.native().listProjects(dir).catch(() => null);
+                const list = FolderCache.keepProjects(await FolderCache.native().listProjects(dir).catch(() => null));
                 for (const p of list || []) {
                     if (p.name === here || found.some(x => x.name === p.name)) continue;
                     found.push({ kind: 'project', id: 'project:' + p.path, name: p.name, low: p.name.toLowerCase(), more: 'project',

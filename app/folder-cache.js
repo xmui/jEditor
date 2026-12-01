@@ -306,6 +306,139 @@ const FolderCache = {
         return out;
     },
 
+    // ---- jEditor's own folders never open as a project ----
+    //
+    // .jeditor (and everything in it), the old .jeditor-trash, and the
+    // Windows app's "jEditor cache" folder, which can be chosen anywhere,
+    // even inside a project: they hold flags, edits, paint and thumbnails,
+    // not photos of yours. Dragged in, opened, picked from Recent or given
+    // on the command line, they're refused, with the project they belong
+    // to offered instead when it can be told. They're never listed in the
+    // sidebar, the grid or the projects lists either (Watch.skipDir).
+
+    CACHE_IN: 'jEditor cache', // (folder-move.js, src/Shell.cs)
+
+    isDataName(name) {
+        return name === this.DIR || name === this.LEGACY_TRASH || name === this.CACHE_IN || /^\.jeditor-/.test(name || '');
+    },
+
+    // A project's stored data (order.json, the app's storage) → its path
+    async storedFor(dir) {
+        try {
+            const info = JSON.parse(await (await (await dir.getFileHandle('order.json')).getFile()).text());
+            return info && typeof info.path === 'string' ? { name: info.name || info.path.split(/[\\/]/).filter(Boolean).pop(), path: info.path } : null;
+        } catch (e) {
+            return null;
+        }
+    },
+
+    // → null, or { project: { name, path, handle } | null }: what it is part of
+    async dataFolderOf(handle) {
+        if (!handle || handle.kind !== 'directory') return null;
+        const native = this.native();
+        // The apps: by its path
+        const path = native && typeof Recents !== 'undefined' ? await Recents.pathOf(handle) : null;
+        if (path) {
+            const parts = path.split(/[\\/]/);
+            const at = parts.findIndex(p => this.isDataName(p));
+            if (at > 0 && parts[at] !== this.CACHE_IN) {
+                const proj = parts.slice(0, at).join(path.includes('\\') ? '\\' : '/');
+                return { project: { name: parts[at - 1], path: /^[a-z]:$/i.test(proj) ? proj + '\\' : proj, handle: null } };
+            }
+            if (at >= 0) return { project: await this.storeProject(parts.slice(at + 1)[0], handle, at === parts.length - 1) };
+            // The cache where it was at first, or chosen under another name
+            // (never for long: an app that doesn't answer has no cache to compare)
+            const cache = typeof native.cacheDir === 'function' ? await Recents.within_(native.cacheDir(), 2000, null) : null;
+            const same = cache && cache.path && (Recents.pathKey(cache.path) || {}).key === (Recents.pathKey(path) || {}).key;
+            const inside = same ? [] : cache && cache.path ? Recents.within(cache.path, path) : null;
+            if (inside) return { project: inside.length ? await this.storeProject(inside[0], null, false) : null };
+        } else if (this.isDataName(handle.name)) {
+            // A browser: by its name, and the project it's in if one opened
+            // before has it
+            return { project: await this.recentHolding(handle) };
+        }
+        if (this.isDataName(handle.name)) return { project: null };
+        // A project's stored data, copied out of the app's storage
+        const stored = await this.storedFor(handle);
+        if (stored) return { project: { ...stored, handle: null } };
+        // Inside a .jeditor of a project opened before (a browser)
+        if (!path) {
+            const hit = await this.recentHolding(handle, true);
+            if (hit) return { project: hit };
+        }
+        return null;
+    },
+
+    // The project a stored-data folder (by its name in the cache) is for
+    async storeProject(key, handle, isRoot) {
+        if (isRoot || !key) return null;
+        const native = this.native();
+        try {
+            const all = await Recents.within_(native.dataDir(), 2000, null);
+            if (!all) throw new Error('no storage');
+            const dir = await all.getDirectoryHandle(key);
+            const p = await this.storedFor(dir);
+            return p ? { ...p, handle: null } : null;
+        } catch (e) { /* not in the storage here */ }
+        const p = handle ? await this.storedFor(handle) : null;
+        return p ? { ...p, handle: null } : null;
+    },
+
+    // A browser: the project opened before that has this folder in its
+    // .jeditor (inner: only when it's inside one, not the .jeditor itself)
+    async recentHolding(handle, inner = false) {
+        if (typeof Recents === 'undefined' || !Recents.supported()) return null;
+        for (const rec of await Recents.list().catch(() => [])) {
+            try {
+                if (!rec.handle || typeof rec.handle.resolve !== 'function') continue;
+                const parts = await rec.handle.resolve(handle);
+                if (!parts || !parts.length) continue;
+                const at = parts.findIndex(p => this.isDataName(p));
+                if (at < 0 || (inner && at === parts.length - 1 && !this.isDataName(handle.name))) continue;
+                if (at >= 0) return { name: rec.name, path: rec.path || null, handle: rec.handle, rel: parts.slice(0, at).join('/') };
+            } catch (e) { /* not comparable */ }
+        }
+        return null;
+    },
+
+    // Opening `handle`: true when it's one of jEditor's own folders, and
+    // was refused (the project it's for opened instead, if asked)
+    async refuseData(app, handle) {
+        let hit = null;
+        try {
+            hit = await this.dataFolderOf(handle);
+        } catch (e) {
+            console.warn('Couldn\'t tell whether a folder is jEditor\'s own', e);
+        }
+        if (!hit) return false;
+        const p = hit.project;
+        const message = `“${handle.name}” is where jEditor keeps ` + (p ? `the flags, edits and thumbnails of “${p.name}”` : 'a project\'s flags, edits and thumbnails') +
+            ', not photos, so it doesn\'t open as a project.' + (p ? ' Open the project instead?' : ' Open the project folder it belongs to.');
+        app.log(`Not opened: ${handle.name} is jEditor's own folder` + (p ? ` (for ${p.name})` : ''));
+        if (!p || !(p.handle || (p.path && this.native() && typeof this.native().openPath === 'function'))) {
+            await UI.alert({ title: 'jEditor\'s own folder', message });
+            return true;
+        }
+        const yes = await UI.confirm({ title: 'jEditor\'s own folder', message, ok: `Open ${p.name}`, cancel: 'Cancel' });
+        if (!yes) return true;
+        if (p.handle) {
+            try {
+                if (typeof p.handle.queryPermission === 'function' && await p.handle.queryPermission({ mode: 'readwrite' }) !== 'granted' &&
+                    await p.handle.requestPermission({ mode: 'readwrite' }) !== 'granted') return true;
+            } catch (e) { return true; }
+            await app.openDirectory(p.handle);
+        } else {
+            const ok = await this.native().openPath(p.path).catch(() => false);
+            if (!ok) app.showToast(`Couldn't open ${p.name}: it isn't where it was`, 4000);
+        }
+        return true;
+    },
+
+    // The apps' projects lists, without jEditor's own folders
+    keepProjects(list) {
+        return Array.isArray(list) ? list.filter(p => !this.isDataName(p && p.name)) : list;
+    },
+
     // ---- a subfolder's own .jeditor ----
     //
     // Opening Smith Order/Ceremony on its own gives Ceremony a .jeditor.
@@ -370,7 +503,9 @@ const FolderCache = {
         if (edits) what.push(`${edits} edit${edits === 1 ? '' : 's'}`);
         if (trashed) what.push(`${trashed} deleted photo${trashed === 1 ? '' : 's'}`);
         if (merged) {
-            app.showToast(`Merged the .jeditor folder in ${where} into this project's` + (what.length ? ` (${what.join(', ')})` : ''), 5000, null, null, { type: 'success' });
+            // (a project inside, opened on its own in the apps: kept by the app, not in a .jeditor)
+            const from = nested.every(n => n.stored) ? `what was kept for ${where}` : `the .jeditor folder in ${where}`;
+            app.showToast(`Merged ${from} into this project's` + (what.length ? ` (${what.join(', ')})` : ''), 5000, null, null, { type: 'success' });
         }
         if (kept) app.showToast(`Couldn't merge ${kept} .jeditor folder${kept === 1 ? '' : 's'} inside this project — left where ${kept === 1 ? 'it is' : 'they are'}`, 5000);
     },
