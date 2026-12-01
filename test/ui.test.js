@@ -3369,6 +3369,150 @@ const PHOTO_SCENES = fs.readFileSync(path.join(__dirname, 'scenes.js'), 'utf8');
         await page.close();
     }
 
+    // ---- 7i2. Renaming one photo, in place; the grid keeps its place ----
+    console.log('rename one photo in place');
+    {
+        const { page, issues } = await newPage(browser, `${baseUrl}/index.html`);
+        await page.setViewportSize({ width: 1200, height: 800 });
+        const r = await page.evaluate(async () => {
+            const out = {};
+            const opfs = await navigator.storage.getDirectory();
+            try { await opfs.removeEntry('renameorder', { recursive: true }); } catch (e) { /* fresh */ }
+            const dir = await opfs.getDirectoryHandle('renameorder', { create: true });
+            const bytes = await makeRealJpeg(120, 80);
+            for (let i = 0; i < 200; i++) {
+                const fh = await dir.getFileHandle(`p${String(i).padStart(3, '0')}.jpg`, { create: true });
+                const w = await fh.createWritable();
+                await w.write(new Blob([bytes], { type: 'image/jpeg' }));
+                await w.close();
+            }
+            window.showDirectoryPicker = async () => dir;
+            await app.browseFolder();
+            app.sortMode = 'name_asc';
+            app.sortFiles();
+            app.setView('grid');
+            const frames = () => new Promise(res => requestAnimationFrame(() => requestAnimationFrame(res)));
+            const grid = app.elements.gridView;
+            const inView = (el) => {
+                const a = el.getBoundingClientRect(), g = grid.getBoundingClientRect();
+                return !!el.isConnected && a.bottom > g.top && a.top < g.bottom;
+            };
+            const key = (k, target = document.activeElement || document.body) =>
+                target.dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true }));
+            const field = () => document.querySelector('.rename-inline input');
+
+            // One photo selected, half way down: F2 edits its name on its tile
+            const f = app.files[120];
+            app.goTo(f);
+            await frames();
+            out.oneSelected = app.selection.size === 1 && app.selection.has(f);
+            key('F2', document.body);
+            await frames();
+            const input = field();
+            out.onTile = !!input && f._gridEl.contains(input) && !Renamer.isOpen;
+            out.nameOnly = !!input && input.selectionStart === 0 && input.selectionEnd === 'p120'.length && input.value === 'p120.jpg';
+            const top = grid.scrollTop;
+            out.scrolled = top > 200;
+
+            // Esc leaves it
+            key('Escape', input);
+            await frames();
+            out.escLeaves = !field() && f.name === 'p120.jpg';
+
+            // A clash is said under the field, and nothing changes
+            key('F2', document.body);
+            await frames();
+            field().value = 'p121.jpg';
+            key('Enter', field());
+            await frames();
+            const note = document.querySelector('.rename-inline-note');
+            out.clashSaid = !!field() && note && !note.classList.contains('hidden') && /already has this name/.test(note.textContent) && f.name === 'p120.jpg';
+
+            // Enter renames; the ending left off is put back. The sort moves
+            // it to the end, the grid stays put, and it stays selected
+            field().value = 'zz renamed';
+            key('Enter', field());
+            for (let i = 0; i < 100 && f.name !== 'zz renamed.jpg'; i++) await new Promise(res => setTimeout(res, 20));
+            await frames();
+            out.renamed = f.name === 'zz renamed.jpg' && app.files[app.files.length - 1] === f && !field();
+            out.onDisk = await dir.getFileHandle('zz renamed.jpg').then(() => true, () => false);
+            out.stillSelected = app.selection.size === 1 && app.selection.has(f) && f._gridEl && f._gridEl.classList.contains('selected');
+            out.renamedInView = !!f._gridEl && inView(f._gridEl);
+            out.topAfter = grid.scrollTop;
+            out.notTop = grid.scrollTop > 200;
+
+            // Undo puts it back, and the grid doesn't jump to the top either
+            const g = app.files[100];
+            app.goTo(g);
+            await frames();
+            const beforeUndo = grid.scrollTop;
+            await app.undo();
+            await frames();
+            out.undone = f.name === 'p120.jpg' && grid.scrollTop > 200;
+
+            // The Rename tool from the field (Rename several…)
+            key('F2', document.body);
+            await frames();
+            document.querySelector('.rename-inline-several').click();
+            await frames();
+            out.several = Renamer.isOpen && !field();
+            Renamer.close();
+
+            // Two selected: F2 opens the Rename tool
+            app.selection = new Set([app.files[10], app.files[11]]);
+            app.updateSelectionUI();
+            key('F2', document.body);
+            await frames();
+            out.twoTool = Renamer.isOpen && !field();
+            Renamer.close();
+
+            // The viewer: the name pill becomes the field
+            app.openSingle(app.files[5]);
+            await frames();
+            const h = app.files[5];
+            key('F2', document.body);
+            await frames();
+            const pill = app.elements.fileNameBtn;
+            out.onPill = !!field() && pill.classList.contains('hidden') && field().closest('.on-pill') && !Renamer.isOpen;
+            field().value = 'a first.jpg';
+            key('Enter', field());
+            for (let i = 0; i < 100 && h.name !== 'a first.jpg'; i++) await new Promise(res => setTimeout(res, 20));
+            await frames();
+            out.pillRenamed = h.name === 'a first.jpg' && !pill.classList.contains('hidden') &&
+                document.getElementById('file-name-text').textContent === 'a first.jpg' && app.currentFile === h;
+            // Clicking the name does the same
+            pill.click();
+            await frames();
+            out.pillClick = !!field() && !Renamer.isOpen;
+            key('Escape', field());
+            await frames();
+
+            // Info's name too
+            app.toggleInfoPanel(true);
+            await new Promise(res => setTimeout(res, 100));
+            const dd = document.querySelector('#info-list dd.info-name');
+            if (dd) dd.click();
+            await frames();
+            out.onInfo = !!dd && !!field() && dd.contains(field());
+            if (field()) key('Escape', field());
+            app.toggleInfoPanel(false);
+            return out;
+        });
+        check('F2 on one selected photo edits its name on its tile, not the Rename tool', r.oneSelected && r.onTile, JSON.stringify(r));
+        check('the name is picked out without its ending', r.nameOnly);
+        check('Esc leaves the name as it was', r.escLeaves);
+        check('a name another photo has is said under the field, and nothing changes', r.clashSaid);
+        check('Enter renames (on disk too), the ending put back', r.renamed && r.onDisk);
+        check('after a rename the grid keeps its place, and the photo stays selected and in view', r.scrolled && r.notTop && r.stillSelected && r.renamedInView, JSON.stringify(r));
+        check('undoing a rename doesn\'t send the grid to the top', r.undone);
+        check('Rename several… opens the Rename tool', r.several);
+        check('two or more selected: F2 opens the Rename tool', r.twoTool);
+        check('in the viewer, the name pill becomes the field; Enter renames', r.onPill && r.pillRenamed && r.pillClick);
+        check('Info\'s name renames in place', r.onInfo);
+        check('rename in place: no JS errors', issues.errors.length === 0, issues.errors.join('; '));
+        await page.close();
+    }
+
     // ---- 7j. The .jeditor folder: trash, shared thumbnail + duplicate cache, clean up ----
     console.log('.jeditor folder cache');
     {
