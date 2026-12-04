@@ -3401,10 +3401,17 @@ const PHOTO_SCENES = fs.readFileSync(path.join(__dirname, 'scenes.js'), 'utf8');
                 target.dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true }));
             const field = () => document.querySelector('.rename-inline input');
 
-            // One photo selected, half way down: F2 edits its name on its tile
+            // One photo selected, half way down: F2 edits its name on its tile.
+            // goTo scrolls there smoothly: in full Chrome that takes a few
+            // hundred ms, so wait for it to end (not two frames: the
+            // position read mid-scroll was the test's, not the rename's)
             const f = app.files[120];
             app.goTo(f);
-            await frames();
+            for (let i = 0, last = -1, still = 0; i < 200 && still < 5; i++) {
+                await frames();
+                still = grid.scrollTop === last && f._gridEl && inView(f._gridEl) ? still + 1 : 0;
+                last = grid.scrollTop;
+            }
             out.oneSelected = app.selection.size === 1 && app.selection.has(f);
             key('F2', document.body);
             await frames();
@@ -3444,7 +3451,11 @@ const PHOTO_SCENES = fs.readFileSync(path.join(__dirname, 'scenes.js'), 'utf8');
             // Undo puts it back, and the grid doesn't jump to the top either
             const g = app.files[100];
             app.goTo(g);
-            await frames();
+            for (let i = 0, last = -1, still = 0; i < 200 && still < 5; i++) {
+                await frames();
+                still = grid.scrollTop === last ? still + 1 : 0;
+                last = grid.scrollTop;
+            }
             const beforeUndo = grid.scrollTop;
             await app.undo();
             await frames();
