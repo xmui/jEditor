@@ -447,12 +447,15 @@ const waitForPost = (page, type) => page.waitForFunction(
                     else reply({ error: 'That folder isn\'t there' });
                 }
                 else if (m.type === 'burners') reply({ burners: [{ id: 'b1', name: 'DVD burner', drive: 'F:\\', media: 'DVD-R', blank: true, free: 4.7e9, canWrite: true }] });
+                else if (m.type === 'burnList') reply({ files: [{ rel: 'Ceremony/a.jpg', bytes: 10 }] });
                 else if (m.type === 'burn') {
-                    // The app's side: how far it's got, then done
+                    // The app's side: its stages and how far it's got, then done and checked
                     window.__burnAsked = m;
-                    window.__deliver({ type: 'burnProgress', burn: m.id, done: 30, total: 100 });
-                    reply({ ok: true, bytes: 100 });
+                    window.__deliver({ type: 'burnProgress', burn: m.id, stage: 'preparing', done: 0, total: 0 });
+                    window.__deliver({ type: 'burnProgress', burn: m.id, stage: 'writing', done: 30, total: 100 });
+                    reply({ ok: true, bytes: 100, checked: true, different: [], notChecked: null });
                 }
+                else if (m.type === 'cancelBurn') window.__cancelBurn = m.burn;
                 else if (m.type === 'scanners') reply({ devices: [{ id: 'jeditor-test-scanner', name: 'jEditor test scanner', driver: 'test' }], problems: [] });
                 else if (m.type === 'cameras') reply({ cameras: [{ id: 'jeditor-test-camera', name: 'jEditor test camera', ready: true, note: null }] });
                 else if (m.type === 'tether') {
@@ -543,15 +546,22 @@ const waitForPost = (page, type) => page.waitForFunction(
             out.handle = (await n.folderHandle('E:\\Jones')).name;
             out.missing = await n.folderHandle('E:\\Nope').then(() => 'found', e => e.message);
             out.burners = (await n.burners()).map(b => b.name).join();
+            out.files = (await n.burnList('C:\\Jones')).map(f => f.rel + ':' + f.bytes).join();
             const seen = [];
-            out.burnt = await n.burn('b1', 'C:\\Jones', 'Jones', (d, t) => seen.push(d + '/' + t), false);
+            const job = n.burn('b1', 'C:\\Jones', { label: 'Jones 1', items: ['Ceremony'], close: false, speed: 'safe', verify: true, eject: false, erase: false }, (st, d, t) => seen.push(st + ' ' + d + '/' + t));
+            n.cancelBurn(job.burnId);
+            out.cancelled = window.__cancelBurn === job.burnId;
+            out.burnt = await job;
             out.seen = seen.join();
-            out.asked = window.__burnAsked && [window.__burnAsked.burner, window.__burnAsked.path, window.__burnAsked.label, window.__burnAsked.eject].join();
+            const a = window.__burnAsked || {};
+            out.asked = [a.burner, a.path, a.label, a.items && a.items.join('|'), a.close, a.speed, a.verify, a.eject, a.erase].join();
             out.feature = Host.has('burn');
             return out;
         });
-        check('folderHandle: a handle for a path, an error for one that isn\'t there; burners and burn (progress, then done)',
-            more.handle === 'on-e' && /isn't there/.test(more.missing) && more.burners === 'DVD burner' && more.burnt.bytes === 100 && more.seen === '30/100' && more.asked === 'b1,C:\\Jones,Jones,false' && more.feature, JSON.stringify(more));
+        check('folderHandle: a handle for a path, an error for one that isn\'t there; burners, the files for a disc, and burn (its options, stages, checked, cancelBurn)',
+            more.handle === 'on-e' && /isn't there/.test(more.missing) && more.burners === 'DVD burner' && more.burnt.bytes === 100 && more.burnt.checked === true &&
+            more.seen === 'preparing 0/0,writing 30/100' && more.asked === 'b1,C:\\Jones,Jones 1,Ceremony,false,safe,true,false,false' && more.cancelled &&
+            more.files === 'Ceremony/a.jpg:10' && more.feature, JSON.stringify(more));
         const scanned = await page.evaluate(() => ({ scan: window.__scan, check: (window.__checks || []).find(c => c.step === 'scanned') }));
         const teth = await page.evaluate(() => ({ req: window.__tether, check: (window.__checks || []).find(c => c.step === 'tethered') }));
         check('smoke test: tethers the test camera into the order, takes a shot (RAW + JPEG) and disconnects', teth.req && teth.req.camera === 'jeditor-test-camera' && teth.req.folder === 'C:\\Jones' && teth.req.prefix === 'shot_' &&

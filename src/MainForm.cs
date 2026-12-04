@@ -233,6 +233,35 @@ sealed class MainForm : Form
         base.WndProc(ref m);
     }
 
+    // A disc put in or taken out: Windows doesn't always say (a blank disc
+    // has no volume to arrive), so the drives are asked every 2 s, quickly
+    // (Burn.DiscState), and the page told when that changes. Only with a
+    // disc drive; nothing while burning
+    System.Windows.Forms.Timer? discTimer;
+    string? discState;
+    bool discLooking;
+
+    void WatchDiscs()
+    {
+        if (!DriveInfo.GetDrives().Any(d => d.DriveType == DriveType.CDRom)) return;
+        discTimer = new System.Windows.Forms.Timer { Interval = 2000 };
+        discTimer.Tick += async (_, _) =>
+        {
+            if (discLooking || Burn.Busy) return;
+            discLooking = true;
+            try
+            {
+                var now = await Task.Run(Burn.DiscState);
+                if (discState is not null && now != discState && web.CoreWebView2 is not null) Post(new { type = "drivesChanged" });
+                discState = now;
+            }
+            catch (Exception ex) { Log.Write("Discs: " + ex.Message); }
+            finally { discLooking = false; }
+        };
+        discTimer.Start();
+        FormClosed += (_, _) => discTimer.Dispose();
+    }
+
     // jEditor closes: every window (the smoke test, an update)
     public void Finish(int code)
     {
@@ -304,6 +333,7 @@ sealed class MainForm : Form
         {
             if (!string.IsNullOrWhiteSpace(Core.DocumentTitle)) Text = Core.DocumentTitle;
         };
+        WatchDiscs();
         Core.NavigationCompleted += (_, e) =>
         {
             if (e.IsSuccess)
@@ -480,6 +510,7 @@ sealed class MainForm : Form
             case "dataDir":
             case "folderHandle":
             case "burners":
+            case "burnList":
             case "pathsOf":
             case "recycle":
             case "restore":
@@ -554,6 +585,9 @@ sealed class MainForm : Form
                 break;
             case "cancelCopy":
                 if (copies.TryGetValue(msg["copy"]?.GetValue<long>() ?? 0, out var copying)) copying.Cancel();
+                break;
+            case "cancelBurn":
+                if (copies.TryGetValue(msg["burn"]?.GetValue<long>() ?? 0, out var burning)) burning.Cancel();
                 break;
             case "tetherShoot":
                 tether?.Shoot();
@@ -704,9 +738,15 @@ sealed class MainForm : Form
                 case "places":
                 {
                     var drives = await Task.Run(Places.Drives);
+                    // A disc in a drive: blank, open or closed, and its room (Burn.cs)
+                    if (drives.Any(d => d.Kind == "cd"))
+                    {
+                        try { drives = Places.WithDiscs(drives, await Burn.RunAsync(Burn.Burners)); }
+                        catch (Exception ex) { Log.Write("Places: discs: " + ex.Message); }
+                    }
                     Reply(id, new
                     {
-                        drives = drives.Select(d => new { path = d.Path, name = d.Name, kind = d.Kind, label = d.Label, total = d.Total, free = d.Free }),
+                        drives = drives.Select(d => new { path = d.Path, name = d.Name, kind = d.Kind, label = d.Label, total = d.Total, free = d.Free, media = d.Media, blank = d.Blank, open = d.Open }),
                         home = Places.Home().Select(h => new { name = h.Name, path = h.Path })
                     });
                     break;
@@ -836,30 +876,59 @@ sealed class MainForm : Form
                 {
                     // The disc burners and what's in them (Burn.cs)
                     var burners = await Burn.RunAsync(Burn.Burners);
-                    Reply(id, new { burners });
+                    Reply(id, new { burners = burners.Select(b => b.Json) });
+                    break;
+                }
+                case "burnList":
+                {
+                    // The project's files and sizes, for splitting it across discs
+                    var folder = Str(msg, "path") ?? "";
+                    if (!Path.IsPathFullyQualified(folder)) { Reply(id, new { error = "Not a folder" }); break; }
+                    try
+                    {
+                        var onDisc = await Task.Run(() => Burn.Files(folder));
+                        Reply(id, new { files = onDisc.Select(f => new { rel = f.Rel, bytes = f.Bytes }) });
+                    }
+                    catch (Exception ex) { Reply(id, new { error = ex.Message }); }
                     break;
                 }
                 case "burn":
                 {
-                    // A folder onto a blank CD or DVD, with how far it's got
-                    // as it goes ('burnProgress')
+                    // One disc: a project, or its share of it (items), onto
+                    // the disc in a burner, with how far it's got as it goes
+                    // ('burnProgress': stage, done, total). Stopped by cancelBurn
                     var folder = Str(msg, "path") ?? "";
                     var burner = Str(msg, "burner") ?? "";
-                    var label = Str(msg, "label") ?? "";
-                    var eject = msg["eject"]?.GetValue<bool>() ?? true;
                     if (!Path.IsPathFullyQualified(folder) || burner.Length == 0) { Reply(id, new { error = "Not a folder" }); break; }
+                    var job = new Burn.Job(burner, folder,
+                        (msg["items"] as JsonArray)?.Select(i => (string?)i ?? "").Where(i => i.Length > 0).ToArray(),
+                        Str(msg, "label") ?? "",
+                        msg["close"]?.GetValue<bool>() ?? true,
+                        Str(msg, "speed") ?? "best",
+                        msg["verify"]?.GetValue<bool>() ?? false,
+                        msg["eject"]?.GetValue<bool>() ?? true,
+                        msg["erase"]?.GetValue<bool>() ?? false);
+                    using var cancel = new CancellationTokenSource();
+                    copies[id] = cancel;
                     try
                     {
-                        var written = await Burn.RunAsync(() => Burn.Write(burner, folder, label, eject, (done, total) =>
-                            BeginInvoke(() => Post(new { type = "burnProgress", burn = id, done, total }))));
-                        Log.Write($"Burnt {folder} ({written} bytes)");
-                        Reply(id, new { ok = true, bytes = written });
+                        var r = await Burn.RunWriteAsync(() => Burn.Write(job, (stage, done, total) =>
+                            BeginInvoke(() => Post(new { type = "burnProgress", burn = id, stage, done, total })), cancel.Token));
+                        Log.Write($"Burned {folder} ({r.Bytes} bytes{(r.Checked ? $", checked: {r.Different.Count} different" : r.NotChecked is null ? "" : $", not checked: {r.NotChecked}")})");
+                        Reply(id, new { ok = true, bytes = r.Bytes, @checked = r.Checked, different = r.Different, notChecked = r.NotChecked });
+                    }
+                    catch (OperationCanceledException)
+                    {
+                        Log.Write($"Stopped burning {folder}");
+                        Reply(id, new { cancelled = true });
                     }
                     catch (Exception ex)
                     {
                         Log.Write($"Couldn't burn {folder}: {ex.Message}");
                         Reply(id, new { error = ex.Message });
                     }
+                    finally { copies.Remove(id); }
+                    AppWindows.PostAll(new { type = "drivesChanged" }); // what's on the disc now
                     break;
                 }
                 case "copyFolder":

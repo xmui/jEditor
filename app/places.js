@@ -21,7 +21,9 @@
 //   Pinned     folders pinned here that aren't projects. They open out
 //              like Explorer's.
 //   This PC    the drives. A USB drive plugged in while jEditor is open is
-//              marked New, and can be ejected from here. On a Mac (Locations)
+//              marked New, and can be ejected from here. A disc in a drive
+//              shows with its room, a blank one too (a click burns the
+//              project onto it: disc.js). On a Mac (Locations)
 //              the Photos library too (photosLibrary): it opens out like a
 //              drive to Favourites, Recently added and the albums, and each
 //              opens as the project, read-only.
@@ -431,11 +433,19 @@ const Places = {
             // Each drive says how much room it has left, under its name, with
             // a bar of how full it is (low, in red: under a tenth free)
             const used = d.total ? Math.min(100, Math.max(0, Math.round((1 - d.free / d.total) * 100))) : 0;
-            const sub = d.total > 0 && d.kind !== 'cd'
-                ? `<span class="sb-free${d.free < d.total / 10 ? ' low' : ''}"><span class="sb-free-bar"><span style="width:${used}%"></span></span>${this.short(d.free)} free</span>`
+            // (a disc: only one with room for more says how much)
+            const disc = d.kind === 'cd';
+            const sub = d.total > 0 && (!disc || d.blank || d.open)
+                ? `<span class="sb-free${d.free < d.total / 10 && !disc ? ' low' : ''}"><span class="sb-free-bar"><span style="width:${used}%"></span></span>${this.short(d.free)} free</span>`
                 : '';
             const extra = (this.fresh.has(k) ? '<span class="sb-new-badge">New</span>' : '') +
                 (usb ? `<button class="sb-eject" data-act="eject" title="Eject ${this.esc(d.name)}">${this.icons.eject}</button>` : '');
+            // A blank disc has nothing to open out: a click burns the project onto it
+            if (disc && d.blank) {
+                html += this.row({ path: d.path, name: d.name, icon: this.icons.cd, act: 'burn', drive: true, sub, extra,
+                    title: Host.has('burn') && this.current() ? `Burn ${this.app.dirHandle.name} to this disc` : `${d.name} — ${fmt(d.free)} free` });
+                continue;
+            }
             html += await this.tree(d.path, d.name, 0, {
                 icon: this.icons[d.kind] || this.icons.disk, count: false,
                 row: { act: 'toggle', cls: usb ? 'sb-usb' : '', extra, sub, drive: true, title: `${d.name}${d.total ? ` — ${fmt(d.free)} free of ${fmt(d.total)}` : ''}` }
@@ -674,6 +684,7 @@ const Places = {
             this.fresh.delete(k);
             return this.draw();
         }
+        if (act === 'burn') return this.burnTo(path);
         if (act === 'pin') return this.pin(path, row.querySelector('.fr-name').textContent);
         if (act === 'unpin') return this.unpin(path);
         if (act === 'eject') return this.eject(path, row.querySelector('.fr-name').textContent);
@@ -739,7 +750,8 @@ const Places = {
         if (Host.has('reveal')) items.push(['—'], [Host.say('Show in {files}'), () => this.native().reveal(path)]);
         items.push([pinned ? 'Unpin' : 'Pin to the sidebar', () => pinned ? this.unpin(path) : this.pin(path, name)]);
         // The open project onto a USB drive or card (copies of its photos, or
-        // the whole folder as it is), or burnt to a disc; a card's photos imported
+        // the whole folder as it is), or burned to a disc (added to an open
+        // one); a card's photos imported
         const here = (this.drives || []).find(d => this.key(d.path).replace(/[\\/]+$/, '') === this.key(path).replace(/[\\/]+$/, ''));
         const usb = here && here.kind === 'usb' ? here : null;
         const cur = this.current(), proj = this.app.dirHandle && this.app.dirHandle.name;
@@ -751,7 +763,7 @@ const Places = {
             }
             items.push(['Import photos from here…', () => Import.open({ path: usb.path, name: usb.name })]);
         }
-        if (here && here.kind === 'cd' && cur && proj && Host.has('burn')) items.push(['—'], [`Burn ${proj} to a disc…`, () => Export.open({ path: cur, tab: 'disc', drive: here.path })]);
+        if (here && here.kind === 'cd' && cur && proj && Host.has('burn') && (here.blank || here.open)) items.push(['—'], [`${here.open ? 'Add' : 'Burn'} ${proj} to this disc…`, () => this.burnTo(here.path)]);
         if (!drive) items.push(['—'], ['Export: USB drive' + (Host.has('burn') ? ', disc' : '') + ', copies…', () => Export.open({ path })]);
         // The open project's photos in another format
         if (!drive && this.app.files.length && this.key(path) === this.key(this.current())) items.push(['Convert…', () => Convert.open({ folder: '' })]);
@@ -1295,6 +1307,16 @@ const Places = {
         if (r.ok) app.showToast(`${name} can be taken out now`, 4000, null, null, { type: 'success' });
         else app.showToast(`Couldn't eject ${name}: ${r.error}`, 5000);
         this.drivesChanged();
+    },
+
+    // The open project onto the disc in a drive (Export's CD or DVD, that
+    // drive chosen), or the burn going on
+    burnTo(drive) {
+        if (!Host.has('burn')) return;
+        if (Disc.busy()) return Disc.show();
+        const cur = this.current();
+        if (!cur) return this.app.showToast('Open a project, then burn it to this disc', 3000);
+        Export.open({ path: cur, tab: 'disc', drive });
     },
 
     // ---- Drives coming and going ----

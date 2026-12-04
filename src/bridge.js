@@ -92,7 +92,7 @@
         } else if (msg.type === 'copyProgress' && copying.has(msg.copy)) {
             copying.get(msg.copy)(msg.done, msg.total, msg.moved);
         } else if (msg.type === 'burnProgress' && burning.has(msg.burn)) {
-            burning.get(msg.burn)(msg.done, msg.total);
+            burning.get(msg.burn)(msg.stage, msg.done, msg.total);
         } else if (msg.type === 'scanned' && onScanned) {
             onScanned(msg.name);
         } else if (msg.type === 'notice') {
@@ -466,24 +466,43 @@
             done.copyId = id;
             return done;
         },
-        // The disc burners: [{ id, name, drive, media, blank, free, canWrite }]
+        // The disc burners: [{ id, name, drive, media, blank, open,
+        // rewritable, free, canWrite }]. open: more can be added to the disc
         async burners() {
             return (await answer('burners')).msg.burners || [];
         },
-        // A folder (a path) onto the blank disc in a burner, named label;
-        // progress(done, total) in bytes as it goes → { bytes }; throws if
-        // it couldn't (no blank disc, too big). eject: the disc after
-        burn(burner, path, label, progress, eject = true) {
+        // The project's files that go on a disc: [{ rel ('/'), bytes }]
+        async burnList(path) {
+            const { msg } = await answer('burnList', { path });
+            if (msg.error) throw new Error(msg.error);
+            return msg.files || [];
+        },
+        // One disc: the project at path (or items of it: top-level folders,
+        // files by their path) onto the disc in a burner. opts: { label,
+        // items, close (for CD/DVD players; else left open), speed ('best',
+        // 'fast', 'safe'), verify, eject, erase (a rewritable disc's files
+        // first) }. progress(stage, done, total): stage is preparing,
+        // erasing, writing, finishing or checking; done and total in bytes
+        // (0 when the stage can't say). → { bytes, checked, different,
+        // notChecked } or { cancelled }; throws if it couldn't. Has a
+        // burnId, for cancelBurn
+        burn(burner, path, opts = {}, progress) {
             const id = nextId++;
             burning.set(id, progress || (() => { }));
-            return new Promise((resolve) => {
+            const done = new Promise((resolve) => {
                 pending.set(id, resolve);
-                post({ type: 'burn', id, burner, path, label, eject });
+                post({ type: 'burn', id, burner, path, ...opts });
             }).then(({ msg }) => {
                 burning.delete(id);
                 if (msg.error) throw new Error(msg.error);
-                return { bytes: msg.bytes };
+                return msg.cancelled ? { cancelled: true }
+                    : { bytes: msg.bytes, checked: !!msg.checked, different: msg.different || [], notChecked: msg.notChecked || null };
             });
+            done.burnId = id;
+            return done;
+        },
+        cancelBurn(id) {
+            post({ type: 'cancelBurn', burn: id });
         },
         // ---- Moving the projects folder or the cache (folderMove,
         // cacheFolder; app/folder-move.js) ----
