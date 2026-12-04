@@ -1278,6 +1278,23 @@
         </div>
     </div>
 
+    <!-- A disc burning (disc.js): closed, it carries on in the task pill -->
+    <div id="burn-panel" class="dialog-overlay hidden">
+        <div class="dialog burn-card" role="dialog" aria-modal="true" aria-labelledby="bn-title">
+            <div class="dialog-head">
+                <h2 id="bn-title" class="dialog-title">Burning</h2>
+                <button id="bn-close" class="btn ghost icon" title="Close: it carries on (Esc)" aria-label="Close">
+                    <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
+                </button>
+            </div>
+            <div id="bn-body" class="dialog-body bn-body"></div>
+            <div class="dialog-foot">
+                <span id="bn-note" class="dialog-note"></span>
+                <span id="bn-actions" class="dialog-actions"></span>
+            </div>
+        </div>
+    </div>
+
     <!-- Convert (convert.js) -->
     <div id="cv-panel" class="dialog-overlay hidden">
         <div class="dialog cv-card" role="dialog" aria-modal="true" aria-labelledby="cv-title">

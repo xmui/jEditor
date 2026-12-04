@@ -5,8 +5,11 @@
 //                      disk (its flags and edits too only if asked: a
 //                      .jeditor folder in the copy), and the drive ejected
 //                      after if you like (the apps: places.js's copyToDrive)
-//   CD or DVD          the whole project burnt onto a disc, ejected after
-//                      if you like (the Windows app: disc.js)
+//   CD or DVD          the whole project burned onto a disc, or split
+//                      across as many as it needs, by whole folders; for
+//                      CD/DVD players (closed) or like a USB flash drive
+//                      (left open); copies, speed and a check after folded
+//                      away (the Windows app: disc.js)
 //   Copies             copies of the photos (all, the selected ones, the
 //                      starred or the edited), as set in sections that
 //                      open and close (where, file naming, format, size,
@@ -53,6 +56,8 @@ const Export = {
             if (!b) return;
             const act = b.dataset.act;
             if (act === 'burners') this.loadBurners();
+            else if (act === 'copies-n') this.setDiscCopies(this.discCopies + (+b.dataset.d || 0));
+            else if (act === 'burn-show') { this.close(); Disc.show(); }
             // (its menu stays open: a click anywhere else closes menus)
             else if (act === 'pill') { e.stopPropagation(); this.pillMenu(b); }
             else if (act === 'sec') this.toggleSec(b.dataset.sec);
@@ -63,7 +68,11 @@ const Export = {
         });
         this.el('ex-go').addEventListener('click', () => this.go());
         // A drive plugged in or taken out while it's open
-        addEventListener('jeditor-drives', () => { if (this.isOpen()) setTimeout(() => this.render(), 800); });
+        addEventListener('jeditor-drives', () => {
+            if (!this.isOpen()) return;
+            if (this.tab === 'disc') this.loadBurners();
+            else setTimeout(() => this.render(), 800);
+        });
     },
 
     isOpen() {
@@ -110,8 +119,15 @@ const Export = {
         this.eject = saved.eject !== false;
         this.withData = saved.withData === true; // off to start with
         this.saveFirst = true;
-        this.label = Places.baseName(path || (app.dirHandle && app.dirHandle.name) || '').slice(0, 16);
+        this.label = Places.baseName(path || (app.dirHandle && app.dirHandle.name) || '');
         this.burnerList = null;
+        this.burnFiles = null;
+        // The disc's choices: how it's used, copies, speed, a check after
+        this.discFmt = saved.discFmt === 'open' ? 'open' : 'player';
+        this.discCopies = 1;
+        this.speed = Disc.SPEEDS.some(x => x[0] === saved.speed) ? saved.speed : 'best';
+        this.verify = saved.verify !== false;
+        this.erase = false;
         const tabs = this.tabs().map(t => t[0]);
         if (!tabs.length) return;
         const usual = tabs;
@@ -150,9 +166,12 @@ const Export = {
         return Host.has('places') ? Places.usbDrives(this.path) : [];
     },
 
+    // (looked at again: the list stays while it looks)
     async loadBurners() {
-        this.burnerList = 'loading';
-        this.render();
+        if (!Array.isArray(this.burnerList)) {
+            this.burnerList = 'loading';
+            this.render();
+        }
         try {
             this.burnerList = await Disc.burners();
         } catch (e) {
@@ -264,40 +283,142 @@ const Export = {
     },
 
     // ---- CD or DVD ----
+    //
+    // The burner and what's in it, how many discs the project needs (split
+    // by whole folders, in order), how the disc is used, its title, and the
+    // rest folded away: copies of each disc, speed, a check after, eject
+
+    // The project's files, looked at once each time it opens (disc.js plan)
+    loadBurnFiles() {
+        const path = this.path;
+        if (this.burnFiles && this.burnFiles.path === path) return;
+        const got = this.burnFiles = { path, files: null, error: null };
+        Disc.files(path).then(f => { got.files = f; }).catch(e => { got.error = e.message; })
+            .finally(() => { if (this.burnFiles === got && this.isOpen() && this.tab === 'disc') this.render(); });
+    },
+
+    setDiscCopies(n) {
+        this.discCopies = Math.max(1, Math.min(10, Math.round(n) || 1));
+        this.render();
+    },
+
+    // What's in a burner, in a few words
+    burnerSays(x) {
+        if (x.media === 'none') return 'No disc: put in a blank CD or DVD';
+        if (x.blank) return `Blank ${x.media}, ${this.fmt(x.free)} free`;
+        if (x.open && x.free) return `${x.media} with room for more, ${this.fmt(x.free)} free`;
+        if (x.rewritable) return `${x.media} with files on it`;
+        return `The ${x.media} in it is closed: put in a blank one`;
+    },
 
     discBody() {
-        const bytes = this.projectBytes();
         const b = this.burnerList;
-        let html = `<p class="ex-lead">Burns ${this.esc(this.name())}${bytes ? ` (${this.fmt(bytes)})` : ''} onto a blank CD or DVD, as the photos are on disk.</p>`;
         const again = `<button type="button" class="btn ghost sm" data-act="burners">Look again</button>`;
-        if (b === 'loading' || b === null) return { html: html + '<div class="ex-empty">Looking for a disc burner…</div>', ready: false, go: 'Burn' };
-        if (b.error) return { html: html + `<div class="ex-empty">Couldn't look for a disc burner: ${this.esc(b.error)} ${again}</div>`, ready: false, go: 'Burn' };
-        if (!b.length) return { html: html + `<div class="ex-empty">${this.esc(Host.say('{computer} has no drive that can burn CDs or DVDs.').replace(/^./, c => c.toUpperCase()))} Copy it to a USB drive instead.</div>`, ready: false, go: 'Burn' };
+        if (Disc.busy()) return { html: `<div class="ex-empty">A disc is burning. <button type="button" class="btn ghost sm" data-act="burn-show">Show it</button></div>`, ready: false, go: 'Burn' };
+        if (b === 'loading' || b === null) return { html: '<div class="ex-empty">Looking for a disc burner…</div>', ready: false, go: 'Burn' };
+        if (b.error) return { html: `<div class="ex-empty">Couldn't look for a disc burner: ${this.esc(b.error)} ${again}</div>`, ready: false, go: 'Burn' };
+        if (!b.length) return { html: `<div class="ex-empty">${this.esc(Host.say('{computer} has no drive that can burn CDs or DVDs.').replace(/^./, c => c.toUpperCase()))} Copy it to a USB drive instead.</div>`, ready: false, go: 'Burn' };
+        this.loadBurnFiles();
         // The burner asked for (a disc's drive, right-clicked), or one with a blank disc
         const asked = this.drive && b.find(x => x.drive && Places.key(x.drive) === Places.key(this.drive));
         if (asked) { this.burner = asked.id; this.drive = null; }
         if (!b.some(x => x.id === this.burner)) this.burner = (b.find(x => x.canWrite) || b[0]).id;
-        html += '<div class="ex-list" role="radiogroup" aria-label="Burner">';
+        let html = '<div class="ex-list" role="radiogroup" aria-label="Burner">';
         for (const x of b) {
-            const sub = x.canWrite ? `Blank ${x.media}, ${this.fmt(x.free)} free`
-                : x.media === 'none' ? 'No disc: put in a blank CD or DVD' : `The ${x.media} in it isn't blank`;
             html += this.item('ex-burner', x.id, x.id === this.burner, {
-                label: `${x.name}${x.drive ? ` (${x.drive})` : ''}`, icon: Places.icons.cd, sub,
-                fits: x.canWrite && bytes ? bytes <= x.free : null
+                label: `${x.name}${x.drive ? ` (${x.drive.replace(/[\\/]+$/, '')})` : ''}`, icon: Places.icons.cd, sub: this.burnerSays(x)
             });
         }
-        html += `</div><div class="ex-row">${again}</div>`;
-        html += `<label class="ex-field">The disc's name <input id="ex-label" class="field" type="text" maxlength="16" spellcheck="false" value="${this.esc(this.label)}"></label>`;
-        const n = Edits.count();
-        if (n) html += `<label class="ex-check"><input type="checkbox" id="ex-save-first"${this.saveFirst ? ' checked' : ''}> Write edits to file${n === 1 ? '' : 's'} for the ${n.toLocaleString()} edited photo${n === 1 ? '' : 's'} first (else the disc gets them as they are)</label>`;
-        html += this.ejectBox();
+        html += `</div>`;
         const pick = b.find(x => x.id === this.burner);
-        const fits = !(pick && pick.canWrite && bytes && bytes > pick.free);
+        // A rewritable disc with files on it: erased first, if asked
+        const wiped = !!pick && pick.rewritable && !pick.blank && !pick.open && pick.media !== 'none';
+        const erase = wiped && this.erase;
+        const usable = !!pick && (pick.canWrite || erase);
+        const f = this.burnFiles || {};
+        let plan = null, note = '', ready = false;
+        if (!usable) {
+            html += `<div class="ex-row">${again}</div>`;
+            note = wiped ? `Erase the ${pick.media} first to burn onto it.` : 'Put a blank disc in, then Look again.';
+        } else if (f.error) {
+            note = `Couldn't look at ${this.name()}: ${f.error}`;
+        } else if (!f.files) {
+            html += '<div class="ex-sum"><span class="ex-sum-big">Working out how many discs it needs…</span></div>';
+        } else if (!f.files.length) {
+            note = `${this.name()} has no files to burn.`;
+        } else {
+            const room = Disc.roomOf(pick, erase);
+            plan = Disc.plan(f.files, room);
+            const n = plan.discs.length;
+            if (plan.tooBig) note = `${plan.tooBig} is bigger than a ${pick.media} can hold. Use a bigger disc, or a USB drive.`;
+            else if (n > 1 && pick.open) note = `There's room for ${this.fmt(pick.free)} on this ${pick.media}, and ${this.name()} has ${this.fmt(plan.bytes)}. Put in a blank disc to split it across discs.`;
+            else ready = true;
+            if (!plan.tooBig) html += this.discSummary(plan, pick, room);
+        }
+        if (wiped) html += `<label class="ex-check"><input type="checkbox" id="ex-erase"${this.erase ? ' checked' : ''}> Erase the ${this.esc(pick.media)} first: what's on it now goes</label>`;
+        // How the disc is used
+        const fmts = [
+            ['player', 'With a CD/DVD player', 'Closed when it\'s done. Opens on any computer, TV or player.'],
+            ['open', 'Like a USB flash drive', 'Left open, so you can add more later. Best on Windows PCs.']
+        ];
+        html += '<div class="ex-fmt" role="radiogroup" aria-label="How the disc is used">' + fmts.map(([k, t, sub]) =>
+            `<label><input type="radio" name="ex-disc-fmt" value="${k}"${this.discFmt === k ? ' checked' : ''}><span><b>${t}</b><small>${sub}</small></span></label>`).join('') + '</div>';
+        // (what "open" means, said only when it's chosen)
+        if (this.discFmt === 'open') html += '<p class="ex-lead">Not every player reads an open disc. Deleting from it only hides a file and doesn\'t give its room back, except on a rewritable (RW) disc, which can be erased and used again.</p>';
+        // Its title, numbered when it takes more than one disc
+        const count = plan && !plan.tooBig ? plan.discs.length : 1;
+        this.discPlanCount = count;
+        html += `<label class="ex-field">Disc title <span class="ex-title-row"><input id="ex-label" class="field" type="text" maxlength="40" spellcheck="false" value="${this.esc(this.label)}"><small class="ex-hint" id="ex-label-hint">${this.esc(this.titleHint(count))}</small></span></label>`;
+        const edits = Edits.count();
+        if (edits) html += `<label class="ex-check"><input type="checkbox" id="ex-save-first"${this.saveFirst ? ' checked' : ''}> Write edits to file${edits === 1 ? '' : 's'} for the ${edits.toLocaleString()} edited photo${edits === 1 ? '' : 's'} first (else the disc gets them as they are)</label>`;
+        html += this.discMore(count);
+        const total = count * this.discCopies;
+        const kind = pick ? Disc.plural(pick.media, total) : 'discs';
         return {
-            html, ready: !!pick && pick.canWrite && fits,
-            go: pick && pick.canWrite ? `Burn to the ${pick.media}` : 'Burn',
-            note: !pick || !pick.canWrite ? 'Put a blank disc in, then Look again.' : !fits ? `${this.name()} has ${this.fmt(bytes)} of photos, and the ${pick.media} holds ${this.fmt(pick.free)}. Use a DVD (or a dual-layer one), or a USB drive.` : ''
+            html, ready,
+            go: !ready ? 'Burn' : total === 1 ? `Burn to the ${pick.media}` : `Burn ${total} discs`,
+            note: note || (ready && total > 1 ? `You'll need ${total} blank ${kind}. Each comes out when it's done.` : '')
         };
+    },
+
+    // "Fits on this DVD-R", or how many discs and what's on each
+    discSummary(plan, pick, room) {
+        const n = plan.discs.length;
+        if (n <= 1) {
+            const used = Math.min(100, Math.round(plan.bytes * 100 / Math.max(1, room)));
+            return `<div class="ex-sum one"><span class="ex-sum-big">Fits on this ${this.esc(pick.media)}</span><span class="ex-bar"><span style="width:${used}%"></span></span><small>${this.fmt(plan.bytes)} of ${this.fmt(room)}</small></div>`;
+        }
+        let html = `<div class="ex-sum"><span class="ex-sum-big">${this.esc(this.name())} is ${this.fmt(plan.bytes)}: it needs ${n} ${Disc.plural(pick.media, n)}</span><div class="ex-discs">`;
+        plan.discs.forEach((d, i) => {
+            const used = Math.min(100, Math.round(d.size * 100 / Math.max(1, room)));
+            html += `<div class="ex-disc" title="${this.esc(d.names.join(', '))}"><b>Disc ${i + 1} <small>${this.fmt(d.bytes)}</small></b><small>${this.esc(d.names.join(', '))}</small><span class="ex-bar"><span style="width:${used}%"></span></span></div>`;
+        });
+        return html + '</div><small>Whole folders, in order. A folder too big for one disc is split by its photos.</small></div>';
+    },
+
+    // Under the title: the names the discs get
+    titleHint(count) {
+        const one = Disc.label(this.label, 1, count);
+        if (count > 1) return `"${one}" … "${Disc.label(this.label, count, count)}"`;
+        return one !== this.label.trim() ? `On the disc: "${one}"` : '';
+    },
+
+    // Copies, speed, a check after, eject: folded away, saying what they're set to
+    discMore(count) {
+        const open = this.open_.has('disc-more');
+        const chev = '<svg class="i sm ex-chev" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg>';
+        const speed = Disc.SPEEDS.find(x => x[0] === this.speed)[1];
+        const says = [`${this.discCopies} cop${this.discCopies === 1 ? 'y' : 'ies'}`, speed.toLowerCase(), this.verify ? 'checked after' : 'not checked', this.eject ? 'ejected' : 'left in'].join(' · ');
+        let html = `<div class="ex-secs"><div class="ex-sec${open ? ' open' : ''}"><button type="button" class="ex-sec-head" data-act="sec" data-sec="disc-more" aria-expanded="${open}">${chev}<b>More options</b><em>${open ? '' : this.esc(says)}</em></button>`;
+        if (open) {
+            const sets = this.discCopies > 1 ? (count > 1 ? `${this.discCopies} sets of ${count}: ${this.discCopies * count} discs` : `${this.discCopies} discs`) : '';
+            html += '<div class="ex-sec-body">' +
+                `<div class="ex-row"><span class="ex-lbl">Copies of each disc</span><span class="ex-step"><button type="button" class="btn ghost icon sm" data-act="copies-n" data-d="-1" aria-label="One fewer"${this.discCopies <= 1 ? ' disabled' : ''}>−</button><input id="ex-copies" type="number" min="1" max="10" value="${this.discCopies}" aria-label="Copies of each disc"><button type="button" class="btn ghost icon sm" data-act="copies-n" data-d="1" aria-label="One more"${this.discCopies >= 10 ? ' disabled' : ''}>+</button></span><small>${sets}</small></div>` +
+                `<div class="ex-row"><label class="ex-lbl" for="ex-speed">Speed</label><select id="ex-speed" class="field">${Disc.SPEEDS.map(([k, t]) => `<option value="${k}"${k === this.speed ? ' selected' : ''}>${t}</option>`).join('')}</select></div>` +
+                `<label class="ex-check"><input type="checkbox" id="ex-verify"${this.verify ? ' checked' : ''}> Check each disc after burning <small>(reads every photo back, a few minutes a DVD)</small></label>` +
+                this.ejectBox() + '</div>';
+        }
+        return html + '</div></div>';
     },
 
     // ---- Copies ----
@@ -671,11 +792,22 @@ const Export = {
 
     async changed(t) {
         if (t.name === 'ex-drive') this.drive = t.value;
-        else if (t.name === 'ex-burner') this.burner = t.value;
+        else if (t.name === 'ex-burner') { this.burner = t.value; this.erase = false; }
+        else if (t.name === 'ex-disc-fmt') { this.discFmt = t.value; this.remember({ discFmt: t.value }); }
+        else if (t.id === 'ex-erase') this.erase = t.checked;
+        else if (t.id === 'ex-copies') { if (t.type === 'number' && t.value === '') return; this.setDiscCopies(+t.value); return; }
+        else if (t.id === 'ex-speed') { this.speed = t.value; this.remember({ speed: t.value }); }
+        else if (t.id === 'ex-verify') { this.verify = t.checked; this.remember({ verify: t.checked }); }
         else if (t.id === 'ex-eject') { this.eject = t.checked; this.remember({ eject: t.checked }); return; }
         else if (t.id === 'ex-with-data') { this.withData = t.checked; this.remember({ withData: t.checked }); }
         else if (t.id === 'ex-save-first') { this.saveFirst = t.checked; return; }
-        else if (t.id === 'ex-label') { this.label = t.value; return; }
+        else if (t.id === 'ex-label') {
+            // (the names the discs get, under it: the field keeps its caret)
+            this.label = t.value;
+            const hint = this.el('ex-label-hint');
+            if (hint) hint.textContent = this.titleHint(this.discPlanCount || 1);
+            return;
+        }
         else if (t.id === 'ex-reveal') { this.reveal = t.checked; this.remember({ reveal: t.checked }); return; }
         else if (t.name === 'ex-preset') this.applyPreset(t.value);
         else if (t.name === 'ex-which') this.which = t.value;
@@ -750,9 +882,16 @@ const Export = {
             if (drive) await Places.copyToDrive(path, { drive, eject: this.eject, withData: this.withData });
         } else if (this.tab === 'disc') {
             const pick = Array.isArray(this.burnerList) && this.burnerList.find(x => x.id === this.burner);
-            const path = this.path, label = this.label, saveEdits = this.saveFirst, eject = this.eject;
+            const files = this.burnFiles && this.burnFiles.files;
+            if (!pick || !files) return;
+            const erase = this.erase && pick.rewritable && !pick.blank && !pick.open;
+            const plan = Disc.plan(files, Disc.roomOf(pick, erase));
+            const o = {
+                path: this.path, pick, plan, title: this.label, copies: this.discCopies, speed: this.speed, verify: this.verify,
+                close: this.discFmt !== 'open', eject: this.eject, erase, saveEdits: this.saveFirst
+            };
             this.close();
-            if (pick) await Disc.burn(pick, path, label, { saveEdits, eject });
+            await Disc.start(o);
         } else {
             let list = this.copies();
             const folder = this.folderName().trim();

@@ -12,7 +12,8 @@ static class Places
     // Counting stops here: "1,000+ photos" is enough to tell
     const int CountLimit = 1000;
 
-    public sealed record Drive(string Path, string Name, string Kind, string? Label, long Total, long Free);
+    // Media, Blank, Open: a disc's (WithDiscs)
+    public sealed record Drive(string Path, string Name, string Kind, string? Label, long Total, long Free, string? Media = null, bool Blank = false, bool Open = false);
 
     public static List<Drive> Drives()
     {
@@ -29,8 +30,15 @@ static class Places
                     DriveType.CDRom => "cd",
                     _ => null
                 };
-                if (kind is null || !d.IsReady) continue;
+                if (kind is null) continue;
                 var letter = d.Name.TrimEnd('\\');
+                if (!d.IsReady)
+                {
+                    // A blank disc is never ready: asked of the drive, then
+                    // of the burner (WithDiscs). An empty drive stays hidden
+                    if (kind == "cd" && Burn.DiscIn(d.Name)) list.Add(new Drive(d.Name, $"Disc ({letter})", kind, null, 0, 0, Blank: true));
+                    continue;
+                }
                 var label = string.IsNullOrWhiteSpace(d.VolumeLabel) ? null : d.VolumeLabel;
                 var name = (label ?? kind switch
                 {
@@ -43,6 +51,29 @@ static class Places
             }
             catch (IOException) { /* went away while looking */ }
             catch (UnauthorizedAccessException) { }
+        }
+        return list;
+    }
+
+    // The discs in the drives, as the burners see them: a blank one as
+    // "Blank DVD-R (E:)" with its room, an open one (more can be added) with
+    // the room left, a closed one by its name
+    public static List<Drive> WithDiscs(List<Drive> drives, List<Burn.Burner> burners)
+    {
+        var list = new List<Drive>();
+        foreach (var d in drives)
+        {
+            if (d.Kind != "cd") { list.Add(d); continue; }
+            var b = burners.FirstOrDefault(x => x.Drive.Length > 0 && string.Equals(x.Drive.TrimEnd('\\'), d.Path.TrimEnd('\\'), StringComparison.OrdinalIgnoreCase));
+            var letter = d.Path.TrimEnd('\\');
+            if (b is null || b.Media == "none")
+            {
+                if (!d.Blank) list.Add(d); // a CD or DVD in a drive that can't burn
+                continue;
+            }
+            if (b.Blank) list.Add(d with { Name = $"Blank {b.Media} ({letter})", Total = b.Free, Free = b.Free, Media = b.Media, Blank = true });
+            else if (b.Open) list.Add(d with { Name = $"{d.Label ?? b.Media} ({letter})", Total = d.Total + b.Free, Free = b.Free, Media = b.Media, Blank = false, Open = true });
+            else if (!d.Blank) list.Add(d with { Media = b.Media });
         }
         return list;
     }

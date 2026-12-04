@@ -98,14 +98,29 @@ const FAKE_NATIVE = `
             if (!dir) throw new Error('That folder is not there');
             return dir;
         },
-        // Disc burners (__burners); a burn says what it was asked (__burnt)
+        // Disc burners (__burners); the project's files for a disc
+        // (__burnFiles); a burn says what it was asked (__burnt, __burns),
+        // waits while __burnHold is a promise, and is stopped by cancelBurn
         async burners() { return window.__burners || []; },
-        async burn(burner, p, label, progress, eject) {
-            progress(0, 100); await new Promise(r => setTimeout(r, 20)); progress(60, 100);
-            if (window.__burnError) throw new Error(window.__burnError);
-            window.__burnt = { burner, path: p, label, eject };
-            return { bytes: 1234 };
+        async burnList(p) { return window.__burnFiles || [{ rel: 'photo1.jpg', bytes: 1000 }]; },
+        burn(burner, p, opts, progress) {
+            const id = (window.__burnN = (window.__burnN || 0) + 1);
+            const done = (async () => {
+                window.__burns = (window.__burns || []).concat([{ burner, path: p, ...opts }]);
+                progress('preparing', 0, 0);
+                await new Promise(r => setTimeout(r, 20));
+                progress('writing', 600, 1000);
+                if (window.__burnHold) await window.__burnHold;
+                if (window.__cancelBurn === id) return { cancelled: true };
+                if (window.__burnError) throw new Error(window.__burnError);
+                if (opts.verify) progress('checking', 1000, 1000);
+                window.__burnt = { burner, path: p, label: opts.label, eject: opts.eject };
+                return { bytes: 1234, checked: !!opts.verify, different: window.__burnDifferent || [], notChecked: null };
+            })();
+            done.burnId = id;
+            return done;
         },
+        cancelBurn(id) { window.__cancelBurn = id; },
         async recycle(paths) {
             window.__calls.push('recycle:' + paths.length);
             window.__recycled = (window.__recycled || []).concat(paths);
@@ -2084,7 +2099,7 @@ async function newPage(context, baseUrl, host = null) {
         await context.close();
     }
 
-    console.log('drives: a project copied to a USB drive, a card imported, a disc burnt');
+    console.log('drives: a project copied to a USB drive, a card imported, a disc burned');
     {
         const context = await browser.newContext();
         const { page, errors } = await newPage(context, baseUrl);
@@ -2185,25 +2200,99 @@ async function newPage(context, baseUrl, host = null) {
                 document.getElementById('import-cancel').click();
                 await again;
 
-                // A disc burnt: edits not saved offered first; the name asked
+                // A disc burned: in Export, the burner and its blank disc, fits;
+                // edits offered to save first; the title asked; burned, with
+                // one status (the window, no toasts), and the result
                 step = 'burn';
-                window.__burners = [{ id: 'b1', name: 'HL-DT-ST DVDRAM', drive: 'F:' + BS, media: 'DVD-R', blank: true, free: 4.7e9, canWrite: true }];
+                window.__burners = [{ id: 'b1', name: 'HL-DT-ST DVDRAM', drive: 'F:' + BS, media: 'DVD-R', blank: true, open: false, rewritable: false, free: 4.7e9, canWrite: true }];
                 UI.choose = choose0;
                 const $ = (id) => document.getElementById(id);
                 Disc.open(Places.current());
-                await wait(() => $('ex-label'));
+                await wait(() => $('ex-label') && /Fits on this DVD-R/.test($('ex-body').textContent));
                 out.burnAsked = $('ex-body').textContent;
                 out.burnPrompt = $('ex-title').textContent + ' / ' + $('ex-label').value + ' / ' + $('ex-go').textContent;
+                out.burnFormats = [...document.querySelectorAll('[name="ex-disc-fmt"]')].map(r => r.value + (r.checked ? '*' : '')).join();
+                out.burnMore = document.querySelector('[data-sec="disc-more"]').textContent;
                 $('ex-label').value = 'Alpha 2026';
                 $('ex-label').dispatchEvent(new Event('input', { bubbles: true }));
-                out.burnEjectBox = !!$('ex-eject') && $('ex-eject').checked;
-                $('ex-save-first').click(); // burnt as they are
+                $('ex-save-first').click(); // burned as they are
+                window.__burnHold = new Promise(r => { window.__burnGo = r; });
                 $('ex-go').click();
-                await wait(() => window.__burnt);
+                await wait(() => !$('burn-panel').classList.contains('hidden') && /Writing/.test($('bn-body').textContent) && /60%/.test($('bn-body').textContent));
+                out.burning = $('bn-title').textContent + ' / ' + $('bn-body').textContent;
+                out.burnStage = document.querySelector('.bn-stages .now').textContent;
+                out.noToastWhileBurning = !/burn/i.test(toasts()) || toasts();
+                // Closed, it carries on in the pill; the pill brings it back
+                $('bn-close').click();
+                await wait(() => !$('loading-indicator').classList.contains('hidden'));
+                out.pill = $('loading-text').textContent;
+                $('loading-indicator').click();
+                out.backFromPill = !$('burn-panel').classList.contains('hidden') && $('loading-indicator').classList.contains('hidden');
+                window.__burnGo();
+                await wait(() => window.__burnt && /is on the DVD-R/.test($('bn-title').textContent));
                 out.burnt = window.__burnt;
+                out.burnOpts = window.__burns[0];
+                out.result = $('bn-title').textContent + ' / ' + $('bn-body').textContent;
+                document.querySelector('[data-bn="done"]').click();
+                out.closedDone = $('burn-panel').classList.contains('hidden') && !Disc.busy();
+                out.noToastAfter = !/Burnt|Burned/.test(toasts());
 
-                await wait(() => /Burnt Alpha to the DVD-R/.test(toasts()));
-                out.burnToast = /Burnt Alpha/.test(toasts());
+                // Too big for one: split by whole folders, in order, copies;
+                // between discs, a prompt for the next blank one
+                step = 'split';
+                window.__burns = [];
+                window.__burnt = null;
+                window.__burnHold = null;
+                const GB = 1024 * 1024 * 1024;
+                window.__burnFiles = [
+                    { rel: 'Reception/r1.jpg', bytes: 2.5 * GB }, { rel: 'Reception/r2.jpg', bytes: 2 * GB },
+                    { rel: 'Ceremony/c1.jpg', bytes: 3 * GB }, { rel: 'Portraits/p1.jpg', bytes: 1.5 * GB }, { rel: 'top.jpg', bytes: 100 }
+                ];
+                Disc.open(Places.current());
+                await wait(() => /it needs 3 DVDs/.test($('ex-body').textContent));
+                out.split = [...document.querySelectorAll('.ex-disc')].map(d => d.textContent).join(' | ');
+                out.splitHint = $('ex-label-hint').textContent;
+                document.querySelector('[data-sec="disc-more"]').click();
+                document.querySelector('[data-act="copies-n"][data-d="1"]').click();
+                out.splitGo = $('ex-go').textContent + ' / ' + $('ex-note').textContent;
+                window.__burnHold = new Promise(r => { window.__burnGo = r; });
+                const blank = window.__burners;
+                $('ex-go').click();
+                await wait(() => window.__burns.length === 1);
+                // (out of the drive when it's done)
+                window.__burners = [{ ...blank[0], media: 'none', blank: false, free: 0, canWrite: false }];
+                window.__burnGo();
+                window.__burnHold = null;
+                await wait(() => Disc.job && Disc.job.phase === 'next' && /Waiting for a blank disc/.test($('bn-body').textContent));
+                out.next = $('bn-title').textContent + ' / ' + $('bn-body').textContent;
+                out.nextWaits = document.querySelector('[data-bn="go"]').disabled;
+                // A blank disc goes in: Burn lights up (it doesn't start by itself)
+                window.__burners = blank;
+                await Disc.look();
+                out.nextReady = !document.querySelector('[data-bn="go"]').disabled && window.__burns.length === 1;
+                document.querySelector('[data-bn="go"]').click();
+                await wait(() => window.__burns.length === 2 && Disc.job.phase === 'next');
+                document.querySelector('[data-bn="stop-here"]').click();
+                await wait(() => Disc.job.phase === 'done');
+                out.stopped = $('bn-title').textContent + ' / ' + $('bn-body').textContent + ' / ' + $('bn-actions').textContent;
+                out.splitBurns = window.__burns.map(b => `${b.label}:${(b.items || []).join('+')}:${b.eject}`).join(' | ');
+                document.querySelector('[data-bn="done"]').click();
+                window.__burnFiles = null;
+
+                // A blank disc shows under This PC with its room; a click burns onto it
+                step = 'sidebar';
+                window.__drives.push({ path: 'F:' + BS, name: 'Blank DVD-R (F:)', kind: 'cd', total: 4.7e9, free: 4.7e9, media: 'DVD-R', blank: true });
+                await Places.refresh();
+                await Places.draw();
+                const row = [...document.querySelectorAll('.sb-row')].find(x => x.dataset.path === 'F:' + BS);
+                out.discRow = row ? row.textContent : null;
+                out.discNoCaret = !!row && !row.querySelector('.fr-caret:not(.fr-spacer)');
+                row.querySelector('[data-act="burn"]').click();
+                await wait(() => !$('export-panel').classList.contains('hidden') && $('ex-label'));
+                out.discRowOpens = document.querySelector('[name="ex-burner"]:checked').value === 'b1';
+                $('ex-cancel').click();
+                window.__drives.pop();
+
                 // No blank disc: says so
                 step = 'no disc';
                 window.__burners = [{ id: 'b1', name: 'HL-DT-ST DVDRAM', drive: 'F:' + BS, media: 'none', blank: false, free: 0, canWrite: false }];
@@ -2211,6 +2300,17 @@ async function newPage(context, baseUrl, host = null) {
                 await wait(() => /No disc/.test($('ex-body').textContent));
                 out.noDisc = $('ex-go').disabled + ' ' + $('ex-note').textContent;
                 $('ex-cancel').click();
+
+                // The plan by itself: whole folders in order, a folder bigger
+                // than a disc by its photos; titles numbered within 16 characters
+                step = 'plan';
+                const p = Disc.plan([
+                    { rel: 'B/1.jpg', bytes: 400 * 1024 * 1024 }, { rel: 'A/1.jpg', bytes: 300 * 1024 * 1024 },
+                    { rel: 'C/1.jpg', bytes: 600 * 1024 * 1024 }, { rel: 'C/2.jpg', bytes: 600 * 1024 * 1024 }
+                ], 1000 * 1024 * 1024);
+                out.plan = p.discs.map(d => d.names.join('+') + '=' + d.items.join(',')).join(' | ');
+                out.labels = [Disc.label('Johnson-Martin Wedding', 2, 3), Disc.label('Smith: Wedding!', 1, 1), Disc.label('', 1, 1)].join(' | ');
+                out.tooBig = Disc.plan([{ rel: 'x.tif', bytes: 2000 * 1024 * 1024 }], 1000 * 1024 * 1024).tooBig;
                 return out;
             } catch (e) { return { error: step + ': ' + e.message + ' ' + e.stack }; }
         });
@@ -2221,7 +2321,27 @@ async function newPage(context, baseUrl, host = null) {
         check('drives: opened from the drive, the project\'s flags and edits are taken in', r.carried && r.jeditorGone, JSON.stringify(r));
         check('import: a camera\'s card plugged in is offered to import', r.offered, JSON.stringify(r));
         check('import: its photos (not its videos) copied into the project; nothing new the second time', r.imported && r.importToast && /Import 3 photos/.test(r.goLabel || '') && /3 photos/.test(r.summary || '') && r.nothingNew, JSON.stringify(r));
-        check('burn: in Export, the burner and its blank disc, edits offered to save first, the disc named, burnt, and said', /Write edits to file for the 1 edited photo first/.test(r.burnAsked || '') && /Blank DVD-R/.test(r.burnAsked || '') && r.burnPrompt === 'Export Alpha / Alpha / Burn to the DVD-R' && r.burnt && r.burnt.label === 'Alpha 2026' && r.burnt.path === 'D:\\Orders\\Alpha' && r.burnt.eject === true && r.burnEjectBox && r.burnToast, JSON.stringify(r));
+        check('burn: in Export, the burner and its blank disc, fits, edits offered first, the title asked; two ways to use the disc (players to start with); the rest folded away',
+            /Write edits to file for the 1 edited photo first/.test(r.burnAsked || '') && /Blank DVD-R/.test(r.burnAsked || '') && r.burnPrompt === 'Export Alpha / Alpha / Burn to the DVD-R' &&
+            r.burnFormats === 'player*,open' && /More options.*1 copy · best for this disc · checked after · ejected/.test(r.burnMore || ''), JSON.stringify(r));
+        check('burn: one status while it burns: the window with its stages and progress, no toasts; closed, the pill, which brings it back',
+            /^Burning Alpha/.test(r.burning || '') && r.burnStage === 'Writing' && /about|working out/.test(r.burning || '') && r.noToastWhileBurning === true &&
+            /^Burning Alpha · 60%/.test(r.pill || '') && r.backFromPill, JSON.stringify(r));
+        check('burn: burned with the title, closed for players, checked, ejected; the result says so, and Done ends it',
+            r.burnt && r.burnt.label === 'Alpha 2026' && r.burnt.path === 'D:\\Orders\\Alpha' && r.burnt.eject === true &&
+            r.burnOpts.close === true && r.burnOpts.verify === true && r.burnOpts.speed === 'best' && r.burnOpts.items === null &&
+            /Alpha is on the DVD-R/.test(r.result || '') && /burned and checked/.test(r.result || '') && r.closedDone && r.noToastAfter, JSON.stringify(r));
+        check('burn: too big for one disc, split by whole folders in order (a folder too big by its photos), numbered titles, copies counted',
+            /Disc 1 .*Ceremony \| Disc 2 .*Portraits, Reception, part 1 \| Disc 3 .*Reception, part 2, Photos not in a folder/.test(r.split || '') &&
+            r.splitHint === '"Alpha 1" … "Alpha 3"' && /^Burn 6 discs \/ You'll need 6 blank DVDs/.test(r.splitGo || ''), JSON.stringify(r));
+        check('burn: between discs, the next blank one asked for, with what to write on the last; Burn only once one is in; Stop here; the rest offered after',
+            /^Disc 2 of 6/.test(r.next || '') && /Put a blank DVD-R in F: for Alpha 2 \(set 1 of 2\)/.test(r.next || '') && /Alpha · 1 of 3/.test(r.next || '') && r.nextWaits && r.nextReady &&
+            /Burning stopped/.test(r.stopped || '') && /Burn the rest \(4\)/.test(r.stopped || '') &&
+            r.splitBurns === 'Alpha 1:Ceremony:true | Alpha 2:Portraits+Reception/r1.jpg:true', JSON.stringify(r));
+        check('burn: a blank disc shows under This PC with its room, opens nothing, and a click burns the project onto it',
+            /Blank DVD-R \(F:\)/.test(r.discRow || '') && /free/.test(r.discRow || '') && r.discNoCaret && r.discRowOpens, JSON.stringify(r));
+        check('burn: the plan, titles: whole folders in name order, a folder bigger than a disc by its photos; 16 characters with the number; a file too big says so',
+            r.plan === 'A+B=A,B | C, part 1=C/1.jpg | C, part 2=C/2.jpg' && r.labels === 'Johnson-Martin 2 | Smith Wedding | Photos' && r.tooBig === 'x.tif', JSON.stringify(r));
         check('burn: no blank disc in the drive says so, and Burn waits', /^true Put a blank disc in/.test(r.noDisc || ''), JSON.stringify(r));
         check('drives suite: no JS errors', errors.length === 0, errors.join('; '));
         await context.close();
@@ -2414,9 +2534,14 @@ async function newPage(context, baseUrl, host = null) {
             // A disc drive: Burn, with its burner chosen
             window.__burners = [{ id: 'b0', name: 'Other burner', drive: 'G:' + BS, media: 'DVD-R', blank: true, free: 4.7e9, canWrite: true },
                 { id: 'b1', name: 'HL-DT-ST DVDRAM', drive: 'F:' + BS, media: 'DVD-R', blank: true, free: 4.7e9, canWrite: true }];
-            Places.drives = Places.drives.concat([{ path: 'F:' + BS, name: 'DVD RW drive (F:)', kind: 'cd' }]);
-            const discItems = Places.rowItems(rowFor('F:' + BS, 'DVD RW drive (F:)'));
+            Places.drives = Places.drives.concat([{ path: 'F:' + BS, name: 'Blank DVD-R (F:)', kind: 'cd', media: 'DVD-R', blank: true, total: 4.7e9, free: 4.7e9 }]);
+            const discItems = Places.rowItems(rowFor('F:' + BS, 'Blank DVD-R (F:)'));
             out.discMenu = discItems.map(i => i[0]).filter(t => /Beta/.test(t)).join(' | ');
+            // (an open disc: added to; a closed one: nothing to burn onto)
+            Places.drives = Places.drives.slice(0, -1).concat([{ path: 'F:' + BS, name: 'Smith 1 (F:)', kind: 'cd', media: 'DVD-R', open: true, total: 4.7e9, free: 2e9 }]);
+            out.openMenu = Places.rowItems(rowFor('F:' + BS, 'Smith 1 (F:)')).map(i => i[0]).filter(t => /Beta/.test(t)).join(' | ');
+            Places.drives = Places.drives.slice(0, -1).concat([{ path: 'F:' + BS, name: 'Smith 1 (F:)', kind: 'cd', media: 'DVD-R', total: 4.7e9, free: 0 }]);
+            out.closedMenu = Places.rowItems(rowFor('F:' + BS, 'Smith 1 (F:)')).map(i => i[0]).filter(t => /Beta/.test(t)).join(' | ');
             discItems.find(i => /^Burn Beta/.test(i[0]))[1]();
             await wait(() => !$('export-panel').classList.contains('hidden') && $('ex-body').querySelector('input[name="ex-burner"]'));
             out.burnerPicked = $('ex-body').querySelector('input[name="ex-burner"]:checked').value;
@@ -2442,7 +2567,8 @@ async function newPage(context, baseUrl, host = null) {
         check('... the settings are remembered, a drive isn\'t', !r.kept.preset && r.kept.custom.size === 100 && r.keptWhere === 'project', JSON.stringify(r.kept));
         check('... Export on the selection pill opens it, on the selection (and isn\'t in its ⋯ too)', /Export/.test(r.menu || '') && !r.inMore && r.fromMenu === 'Export 2 photos / Export 2 photos' && r.closed, JSON.stringify([r.menu, r.inMore, r.fromMenu]));
         check('right-click a USB drive: Export or Copy the project to it, each opening Export there', r.usbMenu === 'Export Beta to USB drive (E:)… | Copy Beta to USB drive (E:)…' && r.fromDrive === 'Copies / drive:E:\\' && r.copyFromDrive === 'USB drive or card / Copy to USB drive (E:)', JSON.stringify([r.usbMenu, r.fromDrive, r.copyFromDrive]));
-        check('right-click a disc drive: Burn the project, with that drive\'s burner', r.discMenu === 'Burn Beta to a disc…' && r.burnerPicked === 'b1', JSON.stringify([r.discMenu, r.burnerPicked]));
+        check('right-click a disc: Burn the project to this disc, with that drive\'s burner; Add to an open disc; nothing for a closed one',
+            r.discMenu === 'Burn Beta to this disc…' && r.openMenu === 'Add Beta to this disc…' && r.closedMenu === '' && r.burnerPicked === 'b1', JSON.stringify([r.discMenu, r.openMenu, r.closedMenu, r.burnerPicked]));
         check('export: no JS errors', errors.length === 0, errors.join('; '));
         await context.close();
     }

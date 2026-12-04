@@ -27,7 +27,8 @@ const CHANGELOG = [
             'Copies exported into the project, or into a folder inside it, are the project\'s photos and stay: they no longer showed for a moment and then went. Leave them out of the project is off to start with, and a later export doesn\'t copy the copies again.',
             'jEditor\'s own folders (`.jeditor` and what\'s in it, and the Windows app\'s jEditor cache folder) never open as a project, however they\'re opened: a short message says what the folder is and offers to open its project instead. They\'re never shown in the grid, the sidebar or the projects lists.',
             'Two projects never keep flags and edits for the same photos: a folder inside a project opens as part of it (or not at all: "Just this folder" is gone), and a folder with a project inside it asks whether to open that one or make the whole folder one project, taking in the inner one\'s flags and edits (in the apps, what was kept for it too).',
-            'View → Show on thumbnails: flags, the edited dot and the unsaved dot can each be hidden on the grid\'s thumbnails (also in Settings → Toolbar & keys). Hidden, they still work: search, filters and the unsaved count are as before.'
+            'View → Show on thumbnails: flags, the edited dot and the unsaved dot can each be hidden on the grid\'s thumbnails (also in Settings → Toolbar & keys). Hidden, they still work: search, filters and the unsaved count are as before.',
+            'Burning CDs and DVDs, made over: a disc in the drive shows under This PC with its room, a blank one too, as it goes in and out. While it burns there\'s one status, its window, with the stages, a progress bar that moves and the time left (or one pill when it\'s closed). A project too big for one disc is split across as many as it needs by whole folders, each disc titled and numbered, with copies of each, three speeds and a check of each disc after burning, folded away under More options. Between discs it asks for the next one and says what to write on the last; at the end it says how each went. Choose With a CD/DVD player (closed, plays anywhere) or Like a USB flash drive (left open, to add more later).'
         ]
     },
     {
@@ -909,6 +910,7 @@ const CHANGELOG = [
 // each one is a line here, and that a line about scanning, the camera, the
 // sidebar's drives and pins, windows, the bin or updates is marked.
 const CHANGELOG_NEEDS = {
+    '2.0.1': [['Burning CDs and DVDs, made over', 'burn']],
     '2.0.0': [['Scan and Camera ask the first questions first', 'scan'], ["The sidebar's folder trees start folded", 'places']],
     '1.50.2': [["The sidebar's Projects list is shorter", 'places'], ['Scanning: Turn upright turns each photo', 'scan'], ['Copying a project to a USB drive no longer', 'places'], ['Right-click a USB drive or card in the sidebar', 'places']],
     '1.45.0': [['Export is one window, from the Export button', 'places'], ['Move to… and Copy to… go to any folder', 'places'], ['The scanner list has only the scanners', 'scan'], ['Resolutions in the scan window', 'scan'], ['The scan window can be resized', 'scan'], ['Auto crop each photo in the scan window', 'scan']],

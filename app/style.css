@@ -4178,7 +4178,7 @@ body:has(#loading-indicator:not(.hidden)) #toast-stack {
 }
 
 .ex-fit.ok {
-    color: var(--success-text, #3fb950);
+    color: var(--success);
 }
 
 .ex-fit.no {
@@ -4384,6 +4384,413 @@ body:has(#loading-indicator:not(.hidden)) #toast-stack {
     font-style: normal;
     text-overflow: ellipsis;
     white-space: nowrap;
+}
+
+/* CD or DVD: how many discs it needs (a tinted card), how the disc is
+   used (two choices side by side), the title with the names it gives */
+.ex-sum {
+    display: flex;
+    flex-direction: column;
+    gap: var(--sp-2);
+    padding: var(--sp-3);
+    border: 1px solid var(--border-subtle);
+    border-radius: var(--r-md);
+    background: var(--seg-bg);
+}
+
+.ex-sum > small {
+    color: var(--text-2);
+    font-size: var(--fs-small);
+}
+
+/* It fits: one line */
+.ex-sum.one {
+    flex-direction: row;
+    align-items: center;
+    gap: var(--sp-3);
+    padding: var(--sp-2) var(--sp-3);
+}
+
+.ex-sum.one .ex-sum-big {
+    font-size: var(--fs-body);
+}
+
+.ex-sum.one .ex-bar {
+    flex: 1;
+    width: auto;
+}
+
+.ex-sum-big {
+    font-size: var(--fs-title);
+    line-height: var(--lh-title);
+    font-weight: var(--fw-semibold);
+}
+
+.ex-discs {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+    gap: var(--sp-2);
+}
+
+.ex-disc {
+    display: flex;
+    flex-direction: column;
+    gap: var(--sp-1);
+    min-width: 0;
+    padding: var(--sp-2) var(--sp-3);
+    border: 1px solid var(--border-subtle);
+    border-radius: var(--r-sm);
+    background: var(--bg-surface);
+    font-size: var(--fs-small);
+}
+
+.ex-disc small {
+    overflow: hidden;
+    color: var(--text-2);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.ex-disc .ex-bar {
+    width: 100%;
+    height: 4px;
+}
+
+.ex-fmt {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+    gap: var(--sp-2);
+}
+
+.ex-fmt label {
+    position: relative;
+    display: flex;
+    cursor: pointer;
+}
+
+.ex-fmt input {
+    position: absolute;
+    opacity: 0;
+    pointer-events: none;
+}
+
+.ex-fmt span {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    gap: 2px;
+    padding: var(--sp-2) var(--sp-3);
+    border: 1px solid var(--border);
+    border-radius: var(--r-md);
+    transition: border-color var(--dur-fast) var(--ease-out), background-color var(--dur-fast) var(--ease-out);
+}
+
+.ex-fmt label:hover span {
+    background: var(--bg-hover);
+}
+
+.ex-fmt input:checked + span {
+    border-color: var(--accent);
+    background: var(--accent-soft);
+    box-shadow: inset 0 0 0 1px var(--accent);
+}
+
+.ex-fmt input:focus-visible + span {
+    box-shadow: var(--focus-ring);
+}
+
+.ex-fmt b {
+    font-weight: var(--fw-semibold);
+}
+
+.ex-fmt small {
+    color: var(--text-2);
+    font-size: var(--fs-small);
+    line-height: var(--lh-small);
+}
+
+.ex-title-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--sp-1) var(--sp-3);
+}
+
+.ex-title-row .field {
+    flex: 1 1 200px;
+}
+
+.ex-hint,
+.ex-row > small,
+.ex-check small {
+    color: var(--text-2);
+    font-size: var(--fs-small);
+    font-weight: normal;
+}
+
+.ex-lbl {
+    flex: none;
+    min-width: 150px;
+    color: var(--text-2);
+    white-space: nowrap;
+}
+
+.ex-row select.field {
+    width: auto;
+}
+
+.ex-step {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    padding: 2px;
+    border-radius: var(--r-pill);
+    background: var(--seg-bg);
+}
+
+.ex-step input {
+    width: 3ch;
+    border: 0;
+    background: none;
+    color: var(--text-1);
+    font: inherit;
+    font-variant-numeric: tabular-nums;
+    text-align: center;
+    appearance: textfield;
+    -moz-appearance: textfield;
+}
+
+.ex-step input::-webkit-inner-spin-button,
+.ex-step input::-webkit-outer-spin-button {
+    -webkit-appearance: none;
+    margin: 0;
+}
+
+/* The burn window (disc.js): the disc's name, its stages, a bar, how far
+   and how long, and the discs; between discs a prompt for the next one;
+   at the end how each went */
+.dialog.burn-card {
+    width: min(520px, 100%);
+}
+
+.bn-body {
+    display: flex;
+    flex-direction: column;
+    gap: var(--sp-3);
+}
+
+.bn-sub {
+    margin: 0;
+    color: var(--text-2);
+    font-size: var(--fs-small);
+}
+
+.bn-stages {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--sp-1) var(--sp-4);
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    color: var(--text-3);
+    font-size: var(--fs-small);
+}
+
+.bn-stages li {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+}
+
+.bn-dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: var(--border);
+}
+
+.bn-stages .done {
+    color: var(--text-2);
+}
+
+.bn-stages .done .bn-dot {
+    background: var(--success);
+}
+
+.bn-stages .now {
+    color: var(--text-1);
+    font-weight: var(--fw-semibold);
+}
+
+.bn-stages .now .bn-dot {
+    background: var(--accent);
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 30%, transparent);
+}
+
+.bn-bar {
+    height: 8px;
+    border-radius: 4px;
+    background: var(--seg-bg);
+    overflow: hidden;
+}
+
+.bn-bar > span {
+    display: block;
+    height: 100%;
+    border-radius: inherit;
+    background: var(--accent);
+    transition: width var(--dur-base) var(--ease-out);
+}
+
+/* A stage that can't say how far (preparing, finishing): a soft sweep */
+.bn-bar.busy > span {
+    background: linear-gradient(90deg, transparent 0, color-mix(in srgb, var(--accent) 70%, transparent) 50%, transparent 100%) 0 0 / 40% 100% no-repeat;
+    animation: bn-sweep 1.4s var(--ease-in-out, ease-in-out) infinite;
+}
+
+@keyframes bn-sweep {
+    from { background-position: -40% 0; }
+    to { background-position: 140% 0; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .bn-bar.busy > span {
+        animation: none;
+        background: color-mix(in srgb, var(--accent) 35%, transparent);
+    }
+}
+
+.bn-nums {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: var(--sp-1) var(--sp-3);
+    color: var(--text-2);
+    font-size: var(--fs-small);
+    font-variant-numeric: tabular-nums;
+}
+
+.bn-nums b {
+    color: var(--text-1);
+    font-weight: var(--fw-semibold);
+}
+
+.bn-queue {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    color: var(--text-2);
+    font-size: var(--fs-small);
+}
+
+.bn-queue li,
+.bn-line {
+    display: flex;
+    align-items: center;
+    gap: var(--sp-2);
+    min-height: 20px;
+}
+
+.bn-queue li > span {
+    flex: 1;
+    min-width: 0;
+}
+
+.bn-queue svg {
+    flex: none;
+    width: 16px;
+    height: 16px;
+}
+
+.bn-queue .now {
+    color: var(--text-1);
+    font-weight: var(--fw-semibold);
+}
+
+.bn-queue .ok,
+.bn-line.ok {
+    color: var(--success);
+}
+
+.bn-queue .warn,
+.bn-line.warn {
+    color: var(--warning-text);
+}
+
+.bn-line {
+    margin: 0;
+    font-size: var(--fs-small);
+}
+
+.bn-ask {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: var(--sp-2);
+    padding: var(--sp-4);
+    border: 1px dashed var(--border);
+    border-radius: var(--r-md);
+    text-align: center;
+}
+
+.bn-ask > svg {
+    width: 32px;
+    height: 32px;
+    color: var(--text-2);
+}
+
+.bn-ask > span,
+.bn-ask > small {
+    color: var(--text-2);
+    font-size: var(--fs-small);
+}
+
+.bn-ask > small.bn-why {
+    color: var(--warning-text);
+}
+
+.bn-pen {
+    padding: var(--sp-1) var(--sp-3);
+    border-radius: var(--r-sm);
+    background: var(--seg-bg);
+    color: var(--text-1) !important;
+    font-size: var(--fs-title) !important;
+    font-weight: var(--fw-semibold);
+}
+
+.bn-tag {
+    align-self: flex-start;
+    margin: 0;
+    padding: 2px var(--sp-2);
+    border-radius: var(--r-pill);
+    background: color-mix(in srgb, var(--success) 16%, transparent);
+    color: var(--success);
+    font-size: var(--fs-small);
+    font-weight: var(--fw-semibold);
+}
+
+.bn-small {
+    margin: 0;
+    color: var(--text-2);
+    font-size: var(--fs-small);
+    line-height: var(--lh-small);
+}
+
+/* The task pill brings a task's window back (a disc burning) */
+.task-pill.opens {
+    cursor: pointer;
+}
+
+.task-pill.opens:hover {
+    background: var(--bg-hover);
+}
+
+.task-pill.opens:focus-visible {
+    outline: none;
+    box-shadow: var(--focus-ring);
 }
 
 .ex-sec-body {

@@ -1575,26 +1575,39 @@ const app = {
     // ---- Task registry ----
     //
     // Every background job registers here. The pill (top-right) shows a
-    // spinner plus the most recent task; hovering it lists every task.
+    // spinner plus the most recent task; hovering it lists every task. A
+    // task with a window of its own (show: a disc burning) brings it back
+    // when the pill is clicked.
 
-    beginTask(key, label) {
+    beginTask(key, label, show = null) {
         if (!this._tasks) this._tasks = new Map();
+        if (!this._taskShow) this._taskShow = new Map();
         this._tasks.delete(key); // re-inserting moves it to "most recent"
         this._tasks.set(key, label);
+        if (show) this._taskShow.set(key, show); else this._taskShow.delete(key);
         this.renderTasks();
     },
 
-    updateTask(key, label) {
+    updateTask(key, label, show = null) {
         if (this._tasks && this._tasks.has(key)) {
             this._tasks.set(key, label);
+            if (show) this._taskShow.set(key, show);
             this.renderTasks();
         } else {
-            this.beginTask(key, label);
+            this.beginTask(key, label, show);
         }
     },
 
     endTask(key) {
+        if (this._taskShow) this._taskShow.delete(key);
         if (this._tasks && this._tasks.delete(key)) this.renderTasks();
+    },
+
+    // The pill clicked: the most recent task's window, if it has one
+    showTask() {
+        const keys = [...(this._tasks || new Map()).keys()];
+        const show = this._taskShow && this._taskShow.get(keys[keys.length - 1]);
+        if (show) show();
     },
 
     renderTasks() {
@@ -1606,6 +1619,15 @@ const app = {
             return;
         }
         pill.classList.remove('hidden');
+        const keys = [...this._tasks.keys()];
+        const opens = !!(this._taskShow && this._taskShow.get(keys[keys.length - 1]));
+        pill.classList.toggle('opens', opens);
+        if (opens) { pill.tabIndex = 0; pill.title = 'Show it'; } else { pill.removeAttribute('tabindex'); pill.removeAttribute('title'); }
+        if (!this._taskClick) {
+            this._taskClick = true;
+            pill.addEventListener('click', () => this.showTask());
+            pill.addEventListener('keydown', (e) => { if ((e.key === 'Enter' || e.key === ' ') && pill.classList.contains('opens')) { e.preventDefault(); this.showTask(); } });
+        }
         const current = labels[labels.length - 1];
         labelEl.textContent = labels.length > 1 ? `${current} (+${labels.length - 1})` : current;
 
