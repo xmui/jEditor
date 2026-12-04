@@ -886,8 +886,8 @@ sealed class MainForm : Form
                     if (!Path.IsPathFullyQualified(folder)) { Reply(id, new { error = "Not a folder" }); break; }
                     try
                     {
-                        var files = await Task.Run(() => Burn.Files(folder));
-                        Reply(id, new { files = files.Select(f => new { rel = f.Rel, bytes = f.Bytes }) });
+                        var onDisc = await Task.Run(() => Burn.Files(folder));
+                        Reply(id, new { files = onDisc.Select(f => new { rel = f.Rel, bytes = f.Bytes }) });
                     }
                     catch (Exception ex) { Reply(id, new { error = ex.Message }); }
                     break;
