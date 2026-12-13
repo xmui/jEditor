@@ -3498,6 +3498,32 @@ const PHOTO_SCENES = fs.readFileSync(path.join(__dirname, 'scenes.js'), 'utf8');
             key('Escape', field());
             await frames();
 
+            // In the grid too, clicking the name in the top bar edits it
+            // there (not on the photo's tile, nor in the Rename tool)
+            app.setView('grid');
+            await frames();
+            pill.click();
+            await frames();
+            out.gridPill = !!field() && !!field().closest('.on-pill') && !document.querySelector('.grid-item .rename-inline') && !Renamer.isOpen;
+            if (field()) key('Escape', field());
+            await frames();
+            app.openSingle(h);
+            await frames();
+
+            // Adjust's top bar: Rename edits the name in its own pill, not
+            // in the Rename tool
+            await app.enterAdjust(h);
+            for (let i = 0; i < 100 && document.getElementById('adjust-editor').classList.contains('hidden'); i++) await new Promise(res => setTimeout(res, 20));
+            await frames();
+            app.batchRename([h]);
+            await frames();
+            out.adjustPill = !!field() && document.getElementById('adjust-editor').contains(field()) && !Renamer.isOpen;
+            if (field()) key('Escape', field());
+            await frames();
+            out.adjustBack = !document.getElementById('adj-file').classList.contains('hidden');
+            await Modes.go('photos');
+            await frames();
+
             // Info's name too
             app.toggleInfoPanel(true);
             await new Promise(res => setTimeout(res, 100));
@@ -3519,6 +3545,8 @@ const PHOTO_SCENES = fs.readFileSync(path.join(__dirname, 'scenes.js'), 'utf8');
         check('Rename several… opens the Rename tool', r.several);
         check('two or more selected: F2 opens the Rename tool', r.twoTool);
         check('in the viewer, the name pill becomes the field; Enter renames', r.onPill && r.pillRenamed && r.pillClick);
+        check('in the grid, clicking the name in the top bar edits it there, not on the tile', r.gridPill, JSON.stringify(r));
+        check('in Adjust, Rename edits the name in Adjust\'s own pill, not in a popup', r.adjustPill && r.adjustBack, JSON.stringify(r));
         check('Info\'s name renames in place', r.onInfo);
         check('rename in place: no JS errors', issues.errors.length === 0, issues.errors.join('; '));
         await page.close();

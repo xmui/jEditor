@@ -842,6 +842,8 @@ body[data-view="grid"] .interface[data-fit~="name-off"] .file-info {
 .rename-inline.on-pill {
     position: relative;
     flex: 0 1 320px;
+    /* (Adjust's and Paint's top row lets clicks through: not the field's) */
+    pointer-events: auto;
 }
 
 .rename-inline.on-pill input {
