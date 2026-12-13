@@ -2165,6 +2165,36 @@ async function newPage(context, baseUrl, host = null) {
                 out.jeditorGone = !(await has(copied, '.jeditor'));
                 await openOrder(dir);
 
+                // Photos selected, exported to the drive: just them are
+                // copied, into a folder of their own; nothing else is
+                // copied, and the project's photos all stay where they were
+                step = 'selection to the drive';
+                window.__ejected = null;
+                // (the drive, back in after the eject above)
+                if (!window.__drives.some(d => d.path === 'E:' + BS)) window.__drives = window.__drives.concat([{ path: 'E:' + BS, name: 'USB drive (E:)', kind: 'usb', total: 64e9, free: 1e9 }]);
+                await Places.refresh();
+                const before = (await names(dir)).sort().join();
+                const pick = [f('photo1.jpg'), app.files.find(x => x.relPath === 'Ceremony/c1.jpg')];
+                await Export.open({ files: pick, tab: 'usb' });
+                out.selLead = /Copies the 2 selected photos/.test(document.getElementById('ex-body').textContent)
+                    && !document.getElementById('ex-with-data');
+                document.getElementById('ex-eject').checked = false;
+                await Export.changed(document.getElementById('ex-eject'));
+                await Export.go();
+                const usb2 = await opfs('usb-E');
+                const selCopy = await usb2.getDirectoryHandle('Alpha (2)');
+                out.selCopied = (await names(selCopy)).filter(n => n.endsWith('.jpg')).join() === 'photo1.jpg'
+                    && await has(selCopy, 'Ceremony', 'c1.jpg') && (await names(selCopy)).join() === 'Ceremony,photo1.jpg';
+                out.selUntouched = (await names(dir)).sort().join() === before && app.files.length === 4
+                    && await has(dir, 'photo2.jpg') && await has(dir, 'Ceremony', 'c1.jpg');
+                out.selNoEject = !window.__ejected;
+                // Or the whole project, when asked
+                await Export.open({ files: pick, tab: 'usb' });
+                document.querySelector('input[name="ex-usb-what"][value="all"]').click();
+                out.allLead = /Copies Alpha \(/.test(document.getElementById('ex-body').textContent) && !!document.getElementById('ex-with-data');
+                Export.close();
+                Export.remember({ eject: true }); // (as it was: Export remembers it)
+
                 // A camera's card plugged in: offered to import
                 step = 'card';
                 const card = await opfs('usb-G');
@@ -2319,6 +2349,8 @@ async function newPage(context, baseUrl, host = null) {
         check('drives: its flags and edits go too (a .jeditor folder) only when asked for', r.data, JSON.stringify(r));
         check('drives: not enough room says so, and nothing\'s copied; Copy and eject ejects', /Not enough room on Tiny/.test(r.roomAlert || '') && r.noCopy && r.ejected, JSON.stringify(r));
         check('drives: opened from the drive, the project\'s flags and edits are taken in', r.carried && r.jeditorGone, JSON.stringify(r));
+        check('drives: photos selected go to the drive alone, in a folder of their own; the project is untouched', r.selLead && r.selCopied && r.selUntouched && r.selNoEject, JSON.stringify(r));
+        check('drives: or the whole project, when asked', r.allLead, JSON.stringify(r));
         check('import: a camera\'s card plugged in is offered to import', r.offered, JSON.stringify(r));
         check('import: its photos (not its videos) copied into the project; nothing new the second time', r.imported && r.importToast && /Import 3 photos/.test(r.goLabel || '') && /3 photos/.test(r.summary || '') && r.nothingNew, JSON.stringify(r));
         check('burn: in Export, the burner and its blank disc, fits, edits offered first, the title asked; two ways to use the disc (players to start with); the rest folded away',
