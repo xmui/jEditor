@@ -17,6 +17,8 @@ const CHANGELOG = [
         // Each fix that lands on beta adds its line here.
         version: '2.0.1', date: '2026-11-29',
         items: [
+            'Drag photos onto any place in the sidebar to copy them there: a USB drive or card, a pinned folder, another project or any folder in them. Hold Shift (⌘ on a Mac) to move them instead; the place lights up with what will happen, and `Ctrl+Z` undoes it. Photos drag from the film strip under a photo too.',
+            'Drag photos out of jEditor into Explorer, Finder, the desktop or another app, and they arrive as files (copies: the photos stay in the project). An edited photo goes as its file is on disk.',
             'Dust and scratches, made over (Adjust → Restore): one Find dust and scratches button does both, and every speck, hair and scratch it found shows as a close-up in the panel, biggest first. Click one that isn\'t dust and it\'s put back; point at one and it\'s ringed on the photo.',
             'A much better dust finder: it measures the film\'s grain first, and takes only what stands out from it and from the ring round it. On grainy film it no longer puts spots on the grain (on our test scans, 834 false spots before, 4 now), it finds dust next to an edge in the photo, and it finds hairs too, taking each off along a line.',
             'Smart click: in Restore, click a speck or a hair the finder missed and the finder looks round the click, so the spot is just the speck\'s size, or a line follows the hair. A click on a spot takes it off.',
@@ -910,7 +912,7 @@ const CHANGELOG = [
 // each one is a line here, and that a line about scanning, the camera, the
 // sidebar's drives and pins, windows, the bin or updates is marked.
 const CHANGELOG_NEEDS = {
-    '2.0.1': [['Burning CDs and DVDs, made over', 'burn']],
+    '2.0.1': [['Drag photos onto any place in the sidebar', 'places'], ['Drag photos out of jEditor', 'dragOut'], ['Burning CDs and DVDs, made over', 'burn']],
     '2.0.0': [['Scan and Camera ask the first questions first', 'scan'], ["The sidebar's folder trees start folded", 'places']],
     '1.50.2': [["The sidebar's Projects list is shorter", 'places'], ['Scanning: Turn upright turns each photo', 'scan'], ['Copying a project to a USB drive no longer', 'places'], ['Right-click a USB drive or card in the sidebar', 'places']],
     '1.45.0': [['Export is one window, from the Export button', 'places'], ['Move to… and Copy to… go to any folder', 'places'], ['The scanner list has only the scanners', 'scan'], ['Resolutions in the scan window', 'scan'], ['The scan window can be resized', 'scan'], ['Auto crop each photo in the scan window', 'scan']],

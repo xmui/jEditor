@@ -618,11 +618,14 @@ const Modes = {
     dragging: null,
 
     // What a film strip item does besides a click (script.js: makeStripItem):
-    // dragged into Paint, a layer; right-clicked in Adjust, Sync's menu
+    // dragged into Paint, a layer; in Photos' viewer, dragged as from the
+    // grid (onto a folder or a place in the sidebar, or out of jEditor);
+    // right-clicked in Adjust, Sync's menu
     wireStripItem(div, f) {
         const app = this.app;
         div.draggable = true;
         div.addEventListener('dragstart', (e) => {
+            if (this.current() === 'photos' && app.dirHandle && !app.fixedFiles) { Folders.dragStart(e, f); return; }
             if (this.current() !== 'paint' || f === PaintEditor.file) { e.preventDefault(); return; }
             this.dragging = f;
             e.dataTransfer.effectAllowed = 'copy';

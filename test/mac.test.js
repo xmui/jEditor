@@ -2215,6 +2215,104 @@ setTimeout(() => { console.log('  FAIL  timed out (a permission prompt, or a fol
         await app.close();
     }
 
+    console.log('mac: photos dragged onto the sidebar\'s places, and out of jEditor as files');
+    {
+        const volumes = path.join(tmp, 'DragVolumes');
+        const card = path.join(volumes, 'Card');
+        fs.mkdirSync(card, { recursive: true });
+        const projectsDir = path.join(tmp, 'DragProjects');
+        fs.mkdirSync(projectsDir);
+        const here = makeOrder(projectsDir, 'Here', 3);
+        const there = path.join(projectsDir, 'There');
+        fs.mkdirSync(there);
+        const { app, page, errors } = await launch(profile, [here], { JEDITOR_VOLUMES: volumes });
+        await loaded(page, 4);
+        const r = await page.evaluate(async ({ projectsDir, there, card, here }) => {
+            let step = 'start';
+            try {
+                const out = {};
+                const wait = (ms) => new Promise(res => setTimeout(res, ms));
+                const until = async (fn, ms = 8000) => { const t0 = Date.now(); while (!fn()) { if (Date.now() - t0 > ms) return false; await wait(50); } return true; };
+                Places.set(Places.KEY_DIR, projectsDir);
+                await Places.refresh();
+                app.setView('grid');
+                await wait(300);
+                // dragOut stood in for: the system's drag can't end in a test
+                const calls = [];
+                JEditorNative.dragOut = async (paths, icon) => { calls.push({ paths, icon: !!icon }); };
+                const tile = (name) => [...document.querySelectorAll('#grid-view [draggable="true"]')].find(d => d.textContent.includes(name) || (d.querySelector('img') && d.querySelector('img').alt === name)) ||
+                    [...document.querySelectorAll('#grid-view [draggable="true"]')][app.viewFiles().findIndex(f => f.name === name)];
+                const files = (...names) => { const dt = new DataTransfer(); for (const n of names) dt.items.add(new File(['x'], n)); return dt; };
+                const row = (p) => document.querySelector(`.sb-row[data-path="${CSS.escape(p)}"]`);
+                const fire = (el, type, dt, init = {}) => el.dispatchEvent(new DragEvent(type, { bubbles: true, cancelable: true, dataTransfer: dt, ...init }));
+
+                // 1. Dragged: handed to the app as files, with their paths
+                step = 'drag out';
+                const start = new DragEvent('dragstart', { bubbles: true, cancelable: true, dataTransfer: new DataTransfer() });
+                app.clearSelection();
+                tile('photo1.jpg').dispatchEvent(start);
+                out.out = [Host.has('dragOut'), start.defaultPrevented, calls.length, calls[0] && calls[0].paths.join(), !!Folders.native];
+
+                // 2. Onto another project in the sidebar: copied, with its label
+                step = 'copy';
+                const thereRow = row(there);
+                out.rows = [!!thereRow, !!row(card)];
+                fire(thereRow, 'dragover', files('photo1.jpg'));
+                out.label = thereRow.dataset.dropLabel || '';
+                out.lit = thereRow.classList.contains('sb-drop-target');
+                fire(thereRow, 'drop', files('photo1.jpg'));
+                out.copied = await until(() => app.files.some(f => f.name === 'photo1.jpg'));
+                await wait(800);
+
+                // 3. With Shift, onto a drive: moved; Ctrl+Z puts it back
+                step = 'move';
+                app.clearSelection();
+                tile('photo2.jpg').dispatchEvent(new DragEvent('dragstart', { bubbles: true, cancelable: true, dataTransfer: new DataTransfer() }));
+                fire(row(card), 'dragover', files('photo2.jpg'), { shiftKey: true });
+                out.moveLabel = row(card).dataset.dropLabel || '';
+                fire(row(card), 'drop', files('photo2.jpg'), { shiftKey: true });
+                await wait(1500);
+                out.toast = [...document.querySelectorAll('.toast')].map(t => t.textContent).join(' | ');
+                out.moved = await until(() => !app.files.some(f => f.name === 'photo2.jpg'));
+                step = 'undo';
+                await app.undo();
+                out.back = await until(() => app.files.some(f => f.name === 'photo2.jpg'));
+
+                // 4. Handed to the app, then other files dropped (it ended
+                // unheard): not taken as ours
+                step = 'stale';
+                app.clearSelection();
+                const before = calls.length;
+                tile('photo3.jpg').dispatchEvent(new DragEvent('dragstart', { bubbles: true, cancelable: true, dataTransfer: new DataTransfer() }));
+                fire(row(there), 'drop', files('someone-else.jpg'));
+                await wait(800);
+                out.stale = [calls.length === before + 1, Folders.dragging === null];
+
+                // 5. Another window's drag: its paths, and a drop of those names is theirs
+                step = 'other window';
+                dispatchEvent(new CustomEvent('jeditor-photo-drag', { detail: { paths: [card + '/x.jpg', card + '/y.jpg'] } }));
+                const dt = files('x.jpg', 'y.jpg');
+                out.other = [Windows.nativeDrag && Windows.nativeDrag.names.join(), Windows.nativeOurs({ dataTransfer: dt }), Windows.nativeOurs({ dataTransfer: files('x.jpg') })];
+                dispatchEvent(new Event('jeditor-photo-drag-end'));
+                out.otherEnd = Windows.nativeDrag === null;
+
+                // 6. The app starts a drag only of files that are there
+                step = 'app';
+                out.app = await window.jeditorMac.request('dragOut', { paths: [here + '/not-there.jpg', '../photo1.jpg'] });
+                return out;
+            } catch (e) { return { error: step + ': ' + e.message + ' ' + e.stack }; }
+        }, { projectsDir, there, card, here });
+        const R = JSON.stringify(r);
+        check('a photo dragged is handed to the app as a file (dragOut, with its path), the page\'s own drag called off', !r.error && r.out[0] && r.out[1] && r.out[2] === 1 && r.out[3] === path.join(here, 'photo1.jpg') && r.out[4], R);
+        check('... dragged onto another project in the sidebar: lit, "Copy to There", and copied there (the original stays)', !r.error && r.rows.join() === 'true,true' && r.lit && r.label === 'Copy to There' && fs.existsSync(path.join(there, 'photo1.jpg')) && fs.existsSync(path.join(here, 'photo1.jpg')) && r.copied, R);
+        check('... with Shift, onto a drive: "Move to Card", moved there, and Ctrl+Z puts it back', !r.error && r.moveLabel === 'Move to Card' && r.moved && /Moved 1 photo/.test(r.toast) && r.back && fs.existsSync(path.join(here, 'photo2.jpg')) && !fs.existsSync(path.join(card, 'photo2.jpg')), R);
+        check('... other files dropped after it ended unheard aren\'t taken as those photos', !r.error && r.stale.join() === 'true,true' && !fs.existsSync(path.join(there, 'photo3.jpg')), R);
+        check('... another window\'s drag: its photos known by name, and only a drop of those is theirs', !r.error && r.other.join() === 'x.jpg,y.jpg,true,false' && r.otherEnd, R);
+        check('... the app drags only files that are there', !r.error && r.app && r.app.ok === false, R);
+        check('drag and drop: no JS errors', errors.length === 0, errors.join('; '));
+        await app.close();
+    }
+
     releaseServer.close();
     fs.rmSync(tmp, { recursive: true, force: true });
     console.log(`\n${passed} passed, ${failed} failed`);

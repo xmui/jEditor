@@ -20,7 +20,8 @@ Checked by `test/parity.test.js`: each ✓ must match the app's `features` list,
 | Feature | What | Windows | Mac | Linux | Web | Why exclusive |
 |---|---|:-:|:-:|:-:|:-:|---|
 | `reveal` | Show in Explorer / Finder / Files | ✓ | ✓ | ✓ | | browser |
-| `places` | Sidebar: projects, pinned folders, drives | ✓ | ✓ | ✓ | | browser |
+| `places` | Sidebar: projects, pinned folders, drives; photos dragged onto one are copied there (Shift, or ⌘ on a Mac, moves them) | ✓ | ✓ | ✓ | | browser |
+| `dragOut` | Photos dragged out of jEditor as files, into Explorer, Finder or another app (the file as it is on disk) | ✓ | ✓ | ✓ | | browser (a page can't hand the system real files to drag) |
 | `windows` | Several windows, Split, moving photos between them | ✓ | ✓ | ✓ | | browser |
 | `updates` | Finds and installs a new version | ✓ | ✓ | ✓ | always current | browser (the web is always current) |
 | `recycle` | Deleted photos go to the system's bin, and Ctrl+Z brings them back | ✓ | | | | not yet on Mac and Linux; browser |
