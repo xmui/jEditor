@@ -4084,7 +4084,7 @@ const app = {
     // thumbnail pre-cache never delays the photo you are looking at.
     getImageWorker(kind = 'thumb') {
         const failedKey = '_' + kind + 'WorkerFailed', workerKey = '_' + kind + 'Worker';
-        const jobsKey = kind === 'thumb' ? '_thumbJobs' : '_previewJobs';
+        const jobsKey = '_' + kind + 'Jobs';
         if (this[failedKey]) return null;
         if (this[workerKey]) return this[workerKey];
         try {
@@ -4152,13 +4152,19 @@ const app = {
                     dec.close();
                 }
             };
+            // Previews not wanted any more (makePreview): stopped at the next step
+            const dropped = new Set();
+            const stop = (id) => { if (!dropped.has(id)) return false; dropped.delete(id); self.postMessage({ id, error: 'dropped' }); return true; };
             self.onmessage = async (e) => {
+                if (e.data.cancel) { dropped.add(e.data.cancel); return; }
                 const { id, file, targetWidth, type, edge } = e.data;
                 try {
                     if (edge) {
                         // Screen-sized preview: long side \`edge\`
                         const scaled = await decodeScaled(file, (w, h) => Math.max(w, h) >= edge).catch(() => null);
+                        if (scaled && stop(id)) { scaled.bmp.close(); return; }
                         const full = scaled ? scaled.bmp : await createImageBitmap(file);
+                        if (stop(id)) { full.close(); return; }
                         const w = scaled ? (scaled.swapped ? scaled.size.h : scaled.size.w) : full.width;
                         const h = scaled ? (scaled.swapped ? scaled.size.w : scaled.size.h) : full.height;
                         if (Math.max(w, h) <= edge * 1.2) {
@@ -4173,6 +4179,7 @@ const app = {
                             resizeQuality: 'high'
                         });
                         full.close();
+                        if (stop(id)) { bmp.close(); return; }
                         const canvas = new OffscreenCanvas(bmp.width, bmp.height);
                         canvas.getContext('2d').drawImage(bmp, 0, 0);
                         bmp.close();
@@ -4268,7 +4275,7 @@ const app = {
         }
 
         if (!this._thumbQueue) this._thumbQueue = [];
-        const job = { fileEntry };
+        const job = { fileEntry, urgent };
         fileEntry._thumbPromise = new Promise((resolve, reject) => {
             job.resolve = resolve;
             job.reject = reject;
@@ -4284,6 +4291,7 @@ const app = {
     promoteThumbJob(fileEntry) {
         const q = this._thumbQueue || [];
         const i = q.findIndex(j => j.fileEntry === fileEntry);
+        if (i >= 0) q[i].urgent = true;
         if (i > 0) q.unshift(q.splice(i, 1)[0]);
     },
 
@@ -4292,6 +4300,11 @@ const app = {
         // The engine works on every core, so more at once go to it
         const most = Host.has('engine') ? Math.max(this.THUMB_CONCURRENCY, Math.min(12, navigator.hardwareConcurrency || 4)) : this.THUMB_CONCURRENCY;
         while (this._thumbActive < most && this._thumbQueue && this._thumbQueue.length) {
+            // The folder's thumbnails made ahead wait while the photo on
+            // screen is waiting for its preview (pumpPreviews starts them
+            // again): up to 12 at once through the engine took every core
+            // it needed. Those on screen (urgent) still come
+            if (!this._thumbQueue[0].urgent && this.previewWaiting()) break;
             const job = this._thumbQueue.shift();
             this._thumbActive++;
             this.runThumbJob(job).finally(() => {
@@ -4795,7 +4808,16 @@ const app = {
     // fit. Edits never use previews: crop and rotation always read the
     // original file and save it in its own format.
 
-    PREVIEW_CACHE_MAX: 400, // previews kept in IndexedDB (oldest evicted)
+    // Previews kept in IndexedDB (oldest evicted): as many as fit about
+    // 1.5 GB at this screen's preview size, so a 1600px preview (~0.4 MB)
+    // keeps a few thousand and a 4K screen's (~2.5 MB) about 600 (it was
+    // 400 of any size: a big order was made again on every visit)
+    PREVIEW_CACHE_BYTES: 1.5 * 1024 * 1024 * 1024,
+    previewCacheMax() {
+        const edge = this.previewEdge();
+        const bytes = edge * edge * (2 / 3) * 0.22; // a JPEG at 0.9, about
+        return Math.max(400, Math.min(5000, Math.floor(this.PREVIEW_CACHE_BYTES / bytes)));
+    },
 
     previewEdge() {
         const dpr = window.devicePixelRatio || 1;
@@ -4806,22 +4828,40 @@ const app = {
     // { url, blob?, isPreview, savedAtRead, w, h } with w×h the original size.
     // A photo with an edit not saved yet (edits.js) is shown with it, unless
     // raw: the crop editor and Auto crop work on the photo as it is.
-    getDisplaySource(file, { raw = false } = {}) {
+    // viewer: asked for by the photo view, to show or have ready. Its
+    // preview waits its turn and is dropped when you've moved on
+    // (makePreview); anyone else's (Adjust, Crop, Duplicates) is made
+    // whatever photo is on screen, and keeps one the viewer asked for too.
+    getDisplaySource(file, { raw = false, viewer = false } = {}) {
         if (!raw && file._edit) return this.editedSource(file);
-        if (file._sourcePromise) return file._sourcePromise;
+        if (file._sourcePromise) {
+            if (!viewer) file._previewPinned = true;
+            return file._sourcePromise;
+        }
+        file._previewPinned = !viewer;
+        // How it went, for the log (loadFile): each step and its time
+        const trace = file._trace = { t0: performance.now(), steps: [], from: '' };
+        const step = (name, t) => trace.steps.push([name, Math.round(performance.now() - t)]);
         const p = (async () => {
+            let t = performance.now();
             while (file.isBusy) await new Promise(r => setTimeout(r, 30));
             // Just rotated: carry its cached preview over first (a few ms)
             // instead of making a new one from the full scan
             if (file._cacheFrom) await this.carryCache(file).catch(() => { });
+            if (performance.now() - t > 20) step('saving', t);
             const savedAtRead = file._savedRotationTotal || 0;
             // Keyed by the file on disk: a HEIC, TIFF, JPEG XL or RAW whose
             // preview is cached isn't converted at all (that full decode
             // came first, cached or not, on every open)
+            t = performance.now();
             const disk = await file.handle.getFile();
+            step('disk', t);
             const edge = this.previewEdge();
             const key = `p|${file.relPath || file.name}|${disk.size}|${disk.lastModified}|${edge}`;
-            if (file._preview && file._preview.key === key) return file._preview;
+            if (file._preview && file._preview.key === key) {
+                trace.from = 'kept';
+                return file._preview;
+            }
             const keep = (rec) => {
                 if (file._preview) URL.revokeObjectURL(file._preview.url);
                 file._preview = {
@@ -4831,37 +4871,59 @@ const app = {
                 return file._preview;
             };
             const converted = Codec.decoded(file.name) || Raw.is(file.name);
+            t = performance.now();
             let rec = converted ? await this.idbGet('previews', key) : null;
-            if (rec && rec.blob) return keep(rec);
+            if (converted) step('cache', t);
+            if (rec && rec.blob) {
+                trace.from = 'cache';
+                return keep(rec);
+            }
             // The app's engine: a HEIC or RAW without converting it here first
-            if (converted) {
-                rec = await this.enginePreview(file, edge);
+            if (converted && this.engineMakes(file)) {
+                rec = await this.makePreview(file, (slot) => this.enginePreview(file, edge, slot.signal), 'engine');
                 if (rec) {
+                    trace.from = 'engine';
                     this.idbPutPreview(key, rec);
                     return keep(rec);
                 }
             }
+            t = performance.now();
             const data = converted ? await this.readImage(file) : disk;
+            if (converted) step('convert', t);
 
             // Already about screen size? The header says so: show the
             // original without decoding it in the worker first (that full
             // decode only to learn "it's small" doubled the load time of
             // screen-sized scans)
+            t = performance.now();
             const head = new Uint8Array(await data.slice(0, 256 * 1024).arrayBuffer());
             const dims = ImageMeta.readPixelSize(head);
             if (dims && Math.max(dims.w, dims.h) <= edge * 1.2) {
                 const src = await this.getOriginalSource(file, data, savedAtRead);
+                step('read', t);
+                trace.from = 'original';
                 return { ...src, w: dims.w, h: dims.h };
             }
 
-            if (!converted) rec = await this.idbGet('previews', key);
+            if (!converted) {
+                rec = await this.idbGet('previews', key);
+                step('cache', t);
+                if (rec) trace.from = 'cache';
+            }
             if (!rec) {
-                rec = await this.generatePreview(data, edge);
-                if (rec && rec.blob) this.idbPutPreview(key, rec);
+                rec = await this.makePreview(file, (slot) => this.generatePreview(data, edge, slot.signal), 'worker');
+                if (rec && rec.blob) {
+                    trace.from = 'made';
+                    this.idbPutPreview(key, rec);
+                }
             }
             if (rec && rec.blob) return keep(rec);
             // Already screen-sized (or no worker): the original is the source
-            return this.getOriginalSource(file, data, savedAtRead);
+            t = performance.now();
+            const src = await this.getOriginalSource(file, data, savedAtRead);
+            step('read', t);
+            trace.from = 'original';
+            return src;
         })();
         file._sourcePromise = p;
         p.catch(() => { }).finally(() => { if (file._sourcePromise === p) file._sourcePromise = null; });
@@ -4999,9 +5061,13 @@ const app = {
     // every core rather than in WebAssembly. Not a JPEG: the page's worker
     // already decodes those scaled, and was as quick (the Speed run, #241).
     // { blob, w, h } as generatePreview's, or null: the page makes it
-    async enginePreview(file, edge) {
-        if (!Host.has('engine') || !Host.get().enginePreview || !this.dirHandle) return null;
-        if (!Raw.is(file.name) && !(Host.has('engineHeic') && /\.hei[cf]$/i.test(file.name))) return null;
+    engineMakes(file) {
+        return Host.has('engine') && !!Host.get().enginePreview && !!this.dirHandle
+            && (Raw.is(file.name) || (Host.has('engineHeic') && /\.hei[cf]$/i.test(file.name)));
+    },
+
+    async enginePreview(file, edge, signal) {
+        if (!this.engineMakes(file)) return null;
         const handle = this.dirHandle;
         if (!this._engineDir || this._engineDir.handle !== handle) {
             this._engineDir = { handle, path: Host.get().folderPath(handle).catch(() => null) };
@@ -5009,44 +5075,191 @@ const app = {
         const dir = await this._engineDir.path;
         if (!dir) return null;
         try {
-            const r = await fetch(Host.get().enginePreview(dir, file.relPath || file.name, edge));
+            const r = await fetch(Host.get().enginePreview(dir, file.relPath || file.name, edge), { signal });
             const w = +r.headers.get('X-Width'), h = +r.headers.get('X-Height');
             if (r.status !== 200 || !w || !h) return null;
             this._enginePreviews = (this._enginePreviews || 0) + 1; // test/grid-speed.perf.js counts them
             return { blob: await r.blob(), w, h };
         } catch (e) {
+            if (signal && signal.aborted) throw this.cancelled();
             return null;
         }
     },
 
     // Worker: decode, downscale to `edge`, encode. { blob, w, h },
     // { small: true, w, h } when the image is already about screen size,
-    // or null when no worker is available.
-    generatePreview(fileData, edge) {
+    // or null when no worker is available. `signal` (makePreview's) stops
+    // it at its next step, and it throws `cancelled`.
+    generatePreview(fileData, edge, signal = null) {
         const worker = this.getImageWorker('preview');
         if (!worker) return Promise.resolve(null);
         const alpha = /png|webp|gif/i.test(fileData.type || '');
-        return new Promise((resolve) => {
+        return new Promise((resolve, reject) => {
             const id = (this._thumbSeq = (this._thumbSeq || 0) + 1);
-            this._previewJobs.set(id, { resolve: (d) => resolve(d), reject: () => resolve(null) });
+            const jobs = this._previewJobs;
+            jobs.set(id, { resolve: (d) => resolve(d), reject: (e) => (e && e.message === 'dropped' ? reject(this.cancelled()) : resolve(null)) });
+            if (signal) signal.addEventListener('abort', () => {
+                if (!jobs.has(id)) return;
+                jobs.delete(id);
+                worker.postMessage({ cancel: id });
+                reject(this.cancelled());
+            });
             worker.postMessage({ id, file: fileData, edge, type: alpha ? 'image/webp' : 'image/jpeg' });
         });
     },
 
+    // ---- Making previews: the photo on screen first ----
+    //
+    // A preview is made from the whole photo (a 24-megapixel JPEG: about a
+    // quarter of a second where it can't be decoded scaled, more for a big
+    // scan or a RAW). They used to be made as they were asked for, all at
+    // once: hold → down and every photo passed asked for its own, so the
+    // one you stopped on waited for them all (760 ms at 24 MP; 1.2 s while
+    // the folder's thumbnails were still being made). Now they take turns
+    // in a few slots. The photo on screen goes first and always has a slot:
+    // the photos either side and the ones ahead leave one free. One asked
+    // for by the photo view that's no longer near the photo on screen is
+    // dropped before it starts, or stopped where it is (the worker skips
+    // the rest of it, the engine's request is aborted). While a key is
+    // held down (presses under 80 ms apart) the photo on screen waits
+    // 60 ms before it starts, so the photos flown past aren't decoded at
+    // all. Previews anyone else asks for (Adjust, Crop, Duplicates:
+    // _previewPinned) are never dropped.
+    previewSlots() {
+        return (navigator.hardwareConcurrency || 4) >= 4 ? 3 : 2;
+    },
+
+    cancelled() {
+        return Object.assign(new Error('not needed now'), { cancelled: true });
+    },
+
+    // How soon a preview is wanted: 0 the photo on screen, 1 either side
+    // (or asked for by anyone else), 2 a few ahead, Infinity not near it
+    // (a photo-view job that's dropped)
+    previewRank(file) {
+        if (file === this.currentFile) return 0;
+        if (file._previewPinned) return 1;
+        const view = this.viewFiles();
+        const n = view.length;
+        const i = view.indexOf(this.currentFile), j = view.indexOf(file);
+        if (i < 0 || j < 0) return Infinity;
+        const d = Math.min(Math.abs(i - j), n - Math.abs(i - j));
+        return d <= this.DECODE_RADIUS ? 1 + d / 10 : d <= 4 ? 2 + d / 10 : Infinity;
+    },
+
+    // run(slot) makes the preview in `slot` ({ kind, signal }); null when
+    // there's nothing to make it with. Throws `cancelled` when it was dropped.
+    makePreview(file, run, how) {
+        if (!this._pvQueue) {
+            this._pvQueue = [];
+            this._pvSlots = Array.from({ length: this.previewSlots() }, () => ({ job: null }));
+        }
+        return new Promise((resolve, reject) => {
+            this._pvQueue.push({ file, run, how, resolve, reject, queuedAt: performance.now() });
+            this.pumpPreviews();
+        });
+    },
+
+    pumpPreviews() {
+        const q = this._pvQueue;
+        if (!q) return;
+        // Those not wanted now go: before they start, or where they are
+        // (their cores are the photo on screen's)
+        for (let k = q.length - 1; k >= 0; k--) {
+            if (this.previewRank(q[k].file) === Infinity) q.splice(k, 1)[0].reject(this.cancelled());
+        }
+        for (const slot of this._pvSlots) {
+            if (slot.job && this.previewRank(slot.job.file) === Infinity) this.stopPreviewSlot(slot);
+        }
+        q.sort((a, b) => this.previewRank(a.file) - this.previewRank(b.file) || a.queuedAt - b.queuedAt);
+        while (q.length) {
+            const job = q[0];
+            const urgent = this.previewRank(job.file) === 0;
+            // A key held down: the photo on screen is likely flown past too
+            const held = urgent && this._navGap < 80 ? 60 - (performance.now() - this._navAt) : 0;
+            if (held > 0) {
+                clearTimeout(this._pvHeld);
+                this._pvHeld = setTimeout(() => this.pumpPreviews(), held + 1);
+                break;
+            }
+            const free = this._pvSlots.filter(s => !s.job);
+            // The photo on screen: any slot, or one taken from a job that
+            // isn't wanted as much (the photo it's for left the window)
+            let slot = free[0];
+            if (!slot && urgent) {
+                const busy = this._pvSlots.filter(s => s.job && !s.job.file._previewPinned && this.previewRank(s.job.file) !== 0);
+                busy.sort((a, b) => this.previewRank(b.job.file) - this.previewRank(a.job.file));
+                if (busy[0]) {
+                    this.stopPreviewSlot(busy[0]);
+                    slot = busy[0];
+                }
+            }
+            // Anything else leaves a slot free for the photo on screen
+            if (!slot || (!urgent && free.length < 2)) break;
+            q.shift();
+            this.startPreview(slot, job);
+        }
+        // Thumbnails held back while the photo on screen waited go on
+        if (!this.previewWaiting()) this.pumpThumbQueue();
+    },
+
+    // The photo on screen is waiting for its preview
+    previewWaiting() {
+        const cur = this.currentFile;
+        return !!cur && !!this._pvSlots && (this._pvSlots.some(s => s.job && s.job.file === cur) || this._pvQueue.some(j => j.file === cur));
+    },
+
+    startPreview(slot, job) {
+        slot.job = job;
+        job.startedAt = performance.now();
+        const ctl = typeof AbortController === 'function' ? new AbortController() : null;
+        job.ctl = ctl;
+        const done = (fn) => (v) => {
+            if (job.over) return;
+            job.over = true;
+            if (slot.job === job) slot.job = null;
+            const tr = job.file._trace;
+            if (tr) {
+                tr.steps.push(['wait', Math.round(job.startedAt - job.queuedAt)]);
+                tr.steps.push([job.how, Math.round(performance.now() - job.startedAt)]);
+            }
+            fn(v);
+            this.pumpPreviews();
+        };
+        Promise.resolve()
+            .then(() => job.run({ signal: ctl && ctl.signal }))
+            .then(done(job.resolve), done(job.reject));
+    },
+
+    // Stop the job in a slot, to give the slot to the photo on screen
+    stopPreviewSlot(slot) {
+        const job = slot.job;
+        if (!job) return;
+        slot.job = null;
+        job.over = true;
+        if (job.ctl) job.ctl.abort();
+        job.reject(this.cancelled());
+    },
+
     // Decode a file's display source into a detached element (deduped).
+    // For the photo view: its preview takes its turn (makePreview), and one
+    // for a photo you've moved on from comes back { cancelled: true }
     decodeFull(file) {
         const cached = file._decodedEl;
         if (cached) return Promise.resolve(cached);
         if (file._decodePromise) return file._decodePromise;
         const p = (async () => {
+            let cancelled = false;
             const attempt = async () => {
                 try {
-                    return await this.decodeInto(file, await this.getDisplaySource(file));
+                    return await this.decodeInto(file, await this.getDisplaySource(file, { viewer: true }));
                 } catch (e) {
+                    if (e && e.cancelled) cancelled = true;
                     return null; // the file changed or vanished mid-read
                 }
             };
             let el = await attempt();
+            if (cancelled) return { _decoded: false, cancelled: true };
             if (!el || !el._decoded) {
                 // Usually a save landed while this was loading: read the
                 // file again rather than keep a broken image
@@ -5079,9 +5292,11 @@ const app = {
         el._url = src.url;
         el._savedAtRead = src.savedAtRead;
         el._isPreview = !!src.isPreview;
+        const t = performance.now();
         try {
             await el.decode();
             el._decoded = true;
+            el._decodeMs = Math.round(performance.now() - t);
         } catch (e) {
             el._decoded = false; // undecodable file: still shown (as broken)
         }
@@ -5120,12 +5335,15 @@ const app = {
         const i = view.indexOf(file);
         if (i === -1 || n < 3) return;
         const dir = this._navDir || 1;
+        // After the photos either side (preloadNeighbours): they're next
+        const sides = [view[(i + 1) % n], view[(i - 1 + n) % n]].map(f => f && f._decodePromise).filter(Boolean);
+        if (sides.length) this._warmChain = (this._warmChain || Promise.resolve()).then(() => Promise.all(sides)).catch(() => { });
         for (let d = 2; d <= 4; d++) {
             const f = view[(i + d * dir + n * 4) % n];
             if (!f || f._preview || f._warming) continue;
             f._warming = true;
             this._warmChain = (this._warmChain || Promise.resolve())
-                .then(() => this.getDisplaySource(f).catch(() => { }))
+                .then(() => this.getDisplaySource(f, { viewer: true }).catch(() => { }))
                 .finally(() => { f._warming = false; });
         }
     },
@@ -5188,7 +5406,12 @@ const app = {
 
         // Token guards against out-of-order async loads during rapid navigation
         const loadToken = (this._loadToken = (this._loadToken || 0) + 1);
+        const now = performance.now();
+        this._navGap = now - (this._navAt || -1e9); // under 80 ms: a key held down
+        this._navAt = now;
         this.setCurrent(file);
+        // Its preview, if it's already waiting as a neighbour's, goes first now
+        this.pumpPreviews();
 
         // Reset zoom/pan (rotation display is per-file via getDisplayRotation)
         this.zoom = 1;
@@ -5227,7 +5450,10 @@ const app = {
 
             // ...then upgrade to full resolution when the decode lands
             try {
-                const el = await this.decodeFull(file);
+                let el = await this.decodeFull(file);
+                if (this._loadToken !== loadToken) return;
+                // Dropped just as you came back to it: asked for again
+                if (el.cancelled) el = await this.decodeFull(file);
                 if (this._loadToken !== loadToken) return;
                 if (!el._decoded) {
                     // Keep the thumbnail (or previous photo) up instead of a
@@ -5239,6 +5465,7 @@ const app = {
                 this.swapDisplay(el, 'full', file);
                 this.afterDisplay(file, el);
                 this.recordLoadTime(performance.now() - loadStart);
+                this.logLoad(file, performance.now() - loadStart, el);
             } catch (err) {
                 console.error('Error loading image:', err);
                 this.elements.currentImage.style.opacity = '1';
@@ -5247,7 +5474,28 @@ const app = {
 
         if (this._loadToken !== loadToken) return;
         this.preloadNeighbours(file);
+        this.warmPreviews(file);
         this.cleanupObjectURLs();
+    },
+
+    // Each photo that wasn't ready when it was asked for, in the log (the
+    // debug log, and the desktop apps' log): how long it took to show at
+    // full quality, and where the time went, so a slow one says why.
+    //   View: IMG_0041.jpg 412 ms (made: disk 2 · cache 3 · wait 160 · worker 231 · shown 16)
+    // wait: other photos' previews ahead of it; worker or engine: making
+    // its preview; cache: read from the previews kept; kept: still in memory;
+    // original: shown as it is (a small photo); shown: decoding it to draw
+    logLoad(file, ms, el) {
+        const tr = file._trace;
+        const parts = tr ? tr.steps.filter(([, v]) => v > 0).map(([k, v]) => `${k} ${v}`) : [];
+        if (el && el._decodeMs !== undefined) parts.push(`shown ${el._decodeMs}`);
+        const big = file._dims ? ` ${file._dims.w}×${file._dims.h}` : '';
+        const line = `View: ${file.name}${big} ${Math.round(ms)} ms${ms >= 500 ? ' (slow)' : ''} (${(tr && tr.from) || '?'}${parts.length ? ': ' + parts.join(' · ') : ''})`;
+        this.log(line);
+        try {
+            const n = typeof FolderCache !== 'undefined' && FolderCache.native();
+            if (n && typeof n.log === 'function') n.log('info', line);
+        } catch (e) { /* the debug log has it */ }
     },
 
     recordLoadTime(ms) {
@@ -5258,7 +5506,6 @@ const app = {
 
     afterDisplay(file, el) {
         if (el._decoded && el._origW) file._dims = { w: el._origW, h: el._origH };
-        this.warmPreviews(file);
     },
 
     // Decode the photos either side (wrapping, like navigation does) and
@@ -8339,7 +8586,7 @@ const app = {
             store.put({ blob: rec.blob, w: rec.w, h: rec.h, t: Date.now() }, key);
             const countReq = store.count();
             countReq.onsuccess = () => {
-                let excess = countReq.result - this.PREVIEW_CACHE_MAX;
+                let excess = countReq.result - this.previewCacheMax();
                 if (excess <= 0) return;
                 store.index('t').openKeyCursor().onsuccess = (e) => {
                     const cur = e.target.result;
