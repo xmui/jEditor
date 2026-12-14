@@ -1301,6 +1301,208 @@ const Retouch = {
         return { pts, half: width / 2 + 1.2 };
     },
 
+    // ---- Faces ----
+
+    // Faces on a picture (ImageData of the whole photo): [{ x, y, rx, ry,
+    // ang, eyes: [{ x, y, r }] }], x, y across and down 0–1, sizes in
+    // heights of the photo, ang the tilt (radians). The dust finder is
+    // careful in them (no marks on eyes, catchlights, brows, nostrils or
+    // lips; a gentler heal from the skin round it).
+    //
+    // Found by their eyes: on a smaller copy, skin (by its colour), and in
+    // it small dark marks with skin all round; two alike side by side,
+    // with skin between them (the nose's bridge) and under each (the
+    // cheeks), and a mouth below (a darker or redder line) are a face, its
+    // size from how far apart the eyes are. Faces seen from the side, or
+    // with their eyes shut or hidden, aren't found.
+    findFaces(img) {
+        const cache = this._faces || (this._faces = new WeakMap());
+        if (cache.has(img)) return cache.get(img);
+        const W0 = img.width, H0 = img.height, d0 = img.data;
+        const sc = Math.min(1, 640 / Math.max(W0, H0));
+        const W = Math.max(1, Math.round(W0 * sc)), H = Math.max(1, Math.round(H0 * sc)), n = W * H;
+        // Made smaller (each pixel the average of the ones it covers)
+        const R = new Float32Array(n), G = new Float32Array(n), B = new Float32Array(n);
+        for (let y = 0; y < H; y++) {
+            const ya = Math.floor(y / sc), yb = Math.max(ya + 1, Math.min(H0, Math.floor((y + 1) / sc)));
+            for (let x = 0; x < W; x++) {
+                const xa = Math.floor(x / sc), xb = Math.max(xa + 1, Math.min(W0, Math.floor((x + 1) / sc)));
+                let r = 0, g = 0, b = 0, m = 0;
+                for (let yy = ya; yy < yb; yy++) for (let xx = xa; xx < xb; xx++) {
+                    const k = (yy * W0 + xx) * 4;
+                    r += d0[k]; g += d0[k + 1]; b += d0[k + 2]; m++;
+                }
+                const i = y * W + x;
+                R[i] = r / m; G[i] = g / m; B[i] = b / m;
+            }
+        }
+        // Skin: by its chroma (YCbCr), warmer than it is green or blue
+        const Y = new Float32Array(n), Cr = new Float32Array(n), skin = new Float32Array(n);
+        for (let i = 0; i < n; i++) {
+            const r = R[i], g = G[i], b = B[i];
+            Y[i] = 0.299 * r + 0.587 * g + 0.114 * b;
+            Cr[i] = 128 + 0.5 * r - 0.4187 * g - 0.0813 * b;
+            const cb = 128 - 0.1687 * r - 0.3313 * g + 0.5 * b;
+            skin[i] = Cr[i] >= 134 && Cr[i] <= 178 && cb >= 78 && cb <= 128 && r > g && r > b && Y[i] > 35 ? 1 : 0;
+        }
+        // The skin round each pixel: how much of it there is, and how light
+        const rr = Math.max(3, Math.round(Math.min(W, H) / 80));
+        const SK = this.blur(skin, W, H, rr, 2);
+        const SY = new Float32Array(n);
+        for (let i = 0; i < n; i++) SY[i] = skin[i] * Y[i];
+        const SYb = this.blur(SY, W, H, rr, 2);
+        // Dark marks in skin: much darker than the skin round them (a
+        // little softened, so grain's clumps don't count)
+        const Ys = this.blur(Y, W, H, 1, 1);
+        const dark = new Uint8Array(n), skinY = new Float32Array(n);
+        for (let i = 0; i < n; i++) {
+            skinY[i] = SK[i] > 0.05 ? SYb[i] / SK[i] : 0;
+            if (skin[i] || SK[i] < 0.3) continue;
+            if (Ys[i] < skinY[i] * 0.62) dark[i] = 1;
+        }
+        const skinAt = (x, y) => { const ix = Math.round(x), iy = Math.round(y); return ix < 0 || iy < 0 || ix >= W || iy >= H ? 0 : skin[iy * W + ix]; };
+        // How much of a box (centre, half sizes) is skin
+        const skinIn = (cx, cy, hx, hy) => {
+            let s = 0, m = 0;
+            const st = Math.max(1, Math.min(hx, hy) / 4);
+            for (let y = cy - hy; y <= cy + hy; y += st) for (let x = cx - hx; x <= cx + hx; x += st) { s += skinAt(x, y); m++; }
+            return m ? s / m : 0;
+        };
+        // Joined into marks
+        const seen = new Uint8Array(n), marks = [], stack = [];
+        for (let i0 = 0; i0 < n; i0++) {
+            if (!dark[i0] || seen[i0]) continue;
+            let area = 0, sx = 0, sy = 0, x0 = W, y0 = H, x1 = 0, y1 = 0, sumY = 0, deep = 1;
+            stack.push(i0); seen[i0] = 1;
+            while (stack.length) {
+                const i = stack.pop(), x = i % W, y = (i - x) / W;
+                area++; sx += x; sy += y; sumY += Y[i];
+                deep = Math.min(deep, Ys[i] / Math.max(1, skinY[i]));
+                if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y;
+                for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+                    const xx = x + dx, yy = y + dy;
+                    if (xx < 0 || yy < 0 || xx >= W || yy >= H) continue;
+                    const j = yy * W + xx;
+                    if (dark[j] && !seen[j]) { seen[j] = 1; stack.push(j); }
+                }
+            }
+            const bw = x1 - x0 + 1, bh = y1 - y0 + 1;
+            // (an eye's dark is its iris and pupil, much darker than skin)
+            if (area < 2 || bw > W / 4 || bh > H / 4 || bh > bw * 1.6 || deep > 0.45) continue;
+            const cx = sx / area + 0.5, cy = sy / area + 0.5;
+            // skin all round it
+            const m = Math.max(2, Math.max(bw, bh) * 0.6);
+            let ring = 0, rn = 0;
+            for (let a = 0; a < 24; a++) {
+                const t = a / 24 * Math.PI * 2;
+                ring += skinAt(cx + Math.cos(t) * (bw / 2 + m), cy + Math.sin(t) * (bh / 2 + m)); rn++;
+            }
+            if (ring / rn < 0.55) continue;
+            marks.push({ x: cx, y: cy, w: bw, h: bh, area, dark: sumY / area });
+        }
+        if (marks.length > 400) marks.length = 400;
+        this._dbg = { marks, W, H, skin };
+        // Pairs of them: eyes
+        const cands = [];
+        for (let a = 0; a < marks.length; a++) for (let b = 0; b < marks.length; b++) {
+            const A = marks[a], Bm = marks[b];
+            if (Bm.x <= A.x) continue;
+            const dx = Bm.x - A.x, dy = Bm.y - A.y, d = Math.hypot(dx, dy);
+            if (Math.abs(dy) > dx * 0.36 || d < 9) continue;
+            const size = Math.max(A.w, Bm.w, 2);
+            if (d < size * 1.5 || d > size * 10 + 8) continue;
+            if (Math.max(A.area, Bm.area) > 3.5 * Math.min(A.area, Bm.area)) continue;
+            const sa = Math.max(A.w, A.h), sb = Math.max(Bm.w, Bm.h);
+            if (Math.max(sa, sb) > 1.8 * Math.min(sa, sb)) continue;
+            if (Math.abs(A.y - Bm.y) > Math.max(A.h, Bm.h) * 1.5 + d * 0.15) continue;
+            const ux = dx / d, uy = dy / d, px = -uy, py = ux;   // across, and down the face
+            const mx = (A.x + Bm.x) / 2, my = (A.y + Bm.y) / 2;
+            // the nose's bridge, between them; the cheeks, under each
+            if (skinIn(mx, my, d * 0.1, d * 0.1) < 0.6) continue;
+            let cheeks = 0;
+            for (const E of [A, Bm]) cheeks += skinIn(E.x + px * d * 0.5, E.y + py * d * 0.5, d * 0.12, d * 0.08);
+            if (cheeks < 1.3) continue;
+            // each with its whites beside it: lighter than the skin round
+            // it, one side or the other (a speck of dust has none),
+            const whites = (E) => {
+                const sy = skinY[Math.round(E.y) * W + Math.round(E.x)];
+                const best = [0, 0];
+                for (const side of [0, 1]) for (let o = E.w / 2; o <= E.w / 2 + Math.max(2, d * 0.22); o += 0.5) {
+                    for (let v = -Math.max(1, E.h / 3); v <= Math.max(1, E.h / 3); v += 0.5) {
+                        const x = Math.round(E.x + ux * o * (side * 2 - 1) + px * v), y = Math.round(E.y + uy * o * (side * 2 - 1) + py * v);
+                        if (x >= 0 && y >= 0 && x < W && y < H) best[side] = Math.max(best[side], Ys[y * W + x] / Math.max(1, sy));
+                    }
+                }
+                // the lighter side, and the other (an eye's whites are
+                // most often both sides of it)
+                return [Math.max(...best), Math.min(...best)];
+            };
+            // (alike in both: the same light falls on them)
+            const [wa, wa2] = whites(A), [wb, wb2] = whites(Bm);
+            if (Math.min(wa, wb) < 1.2 || Math.max(wa, wb) > Math.min(wa, wb) * 1.3) continue;
+            // nothing like another pair of eyes under them, whites and all
+            // (these would be brows, or hair over a forehead)
+            const under = (side) => marks.some(M => {
+                if (M === A || M === Bm) return false;
+                const ox = (M.x - mx) * ux + (M.y - my) * uy, oy = (M.x - mx) * px + (M.y - my) * py;
+                return oy > d * 0.2 && oy < d * 1.4 && ox * side > d * 0.25 && ox * side < d * 0.8 && whites(M)[0] >= 1.15;
+            });
+            if (under(-1) && under(1)) continue;
+            // the face: its size from the eyes
+            const rx = d * 1.32, ry = rx * 1.27;
+            const cx = mx + px * ry * 0.12, cy = my + py * ry * 0.12;
+            // mostly skin
+            let sk = 0, sm = 0;
+            for (let k = 0; k < 120; k++) {
+                const t = k / 120 * Math.PI * 2, rad = 0.25 + 0.6 * ((k * 7) % 11) / 10;
+                const u = Math.cos(t) * rx * rad, v = Math.sin(t) * ry * rad;
+                sk += skinAt(cx + u * ux + v * px, cy + u * uy + v * py); sm++;
+            }
+            if (sk / sm < 0.5) continue;
+            // a mouth: under the eyes, a line darker or redder than the skin by it
+            const mouth = [], cheek = [];
+            for (let t = 0.85; t <= 1.45; t += 0.05) {
+                let yv = 0, cr = 0, m = 0;
+                for (let o = -0.3; o <= 0.3; o += 0.05) {
+                    const x = Math.round(mx + px * d * t + ux * d * o), y = Math.round(my + py * d * t + uy * d * o);
+                    if (x < 0 || y < 0 || x >= W || y >= H) continue;
+                    yv += Y[y * W + x]; cr += Cr[y * W + x]; m++;
+                }
+                if (m) mouth.push([yv / m, cr / m]);
+            }
+            for (const E of [A, Bm]) {
+                const x = Math.round(E.x + px * d * 0.6), y = Math.round(E.y + py * d * 0.6);
+                if (x >= 0 && y >= 0 && x < W && y < H) cheek.push([Y[y * W + x], Cr[y * W + x]]);
+            }
+            if (mouth.length < 5 || !cheek.length) continue;
+            const cy0 = cheek.reduce((s, c) => s + c[0], 0) / cheek.length, cc0 = cheek.reduce((s, c) => s + c[1], 0) / cheek.length;
+            const darker = Math.max(...mouth.map(m => (cy0 - m[0]) / Math.max(20, cy0)));
+            const redder = Math.max(...mouth.map(m => m[1] - cc0));
+            if (darker < 0.12 && redder < 6) continue;
+            // the eyes darker than the mouth's line (dust on skin is plain dark; eyes have more to them)
+            const score = 2 * Math.min(1.5, wa2, wb2) + (sk / sm) + cheeks / 2 + Math.min(1, darker * 3) + Math.min(1, redder / 12);
+            cands.push({ cx, cy, rx, ry, ang: Math.atan2(uy, ux), d, eyes: [A, Bm], score });
+        }
+        // The likeliest first; none in another's
+        cands.sort((p, q) => q.score - p.score);
+        const faces = [];
+        const inside = (f, x, y) => {
+            const c = Math.cos(f.ang), s2 = Math.sin(f.ang), u = (x - f.cx) * c + (y - f.cy) * s2, v = -(x - f.cx) * s2 + (y - f.cy) * c;
+            return (u / f.rx) ** 2 + (v / f.ry) ** 2 < 1.1;
+        };
+        for (const f of cands) {
+            if (faces.some(g => inside(g, f.cx, f.cy) || f.eyes.some(e => inside(g, e.x, e.y)) || inside(f, g.cx, g.cy))) continue;
+            faces.push(f);
+            if (faces.length >= 40) break;
+        }
+        const out = faces.map(f => ({
+            x: f.cx / W, y: f.cy / H, rx: f.rx / H, ry: f.ry / H, ang: f.ang,
+            eyes: f.eyes.map(e => ({ x: e.x / W, y: e.y / H, r: Math.max(e.w, e.h) / 2 / H }))
+        }));
+        cache.set(img, out);
+        return out;
+    },
+
     // How far (x, y) (0–1) is from a line's points (0–1), in px
     nearLine(pts, x, y, W, H) {
         let d = Infinity;
