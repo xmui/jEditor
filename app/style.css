@@ -4880,6 +4880,36 @@ body:has(#loading-indicator:not(.hidden)) #toast-stack {
     gap: var(--sp-3);
 }
 
+/* Export to a drive (the sheet): what goes, and where on the drive */
+.ex-sheet .export-card {
+    width: min(520px, calc(100vw - 2 * var(--gutter)));
+}
+
+.ex-what {
+    color: var(--text-1);
+    font-size: var(--fs-body);
+}
+
+.ex-where-row {
+    flex-wrap: wrap;
+}
+
+.ex-where-row > .ex-where {
+    flex: 1 1 0;
+    min-width: 0;
+    overflow: hidden;
+    color: var(--text-1);
+    font-weight: var(--fw-medium);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.ex-where-row > .ex-where-acts {
+    display: flex;
+    flex: none;
+    gap: var(--sp-2);
+}
+
 .ex-row > span {
     flex: 0 0 104px;
     color: var(--text-2);

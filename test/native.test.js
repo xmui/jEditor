@@ -2352,30 +2352,80 @@ async function newPage(context, baseUrl, host = null) {
                 // copied, into a folder of their own; nothing else is
                 // copied, and the project's photos all stay where they were
                 step = 'selection to the drive';
+                const $$ = (id) => document.getElementById(id);
                 window.__ejected = null;
                 // (the drive, back in after the eject above)
                 if (!window.__drives.some(d => d.path === 'E:' + BS)) window.__drives = window.__drives.concat([{ path: 'E:' + BS, name: 'USB drive (E:)', kind: 'usb', total: 64e9, free: 1e9 }]);
                 await Places.refresh();
+                const usb2 = await opfs('usb-E');
+                // The owner's case: photos selected from a folder in the
+                // project ("edits"), exported to the top of the drive: there
+                // as loose files, no project folder and no "edits" around them
+                const eds = await dir.getDirectoryHandle('edits', { create: true });
+                await write(eds, 'e1.jpg', await jpeg('#a52', 'edits 1'));
+                await write(eds, 'e2.jpg', await jpeg('#25a', 'edits 2'));
+                await openOrder(dir);
+                await wait(() => app.files.some(x => x.relPath === 'edits/e2.jpg'));
+                const fromEdits = app.files.filter(x => /^edits\//.test(x.relPath || ''));
+                const topNow = (await names(usb2)).join();
+                const ejectWas = Export.saved().eject;
+                Export.remember({ eject: false });
+                await Export.openDrive({ drive: window.__drives.find(d => d.path === 'E:' + BS), files: fromEdits });
+                out.looseWhere = (document.querySelector('.ex-where') || {}).textContent;
+                await Export.go();
+                await wait(async () => await has(usb2, 'e2.jpg'));
+                out.loose = await has(usb2, 'e1.jpg') && await has(usb2, 'e2.jpg')
+                    && (await names(usb2)).join() === [...topNow.split(',').filter(Boolean), 'e1.jpg', 'e2.jpg'].sort().join()
+                    && !(await has(usb2, 'edits')) && !(await has(usb2, 'Alpha', 'edits'));
+                Export.remember({ eject: ejectWas });
                 const before = (await names(dir)).sort().join();
+                const topBefore = (await names(usb2)).join();
                 const pick = [f('photo1.jpg'), app.files.find(x => x.relPath === 'Ceremony/c1.jpg')];
+                // Export → USB drive or card: the drive, then where on it (the sheet)
                 await Export.open({ files: pick, tab: 'usb' });
-                out.selLead = /Copies the 2 selected photos/.test(document.getElementById('ex-body').textContent)
-                    && !document.getElementById('ex-with-data');
+                out.selLead = /Exports the 2 selected photos/.test($$('ex-body').textContent) && !$$('ex-with-data');
+                await Export.go();
+                await wait(() => Export.sheet);
+                out.sheet = $$('ex-title').textContent + ' / ' + $$('ex-tabs').classList.contains('hidden') + ' / ' +
+                    (document.querySelector('.ex-what') || {}).textContent + ' / ' + (document.querySelector('.ex-where') || {}).textContent;
+                // New folder: made where it's going, and gone into
+                const promptWas = UI.prompt;
+                UI.prompt = async () => 'Holiday';
+                await Export.newWhere();
+                UI.prompt = promptWas;
+                out.newFolder = (document.querySelector('.ex-where') || {}).textContent + ' / ' + await has(usb2, 'Holiday');
+                // Choose… somewhere not on the drive: said, and Where stays
+                const alertWas = UI.alert;
+                let said = null;
+                UI.alert = async (o) => { said = o.title; };
+                window.__pick = 'D:' + BS + 'Orders';
+                await Export.chooseWhere();
+                window.__pick = null;
+                UI.alert = alertWas;
+                out.notOnDrive = said + ' / ' + (document.querySelector('.ex-where') || {}).textContent;
+                // (After, folded as in the window: Eject when done is in it)
+                Export.toggleSec('after');
                 document.getElementById('ex-eject').checked = false;
                 await Export.changed(document.getElementById('ex-eject'));
                 await Export.go();
-                const usb2 = await opfs('usb-E');
-                const selCopy = await usb2.getDirectoryHandle('Alpha (2)');
-                out.selCopied = (await names(selCopy)).filter(n => n.endsWith('.jpg')).join() === 'photo1.jpg'
-                    && await has(selCopy, 'Ceremony', 'c1.jpg') && (await names(selCopy)).join() === 'Ceremony,photo1.jpg';
-                out.selUntouched = (await names(dir)).sort().join() === before && app.files.length === 4
+                const hol = await usb2.getDirectoryHandle('Holiday');
+                await wait(async () => (await names(hol)).length >= 2);
+                // Straight into the folder chosen: no folder named after the project
+                out.selCopied = (await names(hol)).join() === 'c1.jpg,photo1.jpg'
+                    && (await names(usb2)).join() === [...topBefore.split(',').filter(Boolean), 'Holiday'].sort().join();
+                out.selUntouched = (await names(dir)).sort().join() === before && app.files.length === 6
                     && await has(dir, 'photo2.jpg') && await has(dir, 'Ceremony', 'c1.jpg');
                 out.selNoEject = !window.__ejected;
-                // Or the whole project, when asked
-                await Export.open({ files: pick, tab: 'usb' });
-                document.querySelector('input[name="ex-usb-what"][value="all"]').click();
-                out.allLead = /Copies Alpha \(/.test(document.getElementById('ex-body').textContent) && !!document.getElementById('ex-with-data');
+                // Next time on that drive, Where starts where it was left
+                await Export.openDrive({ drive: window.__drives.find(d => d.path === 'E:' + BS), files: pick });
+                out.remembered = (document.querySelector('.ex-where') || {}).textContent;
                 Export.close();
+                // A folder (the project): itself, as it is, where it's put
+                await Export.openDrive({ drive: window.__drives.find(d => d.path === 'E:' + BS), folder: Places.current() });
+                out.folderWhat = (document.querySelector('.ex-what') || {}).textContent + ' / ' + !!$$('ex-with-data');
+                await Export.go();
+                await wait(async () => await has(hol, 'Alpha', 'Ceremony', 'c1.jpg'));
+                out.folderCopied = await has(hol, 'Alpha', 'photo1.jpg') && await has(hol, 'Alpha', 'Ceremony', 'c1.jpg');
                 Export.remember({ eject: true }); // (as it was: Export remembers it)
 
                 // A camera's card plugged in: offered to import
@@ -2532,8 +2582,12 @@ async function newPage(context, baseUrl, host = null) {
         check('drives: its flags and edits go too (a .jeditor folder) only when asked for', r.data, JSON.stringify(r));
         check('drives: not enough room says so, and nothing\'s copied; Copy and eject ejects', /Not enough room on Tiny/.test(r.roomAlert || '') && r.noCopy && r.ejected, JSON.stringify(r));
         check('drives: opened from the drive, the project\'s flags and edits are taken in', r.carried && r.jeditorGone, JSON.stringify(r));
-        check('drives: photos selected go to the drive alone, in a folder of their own; the project is untouched', r.selLead && r.selCopied && r.selUntouched && r.selNoEject, JSON.stringify(r));
-        check('drives: or the whole project, when asked', r.allLead, JSON.stringify(r));
+        check('drives: photos selected → Export to the drive, a sheet: what goes, Where (the top of the drive), no tabs', r.selLead && /^Export to USB drive \(E:\) \/ true \/ 2 photos(, about [\d.]+ \w+)? \/ USB drive \(E:\)$/.test(r.sheet), JSON.stringify(r));
+        check('drives: New folder makes one there and goes into it; Choose… off the drive is said, Where stays', r.newFolder === 'USB drive (E:) › Holiday / true' && r.notOnDrive === 'Choose a folder on USB drive (E:) / USB drive (E:) › Holiday', JSON.stringify(r));
+        check('drives: photos selected from a folder in the project ("edits") land as loose files at the top of the drive: no project folder, no "edits" folder', r.looseWhere === 'USB drive (E:)' && r.loose, JSON.stringify(r));
+        check('drives: the photos go straight into the folder chosen, nothing else made; the project is untouched', r.selCopied && r.selUntouched && r.selNoEject, JSON.stringify(r));
+        check('drives: Where starts at the last folder used on that drive', r.remembered === 'USB drive (E:) › Holiday', JSON.stringify(r));
+        check('drives: a folder goes in as itself, with what\'s inside, where it\'s put', /^Folder “Alpha” \(6 photos\)/.test(r.folderWhat) && r.folderCopied, JSON.stringify(r));
         check('import: a camera\'s card plugged in is offered to import', r.offered, JSON.stringify(r));
         check('import: its photos (not its videos) copied into the project; nothing new the second time', r.imported && r.importToast && /Import 3 photos/.test(r.goLabel || '') && /3 photos/.test(r.summary || '') && r.nothingNew, JSON.stringify(r));
         check('burn: in Export, the burner and its blank disc, fits, edits offered first, the title asked; two ways to use the disc (players to start with); the rest folded away',
@@ -2586,6 +2640,10 @@ async function newPage(context, baseUrl, host = null) {
             out.tabs = [...$('ex-tabs').querySelectorAll('button')].map(b => b.textContent + (b.classList.contains('active') ? '*' : '')).join(', ');
             out.usb = $('ex-body').textContent.replace(/\s+/g, ' ').trim();
             out.usbGo = $('ex-go').textContent;
+            // On to where on the drive: the sheet, the project as a folder
+            $('ex-go').click();
+            await wait(() => Export.sheet);
+            out.sheetBody = $('ex-body').textContent.replace(/\s+/g, ' ').trim();
             out.withDataOff = $('ex-with-data') && !$('ex-with-data').checked;
             // Copy, not ejected after: no more questions
             $('ex-eject').click();
@@ -2740,11 +2798,7 @@ async function newPage(context, baseUrl, host = null) {
             out.usbMenu = usbItems.map(i => i[0]).filter(t => /Beta/.test(t)).join(' | ');
             usbItems.find(i => /^Export Beta to/.test(i[0]))[1]();
             await wait(() => !$('export-panel').classList.contains('hidden'));
-            out.fromDrive = [...$('ex-tabs').querySelectorAll('button.active')].map(b => b.textContent).join() + ' / ' + Export.where;
-            $('ex-cancel').click();
-            usbItems.find(i => /^Copy Beta to/.test(i[0]))[1]();
-            await wait(() => !$('export-panel').classList.contains('hidden'));
-            out.copyFromDrive = [...$('ex-tabs').querySelectorAll('button.active')].map(b => b.textContent).join() + ' / ' + $('ex-go').textContent;
+            out.fromDrive = $('ex-title').textContent + ' / ' + (document.querySelector('.ex-where') || {}).textContent + ' / ' + $('ex-tabs').classList.contains('hidden');
             $('ex-cancel').click();
             // A disc drive: Burn, with its burner chosen
             window.__burners = [{ id: 'b0', name: 'Other burner', drive: 'G:' + BS, media: 'DVD-R', blank: true, free: 4.7e9, canWrite: true },
@@ -2764,7 +2818,7 @@ async function newPage(context, baseUrl, host = null) {
             return out;
         });
         check('export: the project card opens one window: Copies, USB drive or card, CD or DVD (no Save tab without edits)', r.tabs === 'Copies, USB drive or card*, CD or DVD', r.tabs);
-        check('... USB: the drive, its room and whether it fits; Eject after offered', /USB drive \(E:\)/.test(r.usb) && /free of/.test(r.usb) && /Fits/.test(r.usb) && /Eject when done/.test(r.usb) && r.usbGo === 'Copy to USB drive (E:)', JSON.stringify([r.usb, r.usbGo]));
+        check('... USB: the drive, its room and whether it fits; on to where on it, with Eject after offered', /USB drive \(E:\)/.test(r.usb) && /free of/.test(r.usb) && /Fits/.test(r.usb) && r.usbGo === 'Export to USB drive (E:)…' && /Folder “Beta”/.test(r.sheetBody) && /Eject when done/.test(r.sheetBody), JSON.stringify([r.usb, r.usbGo, r.sheetBody]));
         check('... its flags and edits: an option, off to start with; no .jeditor folder on the drive', r.withDataOff && r.noJeditor, JSON.stringify([r.withDataOff, r.noJeditor]));
         check('... copied in one step (no more questions), not ejected when that\'s off', r.copied && !r.askedAgain && !r.ejected, JSON.stringify(r));
         check('... Copies: no presets of its own, the sections of an export window (location, naming, file settings, sizing, metadata, after) closed and saying their settings, the line by the buttons, the folder named after the project', r.copiesTab === 'Copies' && r.noPresets &&
@@ -2781,7 +2835,7 @@ async function newPage(context, baseUrl, host = null) {
         check('... Leave out is in Where; a bad folder name stops it', r.whereMenu && r.badName, JSON.stringify([r.whereMenu, r.badName]));
         check('... the settings are remembered, a drive isn\'t', !r.kept.preset && r.kept.custom.size === 100 && r.keptWhere === 'project', JSON.stringify(r.kept));
         check('... Export on the selection pill opens it, on the selection (and isn\'t in its ⋯ too)', /Export/.test(r.menu || '') && !r.inMore && r.fromMenu === 'Export 2 photos / Export 2 photos' && r.closed, JSON.stringify([r.menu, r.inMore, r.fromMenu]));
-        check('right-click a USB drive: Export or Copy the project to it, each opening Export there', r.usbMenu === 'Export Beta to USB drive (E:)… | Copy Beta to USB drive (E:)…' && r.fromDrive === 'Copies / drive:E:\\' && r.copyFromDrive === 'USB drive or card / Copy to USB drive (E:)', JSON.stringify([r.usbMenu, r.fromDrive, r.copyFromDrive]));
+        check('right-click a USB drive: Export the project to it, opening Export to the drive, the top of it to start with', r.usbMenu === 'Export Beta to USB drive (E:)…' && r.fromDrive === 'Export to USB drive (E:) / USB drive (E:) / true', JSON.stringify([r.usbMenu, r.fromDrive]));
         check('right-click a disc: Burn the project to this disc, with that drive\'s burner; Add to an open disc; nothing for a closed one',
             r.discMenu === 'Burn Beta to this disc…' && r.openMenu === 'Add Beta to this disc…' && r.closedMenu === '' && r.burnerPicked === 'b1', JSON.stringify([r.discMenu, r.openMenu, r.closedMenu, r.burnerPicked]));
         check('export: no JS errors', errors.length === 0, errors.join('; '));

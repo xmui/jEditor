@@ -779,9 +779,14 @@ const Places = {
         const cur = this.current(), proj = this.app.dirHandle && this.app.dirHandle.name;
         if (usb) {
             items.push(['—']);
+            // Where on it, in Export's sheet: the photos selected, or the
+            // project as a folder (Copies, another format: the Export window)
+            const sel = [...this.app.selection].filter(Boolean);
+            if (cur && sel.length && !this.within(cur, usb.path)) {
+                items.push([`Export ${sel.length === 1 ? 'the selected photo' : `${sel.length.toLocaleString()} selected photos`} to ${usb.name}…`, () => Export.openDrive({ drive: usb, files: sel })]);
+            }
             if (cur && proj && !this.within(cur, usb.path)) {
-                items.push([`Export ${proj} to ${usb.name}…`, () => Export.open({ path: cur, tab: 'copies', where: 'drive:' + usb.path })]);
-                items.push([`Copy ${proj} to ${usb.name}…`, () => Export.open({ path: cur, tab: 'usb', drive: usb.path })]);
+                items.push([`Export ${proj} to ${usb.name}…`, () => Export.openDrive({ drive: usb, folder: cur })]);
             }
             items.push(['Import photos from here…', () => Import.open({ path: usb.path, name: usb.name })]);
             // A stick or a card: what's opened from it kept in Recent and on Home, or not
@@ -1271,7 +1276,8 @@ const Places = {
 
     // `eject` (true or false): chosen already, in the Export window;
     // `withData`: its flags and edits too, in a .jeditor folder in the copy
-    async copyToDrive(src = this.current(), { drive = null, at = null, eject = null, withData = false } = {}) {
+    // `into`: a folder on the drive it goes in (Export's sheet), else its top
+    async copyToDrive(src = this.current(), { drive = null, at = null, eject = null, withData = false, into = null } = {}) {
         const app = this.app;
         if (!src) return;
         if (!this.drives) await this.refresh().catch(() => { });
@@ -1310,7 +1316,7 @@ const Places = {
         // Everything kept written first, so the copy has it all
         clearTimeout(Flags._saveTimer);
         await Promise.all([Edits.flush(), Flags.save()].map(p => p.catch(() => { })));
-        const to = await this.copyInto(src, drive.path, { quiet: true });
+        const to = await this.copyInto(src, into || drive.path, { quiet: true });
         if (!to) return;
         const carried = withData && await this.carryData(src, to).catch((e) => { console.warn('Couldn\'t put the project\'s data with the copy:', e); return false; });
         if (how === 'ok') {
