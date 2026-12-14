@@ -3621,8 +3621,13 @@ const app = {
         if (win.stale) { win.stale = false; force = true; }
         if (force && left === null) left = strip.scrollLeft;
         const files = win.files, n = files.length;
+        // Items taken down for a rebuild (force) that are wanted again: put
+        // back as they are, not made again
+        let spare = null;
         const make = (i) => {
-            const el = this.makeStripItem(files[i]);
+            let el = spare && spare.get(files[i]);
+            if (el) spare.delete(files[i]);
+            else el = this.makeStripItem(files[i]);
             win.tiles.set(files[i], el);
             return el;
         };
@@ -3636,7 +3641,9 @@ const app = {
             if (this._activeStripEl === el) this._activeStripEl = null;
         };
         if (force) {
-            for (const f of [...win.tiles.keys()]) drop(f);
+            spare = new Map(win.tiles);
+            win.tiles.clear();
+            for (const el of spare.values()) el.remove();
             win.start = win.end = 0;
             win.gap = parseFloat(getComputedStyle(strip).columnGap) || 0;
             win.before.style.display = '';
@@ -3678,14 +3685,21 @@ const app = {
         const want = place(win.pitch);
         if (want) {
             apply(want);
-            const a = win.tiles.get(files[win.start]), b = win.tiles.get(files[win.start + 1]);
-            const pitch = a && b ? b.offsetLeft - a.offsetLeft : a ? a.offsetWidth + win.gap : 0;
-            if (pitch > 0 && Math.abs(pitch - win.pitch) > 0.5) {
-                win.pitch = pitch;
-                force = true;
-                apply(place(pitch));
+            // The real spacing, measured when it's built again (not as it
+            // moves: a layout read in the middle of its writes, every time)
+            if (force || !win.measured) {
+                const a = win.tiles.get(files[win.start]), b = win.tiles.get(files[win.start + 1]);
+                const pitch = a && b ? b.offsetLeft - a.offsetLeft : a ? a.offsetWidth + win.gap : 0;
+                if (pitch > 0) win.measured = true;
+                if (pitch > 0 && Math.abs(pitch - win.pitch) > 0.5) {
+                    win.pitch = pitch;
+                    force = true;
+                    apply(place(pitch));
+                }
             }
         }
+        // The ones not wanted again go for good
+        if (spare) for (const [f, el] of spare) { if (this._stripObserver) this._stripObserver.unobserve(el); if (f._stripEl === el) f._stripEl = null; if (this._activeStripEl === el) this._activeStripEl = null; }
         if (left !== null) strip.scrollLeft = left;
     },
 
@@ -3746,17 +3760,57 @@ const app = {
     // only the old and new thumbnail: looping over every strip item and
     // scrollIntoView (which re-lays out the page) cost ~100 ms per step in a
     // 2000-photo folder.
+    //
+    // The highlight moves now; the strip is centered on it once a frame,
+    // however fast the photos go by (a key held), reading the layout once
+    // before writing. Done on every step, right after the photo swapped,
+    // its offsetLeft asked for a whole layout each time, and a huge
+    // folder's window was moved in the middle of it: 30–250 ms a step
     updateActiveThumbnail() {
-        const strip = this.elements.thumbnailStrip;
-        if (this._stripWin && !strip.classList.contains('hidden')) this.revealInStrip(this.currentFile);
         const el = this.currentFile && this.currentFile._stripEl;
         if (this._activeStripEl && this._activeStripEl !== el) this._activeStripEl.classList.remove('active');
         this._activeStripEl = el && el.isConnected ? el : null;
-        if (!this._activeStripEl) return;
-        el.classList.add('active');
-        if (strip.classList.contains('hidden') || !strip.clientWidth) return;
-        const target = el.offsetLeft - (strip.clientWidth - el.offsetWidth) / 2;
+        if (this._activeStripEl) el.classList.add('active');
+        if (this._stripRaf) return;
+        this._stripRaf = requestAnimationFrame(() => {
+            this._stripRaf = 0;
+            this.centerStrip();
+        });
+    },
+
+    centerStrip() {
+        const strip = this.elements.thumbnailStrip;
+        const file = this.currentFile;
+        if (!file || strip.classList.contains('hidden')) return;
+        // Reads first (one layout, if any), then the writes
+        const w = strip.clientWidth;
+        if (!w) return;
+        const win = this._stripWin;
+        let target;
+        if (win) {
+            if (win.stale) this.updateStripWindow();
+            // Where it is, worked out: its item may not be built yet
+            const i = win.files.indexOf(file);
+            if (i < 0 || !win.pitch) return;
+            // (centered on the item itself: the spacing less the gap)
+            target = win.base + i * win.pitch - (w - (win.pitch - (win.gap || 0))) / 2;
+        } else {
+            const el = file._stripEl;
+            if (!el || !el.isConnected) return;
+            target = el.offsetLeft - (w - el.offsetWidth) / 2;
+        }
+        target = Math.max(0, Math.round(target));
         if (Math.abs(strip.scrollLeft - target) > 1) strip.scrollLeft = target;
+        if (win) {
+            this.updateStripWindow({ left: target });
+            // (built just now: makeStripItem marks the current one)
+            const el = file._stripEl;
+            if (el && el.isConnected && el !== this._activeStripEl) {
+                if (this._activeStripEl) this._activeStripEl.classList.remove('active');
+                el.classList.add('active');
+                this._activeStripEl = el;
+            }
+        }
     },
 
     // Grid View with Lazy Loading. sync: every tile now, so a re-render

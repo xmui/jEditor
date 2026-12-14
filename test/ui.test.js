@@ -3669,6 +3669,40 @@ const PHOTO_SCENES = fs.readFileSync(path.join(__dirname, 'scenes.js'), 'utf8');
         await page.close();
     }
 
+    // ---- 7i5. Stepping fast through photos: the film strip keeps up ----
+    console.log('film strip: stepping fast through photos');
+    {
+        const { page, issues } = await newPage(browser, `${baseUrl}/index.html`);
+        await page.setViewportSize({ width: 1400, height: 900 });
+        const r = await page.evaluate(async () => {
+            const out = {};
+            const frames = () => new Promise(res => requestAnimationFrame(() => requestAnimationFrame(res)));
+            document.getElementById('main-interface').classList.remove('hidden');
+            const bytes = makeJpegBytes();
+            app.files = Array.from({ length: 1200 }, (_, i) => makeFakeFile(`p${String(i).padStart(5, '0')}.jpg`, bytes, 'image/jpeg'));
+            app.sortFiles(false);
+            app.renderThumbnails();
+            app.openSingle(app.files[100]);
+            await frames();
+            await frames();
+            const strip = app.elements.thumbnailStrip;
+            out.windowed = !!app._stripWin;
+            // A key held: 30 steps with no frame between them
+            for (let i = 0; i < 30; i++) app.navigate(1);
+            out.oneFrame = !!app._stripRaf; // (centered once, in the next frame)
+            await frames();
+            const f = app.files[130];
+            const el = f._stripEl;
+            out.current = app.currentFile === f;
+            out.highlight = !!el && el.isConnected && el.classList.contains('active') && strip.querySelectorAll('.thumb-item.active').length === 1;
+            out.centered = !!el && Math.abs(el.offsetLeft - strip.scrollLeft - (strip.clientWidth - el.offsetWidth) / 2) < 3;
+            return out;
+        });
+        check('film strip: a key held through a huge folder, the strip catches up in one frame: the photo highlighted alone, centered', r.windowed && r.oneFrame && r.current && r.highlight && r.centered, JSON.stringify(r));
+        check('film strip stepping suite: no JS errors', issues.errors.length === 0, issues.errors.join('; '));
+        await page.close();
+    }
+
     // ---- 7j. The .jeditor folder: trash, shared thumbnail + duplicate cache, clean up ----
     console.log('.jeditor folder cache');
     {
