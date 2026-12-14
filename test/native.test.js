@@ -2295,8 +2295,28 @@ async function newPage(context, baseUrl, host = null) {
                 // (the drive, back in after the eject above)
                 if (!window.__drives.some(d => d.path === 'E:' + BS)) window.__drives = window.__drives.concat([{ path: 'E:' + BS, name: 'USB drive (E:)', kind: 'usb', total: 64e9, free: 1e9 }]);
                 await Places.refresh();
-                const before = (await names(dir)).sort().join();
                 const usb2 = await opfs('usb-E');
+                // The owner's case: photos selected from a folder in the
+                // project ("edits"), exported to the top of the drive: there
+                // as loose files, no project folder and no "edits" around them
+                const eds = await dir.getDirectoryHandle('edits', { create: true });
+                await write(eds, 'e1.jpg', await jpeg('#a52', 'edits 1'));
+                await write(eds, 'e2.jpg', await jpeg('#25a', 'edits 2'));
+                await openOrder(dir);
+                await wait(() => app.files.some(x => x.relPath === 'edits/e2.jpg'));
+                const fromEdits = app.files.filter(x => /^edits\//.test(x.relPath || ''));
+                const topNow = (await names(usb2)).join();
+                const ejectWas = Export.saved().eject;
+                Export.remember({ eject: false });
+                await Export.openDrive({ drive: window.__drives.find(d => d.path === 'E:' + BS), files: fromEdits });
+                out.looseWhere = (document.querySelector('.ex-where') || {}).textContent;
+                await Export.go();
+                await wait(async () => await has(usb2, 'e2.jpg'));
+                out.loose = await has(usb2, 'e1.jpg') && await has(usb2, 'e2.jpg')
+                    && (await names(usb2)).join() === [...topNow.split(',').filter(Boolean), 'e1.jpg', 'e2.jpg'].sort().join()
+                    && !(await has(usb2, 'edits')) && !(await has(usb2, 'Alpha', 'edits'));
+                Export.remember({ eject: ejectWas });
+                const before = (await names(dir)).sort().join();
                 const topBefore = (await names(usb2)).join();
                 const pick = [f('photo1.jpg'), app.files.find(x => x.relPath === 'Ceremony/c1.jpg')];
                 // Export → USB drive or card: the drive, then where on it (the sheet)
@@ -2331,7 +2351,7 @@ async function newPage(context, baseUrl, host = null) {
                 // Straight into the folder chosen: no folder named after the project
                 out.selCopied = (await names(hol)).join() === 'c1.jpg,photo1.jpg'
                     && (await names(usb2)).join() === [...topBefore.split(',').filter(Boolean), 'Holiday'].sort().join();
-                out.selUntouched = (await names(dir)).sort().join() === before && app.files.length === 4
+                out.selUntouched = (await names(dir)).sort().join() === before && app.files.length === 6
                     && await has(dir, 'photo2.jpg') && await has(dir, 'Ceremony', 'c1.jpg');
                 out.selNoEject = !window.__ejected;
                 // Next time on that drive, Where starts where it was left
@@ -2502,9 +2522,10 @@ async function newPage(context, baseUrl, host = null) {
         check('drives: opened from the drive, the project\'s flags and edits are taken in', r.carried && r.jeditorGone, JSON.stringify(r));
         check('drives: photos selected → Export to the drive, a sheet: what goes, Where (the top of the drive), no tabs', r.selLead && /^Export to USB drive \(E:\) \/ true \/ 2 photos(, about [\d.]+ \w+)? \/ USB drive \(E:\)$/.test(r.sheet), JSON.stringify(r));
         check('drives: New folder makes one there and goes into it; Choose… off the drive is said, Where stays', r.newFolder === 'USB drive (E:) › Holiday / true' && r.notOnDrive === 'Choose a folder on USB drive (E:) / USB drive (E:) › Holiday', JSON.stringify(r));
+        check('drives: photos selected from a folder in the project ("edits") land as loose files at the top of the drive: no project folder, no "edits" folder', r.looseWhere === 'USB drive (E:)' && r.loose, JSON.stringify(r));
         check('drives: the photos go straight into the folder chosen, nothing else made; the project is untouched', r.selCopied && r.selUntouched && r.selNoEject, JSON.stringify(r));
         check('drives: Where starts at the last folder used on that drive', r.remembered === 'USB drive (E:) › Holiday', JSON.stringify(r));
-        check('drives: a folder goes in as itself, with what\'s inside, where it\'s put', /^Folder “Alpha” \(4 photos\)/.test(r.folderWhat) && r.folderCopied, JSON.stringify(r));
+        check('drives: a folder goes in as itself, with what\'s inside, where it\'s put', /^Folder “Alpha” \(6 photos\)/.test(r.folderWhat) && r.folderCopied, JSON.stringify(r));
         check('import: a camera\'s card plugged in is offered to import', r.offered, JSON.stringify(r));
         check('import: its photos (not its videos) copied into the project; nothing new the second time', r.imported && r.importToast && /Import 3 photos/.test(r.goLabel || '') && /3 photos/.test(r.summary || '') && r.nothingNew, JSON.stringify(r));
         check('burn: in Export, the burner and its blank disc, fits, edits offered first, the title asked; two ways to use the disc (players to start with); the rest folded away',
