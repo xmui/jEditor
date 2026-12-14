@@ -1112,6 +1112,10 @@ async function newPage(context, baseUrl, host = null) {
             $('scan-setup-pick').value = 'Reprints';
             $('scan-setup-pick').dispatchEvent(new Event('change'));
             out.applied = $('scan-bright').value;
+            // (Keep this area off: Scan more previews again; kept areas are
+            // in their own section below)
+            $('scan-pv-keep').checked = false;
+            $('scan-pv-keep').dispatchEvent(new Event('change'));
             $('scan-go').click();
             await wait(() => $('scan-panel').dataset.state === 'done');
             out.req = window.__scanReq;
@@ -1188,6 +1192,91 @@ async function newPage(context, baseUrl, host = null) {
         check('Scan whole glass scans the whole glass as one photo, with no preview', rw.req.source === 'glass' && JSON.stringify(rw.req.crops) === '[{"x":0,"y":0,"w":1,"h":1,"angle":0,"turn":0}]'
             && rw.req.bed[0] > 8 && rw.req.dpi === 1200 && !rw.req.previewed && rw.state === 'done', JSON.stringify(rw));
         check('preview suite: no JS errors', errors.length === 0, errors.join('; '));
+        await context.close();
+    }
+
+    console.log('native: Keep this area (scanned again with no preview)');
+    {
+        const context = await browser.newContext();
+        const { page, errors } = await newPage(context, baseUrl);
+        const r = await page.evaluate(async () => {
+            const out = {};
+            const $ = (id) => document.getElementById(id);
+            const shown = (id) => !$(id).classList.contains('hidden') && getComputedStyle($(id)).display !== 'none';
+            const dir = await makeOrder('Kept Order', 2);
+            await openOrder(dir);
+            $('btn-scan').click();
+            await wait(() => !$('scan-device').disabled);
+            $('scan-device').value = 'wia-1';
+            $('scan-device').dispatchEvent(new Event('change'));
+            await wait(() => Scan.caps['wia-1']);
+            out.firstGo = $('scan-go').textContent;
+            out.keptFirst = shown('scan-kept');
+            $('scan-go').click();
+            await wait(() => $('scan-panel').dataset.state === 'preview' && !Scan.waiting && ScanPreview.boxes.length > 0);
+            // On to start with; two of the three prints, one of them tilted
+            out.keepOn = $('scan-pv-keep').checked;
+            $('scan-pv-boxes').querySelectorAll('.pv-x')[2].click();
+            ScanPreview.boxes[1].angle = 3;
+            ScanPreview.changed();
+            $('scan-go').click();
+            await wait(() => $('scan-panel').dataset.state === 'done' && !Scan.running);
+            const first = window.__scanReq;
+            out.firstReq = [first.crops.length, first.crops[1].angle, first.prefix + first.next];
+            const kept = JSON.parse(localStorage.getItem('jeditor.scanArea') || '{}')['wia-1'];
+            out.kept = kept && JSON.stringify(kept.boxes) === JSON.stringify(first.crops) && kept.bedW === 8.5;
+            // After the scan: the kept area as a small outline, and New preview
+            out.doneKept = [shown('scan-kept'), $('scan-kept-bed').querySelectorAll('.scan-kept-box').length, $('scan-kept-text').textContent, $('scan-go').textContent];
+            // Scan more: the same boxes, no preview, the names carry on
+            window.__previewReq = null;
+            window.__scanReq = null;
+            $('scan-go').click();
+            await wait(() => window.__scanReq && $('scan-panel').dataset.state === 'done' && !Scan.running);
+            out.more = [!!window.__previewReq, JSON.stringify(window.__scanReq.crops) === JSON.stringify(first.crops), window.__scanReq.bedW, window.__scanReq.prefix];
+            await wait(() => app.files.some(f => f.name === 'photo6.jpg'));
+            out.files = app.files.map(f => f.name).sort().join();
+            // Back to the settings: Scan (no Preview), with the area shown; at its resolution
+            $('scan-settings').click();
+            out.setup = [$('scan-go').textContent, shown('scan-kept'), shown('scan-help-glass')];
+            $('scan-dpi').value = '300';
+            $('scan-dpi').dispatchEvent(new Event('change'));
+            // Closed and opened again (next time): still kept
+            Scan.close();
+            $('btn-scan').click();
+            await wait(() => !$('scan-device').disabled && Scan.caps['wia-1']);
+            $('scan-device').value = 'wia-1';
+            $('scan-device').dispatchEvent(new Event('change'));
+            out.reopened = [$('scan-go').textContent, shown('scan-kept')];
+            window.__previewReq = null;
+            window.__scanReq = null;
+            $('scan-go').click();
+            await wait(() => window.__scanReq && $('scan-panel').dataset.state === 'done' && !Scan.running);
+            out.again = [!!window.__previewReq, window.__scanReq.crops.length, window.__scanReq.dpi];
+            // New preview: the glass again, with the kept boxes on it to change
+            window.__previewReq = null;
+            $('scan-kept-new').click();
+            await wait(() => $('scan-panel').dataset.state === 'preview' && !Scan.waiting && window.__previewReq && ScanPreview.boxes.length);
+            out.newPreview = [ScanPreview.boxes.length, ScanPreview.boxes[1].angle, shown('scan-kept')];
+            // Keep this area off: forgotten, and it's Preview again
+            $('scan-pv-keep').checked = false;
+            $('scan-pv-keep').dispatchEvent(new Event('change'));
+            $('scan-go').click();
+            await wait(() => $('scan-panel').dataset.state === 'done' && !Scan.running);
+            out.forgot = [!(JSON.parse(localStorage.getItem('jeditor.scanArea') || '{}')['wia-1']), shown('scan-kept')];
+            $('scan-settings').click();
+            out.afterOff = [$('scan-go').textContent, shown('scan-kept')];
+            Scan.close();
+            return out;
+        });
+        check('Keep this area: on to start with, and nothing kept before the first preview', r.keepOn && r.firstGo === 'Preview' && !r.keptFirst, JSON.stringify([r.keepOn, r.firstGo, r.keptFirst]));
+        check('... the boxes scanned are kept for the scanner (tilt too)', r.kept && r.firstReq[0] === 2 && r.firstReq[1] === 3 && r.firstReq[2] === 'photo3', JSON.stringify([r.kept, r.firstReq]));
+        check('... shown after the scan as a small outline of the glass, a box per area', r.doneKept[0] && r.doneKept[1] === 2 && /^2 kept areas/.test(r.doneKept[2]) && r.doneKept[3] === 'Scan more', JSON.stringify(r.doneKept));
+        check('Scan more scans the kept area with no preview; the names carry on', !r.more[0] && r.more[1] && r.more[2] === 8.5 && /photo5\.jpg,photo6\.jpg/.test(r.files), JSON.stringify([r.more, r.files]));
+        check('the settings say Scan 2 photos (not Preview), with the area shown instead of the hint', r.setup[0] === 'Scan 2 photos' && r.setup[1] && !r.setup[2], JSON.stringify(r.setup));
+        check('next time too: kept, scanned with no preview at the resolution chosen', r.reopened[0] === 'Scan 2 photos' && r.reopened[1] && !r.again[0] && r.again[1] === 2 && r.again[2] === 300, JSON.stringify([r.reopened, r.again]));
+        check('New preview previews the glass with the kept boxes on it, to change', r.newPreview[0] === 2 && r.newPreview[1] === 3 && !r.newPreview[2], JSON.stringify(r.newPreview));
+        check('Keep this area off forgets it: Preview again', r.forgot[0] && !r.forgot[1] && r.afterOff[0] === 'Preview' && !r.afterOff[1], JSON.stringify([r.forgot, r.afterOff]));
+        check('keep area suite: no JS errors', errors.length === 0, errors.join('; '));
         await context.close();
     }
 

@@ -1751,6 +1751,10 @@
                             <button id="scan-pv-clear" type="button" class="btn ghost sm">Clear</button>
                         </div>
                         <small id="scan-pv-names" class="scan-preview"></small>
+                        <label class="scan-switch" for="scan-pv-keep">
+                            <span>Keep this area<small>Scan more, and next time, scan these boxes with no new preview.</small></span>
+                            <input id="scan-pv-keep" type="checkbox" class="switch" checked>
+                        </label>
                     </section>
                     <section class="scan-sec">
                         <h3 class="scan-sec-head">Glass</h3>
@@ -1767,6 +1771,11 @@
                     <button type="button" class="btn ghost sm" data-log="file" title="Show the whole log in {files}">Log file</button>
                 </div>
                 <div class="log-lines" tabindex="0"></div>
+            </div>
+            <div id="scan-kept" class="scan-kept hidden">
+                <div id="scan-kept-bed" class="scan-kept-bed" aria-hidden="true"></div>
+                <small id="scan-kept-text" class="scan-hint"></small>
+                <button id="scan-kept-new" type="button" class="btn ghost sm" title="Preview the glass again, to change the area or box new prints">New preview</button>
             </div>
             <div class="scan-dock-foot">
                 <button id="scan-stop" type="button" class="btn secondary">Stop</button>

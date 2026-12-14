@@ -17,6 +17,7 @@ const CHANGELOG = [
         // Each fix that lands on beta adds its line here.
         version: '2.0.1', date: '2026-11-29',
         items: [
+            'Scanning from the glass: Keep this area (in the preview, on to start with) keeps the boxes you scanned for that scanner, so Scan more, and the next time you scan, scans them again with no new preview. Several boxes are kept, each still its own photo. A small outline of the glass shows what will be scanned, with New preview to change it.',
             'Photos no longer sometimes take a while to sharpen: the photo you\'re on is always made first, with room of its own, and work for photos you\'ve passed is stopped. Hold → through big photos and the one you stop on is sharp in about half the time it took (1.25 s before, while a folder\'s thumbnails were still being made, now about half a second). The folder\'s thumbnails wait while it loads, many more screen-sized previews are kept, and each photo that wasn\'t ready says in the log how long it took and why.',
             'Drag photos onto any place in the sidebar: a USB drive or card, a pinned folder, another project or any folder in them. As in Explorer and Finder, on the same drive they move and onto another drive or card they\'re copied; hold Ctrl to copy or Shift to move (on a Mac, Option and ⌘). The same goes for the project\'s own folders. The place says what will happen (Move 3 to Wedding, Copy to Card), and `Ctrl+Z` undoes it. Photos drag from the film strip under a photo too.',
             'Drag photos out of jEditor into Explorer, Finder, the desktop or another app, and they arrive as files (copies: the photos stay in the project). An edited photo goes as its file is on disk.',
@@ -920,7 +921,7 @@ const CHANGELOG = [
 // each one is a line here, and that a line about scanning, the camera, the
 // sidebar's drives and pins, windows, the bin or updates is marked.
 const CHANGELOG_NEEDS = {
-    '2.0.1': [['Drag photos onto any place in the sidebar', 'places'], ['Drag photos out of jEditor', 'dragOut'], ['Burning CDs and DVDs, made over', 'burn'], ['Export → USB drive or card with photos selected', 'places']],
+    '2.0.1': [['Scanning from the glass: Keep this area', 'scan'], ['Drag photos onto any place in the sidebar', 'places'], ['Drag photos out of jEditor', 'dragOut'], ['Burning CDs and DVDs, made over', 'burn'], ['Export → USB drive or card with photos selected', 'places']],
     '2.0.0': [['Scan and Camera ask the first questions first', 'scan'], ["The sidebar's folder trees start folded", 'places']],
     '1.50.2': [["The sidebar's Projects list is shorter", 'places'], ['Scanning: Turn upright turns each photo', 'scan'], ['Copying a project to a USB drive no longer', 'places'], ['Right-click a USB drive or card in the sidebar', 'places']],
     '1.45.0': [['Export is one window, from the Export button', 'places'], ['Move to… and Copy to… go to any folder', 'places'], ['The scanner list has only the scanners', 'scan'], ['Resolutions in the scan window', 'scan'], ['The scan window can be resized', 'scan'], ['Auto crop each photo in the scan window', 'scan']],
