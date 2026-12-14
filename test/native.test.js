@@ -551,6 +551,38 @@ async function newPage(context, baseUrl, host = null) {
         await context.close();
     }
 
+    console.log('native: Home\'s stacks keep their pictures, on disk too');
+    {
+        const context = await browser.newContext();
+        const { page, errors } = await newPage(context, baseUrl);
+        const r = await page.evaluate(async () => {
+            const out = {};
+            const dir = await makeOrder('Stacked', 4);
+            await openOrder(dir);
+            const rec = async () => (await Recents.list()).find(x => x.name === 'Stacked');
+            await wait(async () => { const x = await rec(); return x && x.thumbs && x.thumbs.length === 4; }, 20000);
+            const x = await rec();
+            out.kept = !!(x && x.thumbs && x.thumbs.length === 4 && x.path);
+            // (written just after the page's own storage)
+            await wait(async () => { const st = await store(); return !!st && await has(st, 'cache', 'home', '3.jpg'); }, 5000);
+            const st = await store();
+            out.onDisk = !!st && await has(st, 'cache', 'home', '0.jpg') && await has(st, 'cache', 'home', '3.jpg');
+            // The page's storage loses them (cleared, or Recent back from
+            // recent.json): Home gets them back from disk
+            await Recents.tx('readwrite', s => s.put({ ...x, thumbs: [] }));
+            Recents._lookedFor = null;
+            await Recents.render();
+            await wait(async () => { const y = await rec(); return y && y.thumbs && y.thumbs.length === 4; }, 10000);
+            await wait(() => document.querySelectorAll('#recent-list .stack .recent-print img').length >= 4, 5000);
+            out.back = ((await rec()).thumbs || []).length === 4 && document.querySelectorAll('#recent-list .stack .recent-print img').length >= 4;
+            return out;
+        });
+        check('Home: a project\'s stack keeps its four pictures, in the app\'s storage too', r.kept && r.onDisk, JSON.stringify(r));
+        check('Home: pictures the page lost come back from disk', r.back, JSON.stringify(r));
+        check('Home stacks suite: no JS errors', errors.length === 0, errors.join('; '));
+        await context.close();
+    }
+
     console.log('native: an old .jeditor in the order is moved out');
     {
         const context = await browser.newContext();
