@@ -3524,6 +3524,76 @@ const PHOTO_SCENES = fs.readFileSync(path.join(__dirname, 'scenes.js'), 'utf8');
         await page.close();
     }
 
+    // ---- 7i4. A turned photo's thumbnails turn too, built later or not ----
+    console.log('turned photos: grid and strip thumbnails follow');
+    {
+        const { page, issues } = await newPage(browser, `${baseUrl}/index.html`);
+        const r = await page.evaluate(async () => {
+            const out = {};
+            const sleep = (ms) => new Promise(res => setTimeout(res, ms));
+            const frames = () => new Promise(res => requestAnimationFrame(() => requestAnimationFrame(res)));
+            const opfs = await navigator.storage.getDirectory();
+            try { await opfs.removeEntry('turnorder', { recursive: true }); } catch (e) { /* fresh */ }
+            const dir = await opfs.getDirectoryHandle('turnorder', { create: true });
+            // Wide photos: turned, their thumbnails are tall
+            for (let i = 0; i < 6; i++) {
+                const bytes = await makeRealJpeg(240, 120, { color: `hsl(${i * 50},60%,50%)` });
+                const w = await (await dir.getFileHandle(`t${i}.jpg`, { create: true })).createWritable();
+                await w.write(new Blob([bytes], { type: 'image/jpeg' }));
+                await w.close();
+            }
+            keepEdits(true);
+            window.showDirectoryPicker = async () => dir;
+            await app.browseFolder();
+            app.setView('grid');
+            for (let i = 0; i < 100 && !app.files.every(f => f.thumbnailUrl); i++) await sleep(50);
+            // Tall, as it shows: its picture's own shape, and a quarter turn on it
+            const tall = (img) => {
+                if (!img || !img.naturalWidth || img.src === app.BLANK_THUMB) return null;
+                const m = /rotate\((-?\d+)deg\)/.exec(img.style.transform || '');
+                const quarter = m ? Math.abs(+m[1] / 90) % 2 === 1 : false;
+                return (img.naturalHeight > img.naturalWidth) !== quarter;
+            };
+            const settle = async (get) => { for (let i = 0; i < 100; i++) { const v = get(); if (v === true) return true; await sleep(50); } return get(); };
+            const f = app.files[3];
+            // Its tiles not built when it's turned (a big folder builds only
+            // those near the view): taken out, as the window does
+            f._gridEl.remove();
+            if (f._stripEl) f._stripEl.remove();
+            app.selection = new Set([f]);
+            app.updateSelectionUI();
+            app.keyHandlers()['edit.rotateRight']();
+            await sleep(300);
+            // Built again later: the turned photo, not the old pixels
+            app.renderGrid({ sync: true });
+            app.renderThumbnails();
+            await frames();
+            out.grid = await settle(() => tall(f._gridEl && f._gridEl.querySelector(':scope > img')));
+            app.openSingle(f);
+            await frames();
+            out.strip = await settle(() => tall(f._stripEl && f._stripEl.querySelector('img')));
+            // And the thumbnail kept for it (Home, Info) is the turned one
+            const t = new Image();
+            t.src = f.thumbnailUrl;
+            await t.decode().catch(() => { });
+            out.kept = t.naturalHeight > t.naturalWidth;
+            // Turned again with its tile on screen: it follows too
+            app.setView('grid');
+            await frames();
+            app.selection = new Set([f]);
+            app.keyHandlers()['edit.rotateRight']();
+            await sleep(300);
+            out.again = await settle(() => tall(f._gridEl && f._gridEl.querySelector(':scope > img')) === false ? true : null) === true;
+            return out;
+        });
+        check('turned photo: its grid tile, built later, shows it turned', r.grid === true, JSON.stringify(r));
+        check('turned photo: its film strip thumbnail shows it turned', r.strip === true, JSON.stringify(r));
+        check('turned photo: the thumbnail kept for it (Home, Info) is the turned one', r.kept === true, JSON.stringify(r));
+        check('turned photo: turned again on screen, the tile follows', r.again === true, JSON.stringify(r));
+        check('turned photos suite: no JS errors', issues.errors.length === 0, issues.errors.join('; '));
+        await page.close();
+    }
+
     // ---- 7j. The .jeditor folder: trash, shared thumbnail + duplicate cache, clean up ----
     console.log('.jeditor folder cache');
     {
