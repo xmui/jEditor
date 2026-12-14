@@ -18,6 +18,7 @@ const CHANGELOG = [
         version: '2.0.1', date: '2026-11-29',
         items: [
             'Scanning from the glass: Keep this area (in the preview, on to start with) keeps the boxes you scanned for that scanner, so Scan more, and the next time you scan, scans them again with no new preview. Several boxes are kept, each still its own photo. A small outline of the glass shows what will be scanned, with New preview to change it.',
+            'A turned photo\'s thumbnails always turn too: in a big folder, a photo turned while its thumbnail wasn\'t on screen kept showing the old way round in the grid and the film strip, even after a long while. Every thumbnail (the grid, the film strip, Home and Info) now shows it as it is.',
             'Clicking the photo\'s name in the top bar renames it right there, in the grid too (not on its thumbnail), and Rename in Crop, Adjust or Paint edits the name in that mode\'s own name pill, not in a separate window.',
             'The film strip shows only when you look at a photo (and in Adjust and Paint), never over or under the grid, even after leaving full screen in the grid or turning it on there.',
             'Export → USB drive or card with photos selected copies just those photos (into a new folder on the drive named after the project), not the whole project. Nothing in the project is moved or changed either way; All of the project is still a choice there.',
