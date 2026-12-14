@@ -830,7 +830,7 @@ const Dupes = {
         chip.classList.toggle('hidden', !this.inGrid);
         if (!this.inGrid) return;
         if (n === undefined) n = this._gridSet ? this._gridSet.size : this.inGrid.reduce((s, g) => s + g.files.length, 0);
-        chip.innerHTML = `Duplicates (${n.toLocaleString()})<span class="fc-x">✕</span>`;
+        chip.innerHTML = `<span class="fc-label">Duplicates (${n.toLocaleString()})</span><span class="fc-x">${Flags.ICONS.clear}</span>`;
         chip.title = 'Showing only the duplicates: click to show everything';
     }
 };
