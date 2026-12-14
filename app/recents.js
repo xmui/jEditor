@@ -127,11 +127,13 @@ const Recents = {
         const start = Date.now();
         for (;;) {
             if (!still()) return;
-            const ready = files().filter(f => f.thumbnailUrl).length;
+            // (not one of old pixels, turned or edited since: script.js remakes it)
+            const ok = (f) => f.thumbnailUrl && !f._thumbStale;
+            const ready = files().filter(ok).length;
             const all = ready === files().length;
             const late = Date.now() - start >= this.THUMBS_WAIT_MS;
             if (ready > kept && (all || late || Date.now() - start >= this.THUMBS_FIRST_MS)) {
-                kept = await this.putThumbs(handle, files().map(f => f.thumbnailUrl).filter(Boolean), still) || kept;
+                kept = await this.putThumbs(handle, files().filter(ok).map(f => f.thumbnailUrl), still) || kept;
             }
             if (all || late) return;
             await new Promise(r => setTimeout(r, 250));

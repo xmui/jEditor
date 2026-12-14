@@ -3498,6 +3498,32 @@ const PHOTO_SCENES = fs.readFileSync(path.join(__dirname, 'scenes.js'), 'utf8');
             key('Escape', field());
             await frames();
 
+            // In the grid too, clicking the name in the top bar edits it
+            // there (not on the photo's tile, nor in the Rename tool)
+            app.setView('grid');
+            await frames();
+            pill.click();
+            await frames();
+            out.gridPill = !!field() && !!field().closest('.on-pill') && !document.querySelector('.grid-item .rename-inline') && !Renamer.isOpen;
+            if (field()) key('Escape', field());
+            await frames();
+            app.openSingle(h);
+            await frames();
+
+            // Adjust's top bar: Rename edits the name in its own pill, not
+            // in the Rename tool
+            await app.enterAdjust(h);
+            for (let i = 0; i < 100 && document.getElementById('adjust-editor').classList.contains('hidden'); i++) await new Promise(res => setTimeout(res, 20));
+            await frames();
+            app.batchRename([h]);
+            await frames();
+            out.adjustPill = !!field() && document.getElementById('adjust-editor').contains(field()) && !Renamer.isOpen;
+            if (field()) key('Escape', field());
+            await frames();
+            out.adjustBack = !document.getElementById('adj-file').classList.contains('hidden');
+            await Modes.go('photos');
+            await frames();
+
             // Info's name too
             app.toggleInfoPanel(true);
             await new Promise(res => setTimeout(res, 100));
@@ -3519,8 +3545,127 @@ const PHOTO_SCENES = fs.readFileSync(path.join(__dirname, 'scenes.js'), 'utf8');
         check('Rename several… opens the Rename tool', r.several);
         check('two or more selected: F2 opens the Rename tool', r.twoTool);
         check('in the viewer, the name pill becomes the field; Enter renames', r.onPill && r.pillRenamed && r.pillClick);
+        check('in the grid, clicking the name in the top bar edits it there, not on the tile', r.gridPill, JSON.stringify(r));
+        check('in Adjust, Rename edits the name in Adjust\'s own pill, not in a popup', r.adjustPill && r.adjustBack, JSON.stringify(r));
         check('Info\'s name renames in place', r.onInfo);
         check('rename in place: no JS errors', issues.errors.length === 0, issues.errors.join('; '));
+        await page.close();
+    }
+
+    // ---- 7i3. The film strip is the viewer's, never the grid's ----
+    console.log('film strip never on the grid');
+    {
+        const { page, issues } = await newPage(browser, `${baseUrl}/index.html`);
+        const r = await page.evaluate(async () => {
+            const out = {};
+            const opfs = await navigator.storage.getDirectory();
+            const dir = await opfs.getDirectoryHandle('striporder', { create: true });
+            const bytes = await makeRealJpeg(120, 80);
+            for (let i = 0; i < 6; i++) {
+                const w = await (await dir.getFileHandle(`s${i}.jpg`, { create: true })).createWritable();
+                await w.write(new Blob([bytes], { type: 'image/jpeg' }));
+                await w.close();
+            }
+            window.showDirectoryPicker = async () => dir;
+            await app.browseFolder();
+            const frames = () => new Promise(res => requestAnimationFrame(() => requestAnimationFrame(res)));
+            const strip = app.elements.thumbnailStrip;
+            const shows = () => getComputedStyle(strip).display !== 'none' && strip.getClientRects().length > 0;
+            app.openSingle(app.files[1]);
+            await frames();
+            out.inViewer = shows();
+            // Off in the viewer, back to the grid, on again there (as leaving
+            // full screen in the grid does): not on the grid
+            app.toggleThumbnailStrip();
+            app.setView('grid');
+            await frames();
+            app.toggleThumbnailStrip();
+            await frames();
+            out.toggledInGrid = !shows();
+            // Even shown by something else (a stale class): not on the grid
+            strip.classList.remove('hidden');
+            await frames();
+            out.stale = !shows();
+            // And back in the viewer, as it was set
+            app.openSingle(app.files[2]);
+            await frames();
+            out.backInViewer = shows();
+            return out;
+        });
+        check('film strip: in the viewer', r.inViewer, JSON.stringify(r));
+        check('film strip: turned on in the grid, it waits for the viewer', r.toggledInGrid && r.backInViewer, JSON.stringify(r));
+        check('film strip: never shown over the grid', r.stale, JSON.stringify(r));
+        check('film strip suite: no JS errors', issues.errors.length === 0, issues.errors.join('; '));
+        await page.close();
+    }
+
+    // ---- 7i4. A turned photo's thumbnails turn too, built later or not ----
+    console.log('turned photos: grid and strip thumbnails follow');
+    {
+        const { page, issues } = await newPage(browser, `${baseUrl}/index.html`);
+        const r = await page.evaluate(async () => {
+            const out = {};
+            const sleep = (ms) => new Promise(res => setTimeout(res, ms));
+            const frames = () => new Promise(res => requestAnimationFrame(() => requestAnimationFrame(res)));
+            const opfs = await navigator.storage.getDirectory();
+            try { await opfs.removeEntry('turnorder', { recursive: true }); } catch (e) { /* fresh */ }
+            const dir = await opfs.getDirectoryHandle('turnorder', { create: true });
+            // Wide photos: turned, their thumbnails are tall
+            for (let i = 0; i < 6; i++) {
+                const bytes = await makeRealJpeg(240, 120, { color: `hsl(${i * 50},60%,50%)` });
+                const w = await (await dir.getFileHandle(`t${i}.jpg`, { create: true })).createWritable();
+                await w.write(new Blob([bytes], { type: 'image/jpeg' }));
+                await w.close();
+            }
+            keepEdits(true);
+            window.showDirectoryPicker = async () => dir;
+            await app.browseFolder();
+            app.setView('grid');
+            for (let i = 0; i < 100 && !app.files.every(f => f.thumbnailUrl); i++) await sleep(50);
+            // Tall, as it shows: its picture's own shape, and a quarter turn on it
+            const tall = (img) => {
+                if (!img || !img.naturalWidth || img.src === app.BLANK_THUMB) return null;
+                const m = /rotate\((-?\d+)deg\)/.exec(img.style.transform || '');
+                const quarter = m ? Math.abs(+m[1] / 90) % 2 === 1 : false;
+                return (img.naturalHeight > img.naturalWidth) !== quarter;
+            };
+            const settle = async (get) => { for (let i = 0; i < 100; i++) { const v = get(); if (v === true) return true; await sleep(50); } return get(); };
+            const f = app.files[3];
+            // Its tiles not built when it's turned (a big folder builds only
+            // those near the view): taken out, as the window does
+            f._gridEl.remove();
+            if (f._stripEl) f._stripEl.remove();
+            app.selection = new Set([f]);
+            app.updateSelectionUI();
+            app.keyHandlers()['edit.rotateRight']();
+            await sleep(300);
+            // Built again later: the turned photo, not the old pixels
+            app.renderGrid({ sync: true });
+            app.renderThumbnails();
+            await frames();
+            out.grid = await settle(() => tall(f._gridEl && f._gridEl.querySelector(':scope > img')));
+            app.openSingle(f);
+            await frames();
+            out.strip = await settle(() => tall(f._stripEl && f._stripEl.querySelector('img')));
+            // And the thumbnail kept for it (Home, Info) is the turned one
+            const t = new Image();
+            t.src = f.thumbnailUrl;
+            await t.decode().catch(() => { });
+            out.kept = t.naturalHeight > t.naturalWidth;
+            // Turned again with its tile on screen: it follows too
+            app.setView('grid');
+            await frames();
+            app.selection = new Set([f]);
+            app.keyHandlers()['edit.rotateRight']();
+            await sleep(300);
+            out.again = await settle(() => tall(f._gridEl && f._gridEl.querySelector(':scope > img')) === false ? true : null) === true;
+            return out;
+        });
+        check('turned photo: its grid tile, built later, shows it turned', r.grid === true, JSON.stringify(r));
+        check('turned photo: its film strip thumbnail shows it turned', r.strip === true, JSON.stringify(r));
+        check('turned photo: the thumbnail kept for it (Home, Info) is the turned one', r.kept === true, JSON.stringify(r));
+        check('turned photo: turned again on screen, the tile follows', r.again === true, JSON.stringify(r));
+        check('turned photos suite: no JS errors', issues.errors.length === 0, issues.errors.join('; '));
         await page.close();
     }
 
