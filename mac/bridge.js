@@ -464,7 +464,7 @@
         log(level, text) {
             log(level === 'error' || level === 'warn' ? level : 'info', text);
         },
-        features: ['reveal', 'windows', 'places', 'dragOut', 'folderMove', 'menuBar', 'systemFonts', 'appReset'].concat(mac.updates ? ['updates'] : [], mac.platform === 'mac' ? ['permissions'] : [], ['themes'], mac.platform === 'mac' && mac.photos ? ['photosLibrary', 'photosAdd'] : []),
+        features: ['reveal', 'windows', 'places', 'flashDrives', 'dragOut', 'folderMove', 'menuBar', 'systemFonts', 'appReset'].concat(mac.updates ? ['updates'] : [], mac.platform === 'mac' ? ['permissions'] : [], ['themes'], mac.platform === 'mac' && mac.photos ? ['photosLibrary', 'photosAdd'] : []),
         // jEditor's storage on this Mac: one folder per project (see
         // app/folder-cache.js), in the app's own private storage
         async dataDir() {

@@ -78,7 +78,7 @@ const FAKE_NATIVE = `
     const tokens = new Map();
     window.JEditorNative = {
         platform: 'windows',
-        features: ['recycle', 'reveal', 'places', 'windows', 'scan', 'camera', 'backdrop', 'log', 'updates', 'burn'],
+        features: ['recycle', 'reveal', 'places', 'flashDrives', 'windows', 'scan', 'camera', 'backdrop', 'log', 'updates', 'burn'],
         async dataDir() { window.__calls.push('dataDir'); return sub('appdata'); },
         async folderPath(handle) {
             if (window.__unknownPath) return null;
@@ -1889,6 +1889,68 @@ async function newPage(context, baseUrl, host = null) {
         check('photos dropped from another window onto a folder come in (Ctrl copies)', r.dropped && r.dropped.dest === D + 'Here\\Ceremony' && r.dropped.copy && r.arrived, JSON.stringify(r.dropped));
         check('Ctrl+click a project opens it in a new window', r.ctrlClick === D + 'Other', String(r.ctrlClick));
         check('windows suite: no JS errors', errors.length === 0, errors.join('; '));
+        await context.close();
+    }
+
+    console.log('native: flash drives stay out of Recent and Home, unless ticked');
+    {
+        const context = await browser.newContext();
+        const { page, errors } = await newPage(context, baseUrl);
+        const r = await page.evaluate(async () => {
+            const out = {};
+            const BS = String.fromCharCode(92);
+            // E: a USB stick (flash, its volume's id); F: a hard drive plugged in by USB
+            window.__drives = [
+                { path: 'C:' + BS, name: 'Local disk (C:)', kind: 'disk', total: 1e12, free: 5e11 },
+                { path: 'E:' + BS, name: 'USB drive (E:)', kind: 'usb', total: 64e9, free: 1e9, flash: true, id: 'vol-stick' },
+                { path: 'F:' + BS, name: 'Backup (F:)', kind: 'disk', total: 2e12, free: 1e12 }
+            ];
+            await Places.refresh();
+            const usb = await opfs('usb-E');
+            const trip = await usb.getDirectoryHandle('Trip', { create: true });
+            await write(trip, 't1.jpg', await jpeg('#a33', 'trip 1'));
+            const onStick = async () => (await Recents.all()).filter(x => x.name === 'Trip');
+            const shown = async () => Recents.shown(await Recents.list()).some(x => x.name === 'Trip');
+            // Opened from the stick: not kept, not on Home
+            await openOrder(trip);
+            await Recents.saving;
+            out.notKept = (await onStick()).length === 0 && !(await Recents.table()).some(x => x.name === 'Trip');
+            // The drive's right-click menu: Show in Recents and Home, not ticked
+            const row = document.createElement('div');
+            row.className = 'sb-row';
+            row.dataset.path = 'E:' + BS;
+            row.innerHTML = '<span class="fr-name">USB drive (E:)</span>';
+            const items = () => Places.rowItems(row);
+            const item = () => items().find(i => i[0] === 'Show in Recents and Home');
+            out.menu = !!item() && !item()[3];
+            // Ticked: opened again, it's kept and on Home
+            item()[1]();
+            out.ticked = !!item()[3] && Places.flashShown('vol-stick');
+            await openOrder(await makeOrder('Other', 1));
+            await openOrder(trip);
+            await Recents.saving;
+            out.kept = (await onStick()).length === 1 && (await onStick())[0].flash === 'vol-stick' && (await shown()) && (await Recents.table()).some(x => x.name === 'Trip');
+            // Ticked off: hidden again, not forgotten
+            item()[1]();
+            out.hidden = !(await shown()) && !(await Recents.table()).some(x => x.name === 'Trip') && (await onStick()).length === 1;
+            // The stick back with another letter: still known by its id
+            window.__drives = window.__drives.map(d => d.id === 'vol-stick' ? { ...d, path: 'G:' + BS, name: 'USB drive (G:)' } : d);
+            await Places.refresh();
+            Places.setFlashShown('vol-stick', true);
+            out.byId = await shown();
+            // A hard drive (not flash): kept, as any folder is
+            const big = await (await opfs('usb-F')).getDirectoryHandle('Archive', { create: true });
+            await write(big, 'a1.jpg', await jpeg('#3a3', 'archive 1'));
+            await openOrder(big);
+            await Recents.saving;
+            out.hardDrive = (await Recents.all()).some(x => x.name === 'Archive' && !x.flash);
+            return out;
+        });
+        check('flash drives: a folder opened from a USB stick isn\'t kept in Recent or on Home', r.notKept, JSON.stringify(r));
+        check('flash drives: the stick\'s right-click menu has Show in Recents and Home, off to start with; ticked, what\'s opened from it is kept', r.menu && r.ticked && r.kept, JSON.stringify(r));
+        check('flash drives: ticked off again, hidden, not forgotten; known by the volume\'s id, whatever its letter', r.hidden && r.byId, JSON.stringify(r));
+        check('flash drives: a hard drive plugged in is kept as any folder is', r.hardDrive, JSON.stringify(r));
+        check('flash drives suite: no JS errors', errors.length === 0, errors.join('; '));
         await context.close();
     }
 

@@ -784,7 +784,7 @@ sealed class MainForm : Form
                     }
                     Reply(id, new
                     {
-                        drives = drives.Select(d => new { path = d.Path, name = d.Name, kind = d.Kind, label = d.Label, total = d.Total, free = d.Free, media = d.Media, blank = d.Blank, open = d.Open }),
+                        drives = drives.Select(d => new { path = d.Path, name = d.Name, kind = d.Kind, label = d.Label, total = d.Total, free = d.Free, media = d.Media, blank = d.Blank, open = d.Open, flash = d.Flash, id = d.Id }),
                         home = Places.Home().Select(h => new { name = h.Name, path = h.Path })
                     });
                     break;

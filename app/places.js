@@ -37,6 +37,7 @@
 const Places = {
     KEY_DIR: 'jeditor.projectsFolder',
     KEY_PINS: 'jeditor.pins',
+    KEY_FLASH: 'jeditor.flashShown', // flash drives shown in Recent and Home: their volume ids
     KEY_CLOSED: 'jeditor.sidebarClosed',
     SHOWN: 3, // projects listed before "Show more"
     RECENT: 4, // projects under Recents in the sidebar
@@ -187,6 +188,27 @@ const Places = {
     },
     projectsDir() { return this.get(this.KEY_DIR, null); },
     pins() { return this.get(this.KEY_PINS, []); },
+
+    // ---- Flash drives (flashDrives: the apps) ----
+    //
+    // A USB stick or a memory card (the app says: flash, with the volume's
+    // own id, the same whatever letter or name it gets) comes and goes, so
+    // what's opened from one isn't kept in Recent or on Home, unless that
+    // drive's right-click menu has Show in Recents and Home ticked. Hard
+    // drives, inside the computer or plugged in, are kept as any folder is.
+    // Ticked off again, what was kept from it is hidden, not forgotten.
+    flashOf(path) {
+        if (!path || !Host.has('flashDrives')) return null;
+        return (this.drives || []).find(d => d.flash && d.id && this.within(path, d.path)) || null;
+    },
+    flashShown(id) { return this.get(this.KEY_FLASH, []).includes(id); },
+    setFlashShown(id, on) {
+        const ids = this.get(this.KEY_FLASH, []).filter(x => x !== id);
+        if (on) ids.push(id);
+        this.set(this.KEY_FLASH, ids);
+        if (typeof Recents !== 'undefined') Recents.render();
+        this.draw();
+    },
     closed() { return new Set(this.get(this.KEY_CLOSED, [])); },
 
     // ---- Loading ----
@@ -303,7 +325,7 @@ const Places = {
             seen.add(cur);
             out.push({ path: this.current(), name: this.app.dirHandle.name, current: true });
         }
-        const recents = await Recents.list().catch(() => []);
+        const recents = Recents.shown(await Recents.list().catch(() => []));
         for (const r of recents) {
             const path = (r.path || await this.native().folderPath(r.handle).catch(() => null));
             if (!path || seen.has(this.key(path))) continue;
@@ -393,7 +415,7 @@ const Places = {
     // Recent projects that aren't in the projects folder
     async elsewhereRows() {
         const dir = this.key(this.projectsDir());
-        const recents = await Recents.list().catch(() => []);
+        const recents = Recents.shown(await Recents.list().catch(() => []));
         const out = [];
         for (const r of recents) {
             const path = (r.path || await this.native().folderPath(r.handle).catch(() => null));
@@ -767,6 +789,11 @@ const Places = {
                 items.push([`Export ${proj} to ${usb.name}…`, () => Export.openDrive({ drive: usb, folder: cur })]);
             }
             items.push(['Import photos from here…', () => Import.open({ path: usb.path, name: usb.name })]);
+            // A stick or a card: what's opened from it kept in Recent and on Home, or not
+            if (usb.flash && usb.id && Host.has('flashDrives')) {
+                const on = this.flashShown(usb.id);
+                items.push(['—'], ['Show in Recents and Home', () => this.setFlashShown(usb.id, !on), false, on]);
+            }
         }
         if (here && here.kind === 'cd' && cur && proj && Host.has('burn') && (here.blank || here.open)) items.push(['—'], [`${here.open ? 'Add' : 'Burn'} ${proj} to this disc…`, () => this.burnTo(here.path)]);
         if (!drive) items.push(['—'], ['Export: USB drive' + (Host.has('burn') ? ', disc' : '') + ', copies…', () => Export.open({ path })]);
