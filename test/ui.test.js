@@ -3552,6 +3552,53 @@ const PHOTO_SCENES = fs.readFileSync(path.join(__dirname, 'scenes.js'), 'utf8');
         await page.close();
     }
 
+    // ---- 7i3. The film strip is the viewer's, never the grid's ----
+    console.log('film strip never on the grid');
+    {
+        const { page, issues } = await newPage(browser, `${baseUrl}/index.html`);
+        const r = await page.evaluate(async () => {
+            const out = {};
+            const opfs = await navigator.storage.getDirectory();
+            const dir = await opfs.getDirectoryHandle('striporder', { create: true });
+            const bytes = await makeRealJpeg(120, 80);
+            for (let i = 0; i < 6; i++) {
+                const w = await (await dir.getFileHandle(`s${i}.jpg`, { create: true })).createWritable();
+                await w.write(new Blob([bytes], { type: 'image/jpeg' }));
+                await w.close();
+            }
+            window.showDirectoryPicker = async () => dir;
+            await app.browseFolder();
+            const frames = () => new Promise(res => requestAnimationFrame(() => requestAnimationFrame(res)));
+            const strip = app.elements.thumbnailStrip;
+            const shows = () => getComputedStyle(strip).display !== 'none' && strip.getClientRects().length > 0;
+            app.openSingle(app.files[1]);
+            await frames();
+            out.inViewer = shows();
+            // Off in the viewer, back to the grid, on again there (as leaving
+            // full screen in the grid does): not on the grid
+            app.toggleThumbnailStrip();
+            app.setView('grid');
+            await frames();
+            app.toggleThumbnailStrip();
+            await frames();
+            out.toggledInGrid = !shows();
+            // Even shown by something else (a stale class): not on the grid
+            strip.classList.remove('hidden');
+            await frames();
+            out.stale = !shows();
+            // And back in the viewer, as it was set
+            app.openSingle(app.files[2]);
+            await frames();
+            out.backInViewer = shows();
+            return out;
+        });
+        check('film strip: in the viewer', r.inViewer, JSON.stringify(r));
+        check('film strip: turned on in the grid, it waits for the viewer', r.toggledInGrid && r.backInViewer, JSON.stringify(r));
+        check('film strip: never shown over the grid', r.stale, JSON.stringify(r));
+        check('film strip suite: no JS errors', issues.errors.length === 0, issues.errors.join('; '));
+        await page.close();
+    }
+
     // ---- 7j. The .jeditor folder: trash, shared thumbnail + duplicate cache, clean up ----
     console.log('.jeditor folder cache');
     {

@@ -839,6 +839,12 @@ body[data-view="grid"] .interface[data-fit~="name-off"] .file-info {
     font-weight: var(--fw-medium);
 }
 
+/* The film strip is the viewer's: never over or under Photos' grid, however
+   it was turned on (in Adjust or Paint it's moved into their screen) */
+body[data-view="grid"] #main-interface :is(#thumbnail-strip, #strip-resize) {
+    display: none !important;
+}
+
 .rename-inline.on-pill {
     position: relative;
     flex: 0 1 320px;
