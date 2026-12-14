@@ -247,7 +247,7 @@ const app = {
         } catch (err) { /* private mode */ }
 
         // Click the file name to rename
-        this.elements.fileNameBtn.addEventListener('click', () => this.promptRename());
+        this.elements.fileNameBtn.addEventListener('click', () => this.promptRename(this.currentFile, 'pill'));
 
         // Ctrl+wheel zooms the grid: a notch a step; a trackpad's pinch (a
         // stream of small Ctrl+wheel events) by as much as the fingers move,
