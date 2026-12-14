@@ -17,6 +17,7 @@ const CHANGELOG = [
         // Each fix that lands on beta adds its line here.
         version: '2.0.1', date: '2026-11-29',
         items: [
+            'Home\'s stacks show their photos every time for a project opened before: the first photos\' thumbnails are made first (not left until the rest of a slow network folder is done), and in the Windows, Mac and Linux apps they\'re kept with the project on the computer too, so a stack never comes back blank.',
             'Export → USB drive or card with photos selected copies just those photos (into a new folder on the drive named after the project), not the whole project. Nothing in the project is moved or changed either way; All of the project is still a choice there.',
             'Dust and scratches, made over (Adjust → Restore): one Find dust and scratches button does both, and every speck, hair and scratch it found shows as a close-up in the panel, biggest first. Click one that isn\'t dust and it\'s put back; point at one and it\'s ringed on the photo.',
             'A much better dust finder: it measures the film\'s grain first, and takes only what stands out from it and from the ring round it. On grainy film it no longer puts spots on the grain (on our test scans, 834 false spots before, 4 now), it finds dust next to an edge in the photo, and it finds hairs too, taking each off along a line.',

@@ -106,8 +106,15 @@ const Recents = {
     },
 
     // The stack's pictures: the grid's thumbnails of the first photos,
-    // once they're made, made smaller. In the background, after the
-    // folder has opened, so opening never waits for it.
+    // made smaller. In the background, after the folder has opened, so
+    // opening never waits for it. They're asked for first (not left to the
+    // grid's background run, which on a network drive took longer than
+    // this waited: no pictures were kept, and the stack stayed a ghost);
+    // what's there after a few seconds is kept, and the rest when it comes.
+    // In the apps they're kept on disk too (keepThumbsOnDisk), as Recent is.
+    THUMBS_FIRST_MS: 4000,
+    THUMBS_WAIT_MS: 60000,
+
     async keepThumbs(handle) {
         const app = this.app;
         if (!app || !this.supported()) return;
@@ -115,16 +122,35 @@ const Recents = {
         const files = () => (app.viewFiles ? app.viewFiles() : app.files || []).slice(0, this.THUMBS);
         const still = () => app.dirHandle === opened && (!handle || opened === handle);
         if (handle && opened !== handle) return;
-        // The grid makes them in the background (precacheThumbnails)
-        for (let i = 0; i < 40 && still() && !files().every(f => f.thumbnailUrl); i++) await new Promise(r => setTimeout(r, 250));
-        if (!still()) return;
+        if (typeof app.ensureThumbnail === 'function') for (const f of files()) Promise.resolve(app.ensureThumbnail(f, { urgent: true })).catch(() => { });
+        let kept = 0;
+        const start = Date.now();
+        for (;;) {
+            if (!still()) return;
+            const ready = files().filter(f => f.thumbnailUrl).length;
+            const all = ready === files().length;
+            const late = Date.now() - start >= this.THUMBS_WAIT_MS;
+            if (ready > kept && (all || late || Date.now() - start >= this.THUMBS_FIRST_MS)) {
+                kept = await this.putThumbs(handle, files().map(f => f.thumbnailUrl).filter(Boolean), still) || kept;
+            }
+            if (all || late) return;
+            await new Promise(r => setTimeout(r, 250));
+        }
+    },
+
+    // Shrunk (their URLs taken now: another project opened meanwhile
+    // takes them back) and kept on the folder's stack → how many
+    async putThumbs(handle, urls, still = () => true) {
+        const app = this.app;
         const thumbs = [];
-        for (const f of files()) {
-            if (!f.thumbnailUrl) continue;
-            const small = await this.shrink(f.thumbnailUrl).catch(() => null);
+        for (const url of urls) {
+            if (!still()) return 0;
+            // (a project being opened takes the URLs back before it's the open one)
+            if (!(app.files || []).some(f => f.thumbnailUrl === url)) continue;
+            const small = await this.shrink(url).catch(() => null);
             if (small) thumbs.push(small);
         }
-        if (!thumbs.length) return;
+        if (!thumbs.length || !still()) return 0;
         const count = (app.files || []).length;
         const rec = (await this.all()).find(r => handle ? r.kind !== 'photo' && r.handle === handle : r.kind === 'photo');
         let target = rec;
@@ -135,9 +161,78 @@ const Recents = {
                 if (await this.sameFolder(r, handle, path)) { target = r; break; }
             }
         }
-        if (!target) return;
+        if (!target) return 0;
         await this.tx('readwrite', s => s.put({ ...target, thumbs, count }));
+        if (target.path) await this.keepThumbsOnDisk(target.path, thumbs);
         await this.render();
+        return thumbs.length;
+    },
+
+    // ---- The stacks' pictures on disk (the apps) ----
+    //
+    // In the project's own folder in jEditor's storage (cache/home/0.jpg…,
+    // beside its thumbnails: folder-cache.js), so a stack whose pictures the
+    // page's storage lost (or never had: Recent back from recent.json) gets
+    // them back from there. Clear cache takes them with the rest of cache/.
+
+    async homeDir(path, create) {
+        const dir = await this.diskDir();
+        if (!dir || !path) return null;
+        try {
+            const store = await dir.getDirectoryHandle(FolderCache.storeName(path), { create });
+            const cache = await store.getDirectoryHandle('cache', { create });
+            return await cache.getDirectoryHandle('home', { create });
+        } catch (e) {
+            return null;
+        }
+    },
+
+    async keepThumbsOnDisk(path, thumbs) {
+        try {
+            const dir = await this.homeDir(path, true);
+            if (!dir) return;
+            for (let i = 0; i < thumbs.length; i++) {
+                const w = await (await dir.getFileHandle(`${i}.jpg`, { create: true })).createWritable();
+                await w.write(thumbs[i]);
+                await w.close();
+            }
+            for (let i = thumbs.length; i < this.THUMBS; i++) await dir.removeEntry(`${i}.jpg`).catch(() => { });
+        } catch (e) {
+            console.warn('Recent: couldn\'t keep the stack\'s pictures on disk', e);
+        }
+    },
+
+    // → [Blob], in order ([] when there are none)
+    async thumbsOnDisk(path) {
+        const dir = await this.homeDir(path, false);
+        const out = [];
+        if (!dir) return out;
+        for (let i = 0; i < this.THUMBS; i++) {
+            try {
+                const f = await (await dir.getFileHandle(`${i}.jpg`)).getFile();
+                // (a copy: the File stops being readable if it's written again)
+                out.push(new Blob([await f.arrayBuffer()], { type: 'image/jpeg' }));
+            } catch (e) { break; }
+        }
+        return out;
+    },
+
+    // Stacks shown with no pictures: theirs from disk, if kept there (each
+    // looked for once a session)
+    async thumbsBack(recs) {
+        this._lookedFor = this._lookedFor || new Set();
+        let found = false;
+        for (const rec of recs) {
+            if (this._lookedFor.has(rec.id)) continue;
+            this._lookedFor.add(rec.id);
+            const thumbs = await this.thumbsOnDisk(rec.path).catch(() => []);
+            if (!thumbs.length) continue;
+            const now = (await this.all()).find(r => r.id === rec.id);
+            if (!now || (now.thumbs && now.thumbs.length)) continue;
+            await this.tx('readwrite', s => s.put({ ...now, thumbs }));
+            found = true;
+        }
+        if (found) await this.render();
     },
 
     // A thumbnail's URL → a small JPEG
@@ -473,6 +568,9 @@ const Recents = {
         box.classList.toggle('hidden', !list.length);
         const empty = this.el('home-empty');
         if (empty) empty.classList.toggle('hidden', !!list.length);
+        // (the apps: ghost stacks with pictures kept on disk get them back)
+        const bare = list.filter(r => r.kind !== 'photo' && r.path && !(r.thumbs && r.thumbs.length));
+        if (bare.length && FolderCache.native()) this.thumbsBack(bare).catch(() => { });
     },
 
     // A step, in the apps' log (and the debug log): a click that goes
