@@ -105,7 +105,8 @@ const app = {
         const fromOutside = (e) => !Folders.dragging && !this._dragKey &&
             !!e.dataTransfer && [...e.dataTransfer.types].includes('Files');
         document.body.addEventListener('dragenter', (e) => {
-            if (!fromOutside(e)) return;
+            // (not photos another window handed to the app: windows.js takes those)
+            if (!fromOutside(e) || (typeof Windows !== 'undefined' && Windows.nativeDrag)) return;
             document.body.classList.add('drag-over');
             this.log('Drag Enter');
         });
