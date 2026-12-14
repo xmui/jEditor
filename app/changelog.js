@@ -17,6 +17,7 @@ const CHANGELOG = [
         // Each fix that lands on beta adds its line here.
         version: '2.0.1', date: '2026-11-29',
         items: [
+            'Clicking the photo\'s name in the top bar renames it right there, in the grid too (not on its thumbnail), and Rename in Crop, Adjust or Paint edits the name in that mode\'s own name pill, not in a separate window.',
             'The film strip shows only when you look at a photo (and in Adjust and Paint), never over or under the grid, even after leaving full screen in the grid or turning it on there.',
             'Export → USB drive or card with photos selected copies just those photos (into a new folder on the drive named after the project), not the whole project. Nothing in the project is moved or changed either way; All of the project is still a choice there.',
             'Dust and scratches, made over (Adjust → Restore): one Find dust and scratches button does both, and every speck, hair and scratch it found shows as a close-up in the panel, biggest first. Click one that isn\'t dust and it\'s put back; point at one and it\'s ringed on the photo.',
