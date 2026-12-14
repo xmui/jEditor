@@ -17,6 +17,7 @@ const CHANGELOG = [
         // Each fix that lands on beta adds its line here.
         version: '2.0.1', date: '2026-11-29',
         items: [
+            'Home\'s stacks show their photos every time for a project opened before: the first photos\' thumbnails are made first (not left until the rest of a slow network folder is done), and in the Windows, Mac and Linux apps they\'re kept with the project on the computer too, so a stack never comes back blank.',
             'A turned photo\'s thumbnails always turn too: in a big folder, a photo turned while its thumbnail wasn\'t on screen kept showing the old way round in the grid and the film strip, even after a long while. Every thumbnail (the grid, the film strip, Home and Info) now shows it as it is.',
             'Clicking the photo\'s name in the top bar renames it right there, in the grid too (not on its thumbnail), and Rename in Crop, Adjust or Paint edits the name in that mode\'s own name pill, not in a separate window.',
             'The film strip shows only when you look at a photo (and in Adjust and Paint), never over or under the grid, even after leaving full screen in the grid or turning it on there.',
