@@ -615,6 +615,44 @@ sealed class MainForm : Form
             case "log":
                 Log.Write($"page {Str(msg, "level")}: {Str(msg, "text")}");
                 break;
+            case "dragOut":
+            {
+                // Photos dragged out of jEditor as files (folders.js: dragOut)
+                var paths = (msg["paths"] as JsonArray ?? []).Select(p => (string?)p ?? "")
+                    .Where(p => Path.IsPathFullyQualified(p) && File.Exists(p)).ToArray();
+                if (paths.Length > 0) BeginInvoke(() => DragOut(paths));
+                else Post(new { type = "photoDragEnd" });
+                break;
+            }
+        }
+    }
+
+    // The system's own drag of photos, as files: to Explorer, the desktop
+    // or another app, and back into jEditor (every window hears their paths
+    // first, and that it's over). Copies only: dropped in Explorer, they're
+    // never taken out of the project. Only while the button is still held,
+    // as the page asked when the drag began
+    void DragOut(string[] paths)
+    {
+        if ((Control.MouseButtons & MouseButtons.Left) == 0)
+        {
+            Post(new { type = "photoDragEnd" });
+            return;
+        }
+        AppWindows.PostAll(new { type = "photoDrag", paths });
+        try
+        {
+            var data = new DataObject();
+            data.SetData(DataFormats.FileDrop, paths);
+            web.DoDragDrop(data, DragDropEffects.Copy);
+        }
+        catch (Exception ex)
+        {
+            Log.Write($"Dragging photos out: {ex.Message}");
+        }
+        finally
+        {
+            AppWindows.PostAll(new { type = "photoDragEnd" });
         }
     }
 
