@@ -1099,6 +1099,24 @@ const Places = {
         drop.el.dataset.dropLabel = drop.copy ? `${what} ${this.placeName(drop.copy)}` : 'Pin to the sidebar';
     },
 
+    // The drive a path is on, as the system counts it: a drive letter, a
+    // network share, or (Mac and Linux) the drive in the list it's on,
+    // else the computer's own. For the system's rule when dragging photos:
+    // on the same drive they move, onto another one they're copied
+    driveOf(path) {
+        const p = String(path || '');
+        let m = /^([A-Za-z]:)/.exec(p);
+        if (m) return m[1].toUpperCase();
+        m = /^[\\/]{2}([^\\/]+)[\\/]+([^\\/]+)/.exec(p);
+        if (m) return ('//' + m[1] + '/' + m[2]).toLowerCase();
+        const d = (this.drives || []).filter(x => x.path && this.within(p, x.path)).sort((a, b) => b.path.length - a.path.length)[0];
+        return d ? this.key(d.path).replace(/[\\/]+$/, '') : '/';
+    },
+
+    sameDrive(a, b) {
+        return !!a && !!b && this.driveOf(a) === this.driveOf(b);
+    },
+
     // Photos dragged from the grid or the film strip (Folders.dragging):
     // the place under the pointer they'd go to, or null. Any folder row in
     // the sidebar's lists (a project, a pinned folder, a drive, a folder in
@@ -1111,7 +1129,8 @@ const Places = {
         return { copy: dest, el: row };
     },
 
-    // The photos into a place: copied (or moved), each under a free name,
+    // The photos into a place: moved or copied (Folders' drop says which,
+    // by the system's rule and the keys held), each under a free name,
     // with one step of Undo. In the open project, as its own folder list
     // moves them (their flags and edits go with them)
     async dropPhotos(files, dest, { move = false } = {}) {

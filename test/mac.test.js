@@ -2215,7 +2215,7 @@ setTimeout(() => { console.log('  FAIL  timed out (a permission prompt, or a fol
         await app.close();
     }
 
-    console.log('mac: photos dragged onto the sidebar\'s places, and out of jEditor as files');
+    console.log('mac: photos dragged onto the sidebar\'s places (moved on the same drive, copied onto another), and out of jEditor as files');
     {
         const volumes = path.join(tmp, 'DragVolumes');
         const card = path.join(volumes, 'Card');
@@ -2251,26 +2251,41 @@ setTimeout(() => { console.log('  FAIL  timed out (a permission prompt, or a fol
                 const start = new DragEvent('dragstart', { bubbles: true, cancelable: true, dataTransfer: new DataTransfer() });
                 app.clearSelection();
                 tile('photo1.jpg').dispatchEvent(start);
-                out.out = [Host.has('dragOut'), start.defaultPrevented, calls.length, calls[0] && calls[0].paths.join(), !!Folders.native];
+                out.out = [Host.has('dragOut'), start.defaultPrevented, calls.length, calls[0] && calls[0].paths.join(), !!Folders.handed];
 
-                // 2. Onto another project in the sidebar: copied, with its label
-                step = 'copy';
+                // 2. Onto another project on the same drive: moved, with its
+                // label; Ctrl+Z puts it back. With Option (a Mac's copy key): copied
+                step = 'same drive';
                 const thereRow = row(there);
                 out.rows = [!!thereRow, !!row(card)];
                 fire(thereRow, 'dragover', files('photo1.jpg'));
                 out.label = thereRow.dataset.dropLabel || '';
                 out.lit = thereRow.classList.contains('sb-drop-target');
                 fire(thereRow, 'drop', files('photo1.jpg'));
-                out.copied = await until(() => app.files.some(f => f.name === 'photo1.jpg'));
-                await wait(800);
+                out.movedThere = await until(() => !app.files.some(f => f.name === 'photo1.jpg'));
+                await wait(500);
+                await app.undo();
+                out.backHere = await until(() => app.files.some(f => f.name === 'photo1.jpg'));
+                await wait(500);
+                app.clearSelection();
+                tile('photo1.jpg').dispatchEvent(new DragEvent('dragstart', { bubbles: true, cancelable: true, dataTransfer: new DataTransfer() }));
+                // (the sidebar is drawn again after a move: its row afresh)
+                const thereNow = row(there);
+                fire(thereNow, 'dragover', files('photo1.jpg'), { altKey: true });
+                out.copyLabel = thereNow.dataset.dropLabel || '';
+                fire(thereNow, 'drop', files('photo1.jpg'), { altKey: true });
+                await wait(1000);
+                out.copied = app.files.some(f => f.name === 'photo1.jpg');
 
-                // 3. With Shift, onto a drive: moved; Ctrl+Z puts it back
-                step = 'move';
+                // 3. Onto a drive: copied; with ⌘ (a Mac's move key): moved, and Ctrl+Z puts it back
+                step = 'other drive';
                 app.clearSelection();
                 tile('photo2.jpg').dispatchEvent(new DragEvent('dragstart', { bubbles: true, cancelable: true, dataTransfer: new DataTransfer() }));
-                fire(row(card), 'dragover', files('photo2.jpg'), { shiftKey: true });
+                fire(row(card), 'dragover', files('photo2.jpg'));
+                out.cardLabel = row(card).dataset.dropLabel || '';
+                fire(row(card), 'dragover', files('photo2.jpg'), { metaKey: true });
                 out.moveLabel = row(card).dataset.dropLabel || '';
-                fire(row(card), 'drop', files('photo2.jpg'), { shiftKey: true });
+                fire(row(card), 'drop', files('photo2.jpg'), { metaKey: true });
                 await wait(1500);
                 out.toast = [...document.querySelectorAll('.toast')].map(t => t.textContent).join(' | ');
                 out.moved = await until(() => !app.files.some(f => f.name === 'photo2.jpg'));
@@ -2304,8 +2319,9 @@ setTimeout(() => { console.log('  FAIL  timed out (a permission prompt, or a fol
         }, { projectsDir, there, card, here });
         const R = JSON.stringify(r);
         check('a photo dragged is handed to the app as a file (dragOut, with its path), the page\'s own drag called off', !r.error && r.out[0] && r.out[1] && r.out[2] === 1 && r.out[3] === path.join(here, 'photo1.jpg') && r.out[4], R);
-        check('... dragged onto another project in the sidebar: lit, "Copy to There", and copied there (the original stays)', !r.error && r.rows.join() === 'true,true' && r.lit && r.label === 'Copy to There' && fs.existsSync(path.join(there, 'photo1.jpg')) && fs.existsSync(path.join(here, 'photo1.jpg')) && r.copied, R);
-        check('... with Shift, onto a drive: "Move to Card", moved there, and Ctrl+Z puts it back', !r.error && r.moveLabel === 'Move to Card' && r.moved && /Moved 1 photo/.test(r.toast) && r.back && fs.existsSync(path.join(here, 'photo2.jpg')) && !fs.existsSync(path.join(card, 'photo2.jpg')), R);
+        check('... onto another project on the same drive: lit, "Move to There", moved, and Ctrl+Z puts it back', !r.error && r.rows.join() === 'true,true' && r.lit && r.label === 'Move to There' && r.movedThere && r.backHere, R);
+        check('... with Option (copy), "Copy to There", copied there (the original stays)', !r.error && r.copyLabel === 'Copy to There' && r.copied && fs.existsSync(path.join(there, 'photo1.jpg')) && fs.existsSync(path.join(here, 'photo1.jpg')), R);
+        check('... onto a drive: "Copy to Card"; with ⌘, "Move to Card", moved there, and Ctrl+Z puts it back', !r.error && r.cardLabel === 'Copy to Card' && r.moveLabel === 'Move to Card' && r.moved && /Moved 1 photo/.test(r.toast) && r.back && fs.existsSync(path.join(here, 'photo2.jpg')) && !fs.existsSync(path.join(card, 'photo2.jpg')), R);
         check('... other files dropped after it ended unheard aren\'t taken as those photos', !r.error && r.stale.join() === 'true,true' && !fs.existsSync(path.join(there, 'photo3.jpg')), R);
         check('... another window\'s drag: its photos known by name, and only a drop of those is theirs', !r.error && r.other.join() === 'x.jpg,y.jpg,true,false' && r.otherEnd, R);
         check('... the app drags only files that are there', !r.error && r.app && r.app.ok === false, R);

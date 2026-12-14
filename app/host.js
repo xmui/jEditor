@@ -11,8 +11,9 @@
 //   recycle      deleted photos to the system's bin, and back (Ctrl+Z)
 //   reveal       show a folder in Explorer / Finder
 //   places       the sidebar: projects, pinned folders, drives; photos dragged
-//                onto one are copied there, or moved with Shift (⌘ on a Mac)
-//                (places.js: dropPhotos)
+//                onto one move there on the same drive and are copied onto
+//                another, as the system does (Ctrl copies, Shift moves; on
+//                a Mac Option and ⌘) (places.js: dropPhotos; folders.js: willCopy)
 //   dragOut      photos dragged out of jEditor as files, into Explorer, Finder
 //                or another app (folders.js: dragOut): the app starts the
 //                system's own drag of them (JEditorNative.dragOut), and a drop
