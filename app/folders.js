@@ -1823,6 +1823,9 @@ const Folders = {
             app.updateSelectionUI();
         }
         this.dragging = [...app.selection];
+        // In the apps that can (dragOut): a real file drag, so they can be
+        // dropped in Explorer, Finder or another app as well as here
+        if (this.dragOut(e, file)) return;
         e.dataTransfer.effectAllowed = 'copyMove';
         e.dataTransfer.setData(this.DRAG_TYPE, String(this.dragging.length));
         if (typeof Windows !== 'undefined') Windows.addDragData(e, this.dragging); // for a drop in another window
@@ -1831,10 +1834,56 @@ const Folders = {
         document.body.classList.add('dragging-photos');
     },
 
+    // The photos handed to the app as files (Host.has('dragOut')): it
+    // starts the system's own drag of them, and this window and the others
+    // (Windows.nativeDrag) still take them as photos where they're dropped
+    // in jEditor. True: the page's own drag is called off
+    dragOut(e, lead) {
+        if (typeof Host === 'undefined' || !Host.has('dragOut') || !window.JEditorNative || !JEditorNative.dragOut) return false;
+        const paths = this.dragging.map(f => Windows.pathOf(f));
+        if (!paths.length || paths.some(p => !p)) return false;
+        e.preventDefault();
+        this.handed = { names: this.dragging.map(f => f.name), at: Date.now() };
+        document.body.classList.add('dragging-photos');
+        // Its picture: the photo's thumbnail, as the system shows it under the pointer
+        let icon = null;
+        try {
+            const img = e.target.closest && e.target.closest('[draggable]') && e.target.closest('[draggable]').querySelector('img');
+            if (img && img.complete && img.naturalWidth) {
+                const k = 96 / Math.max(img.naturalWidth, img.naturalHeight);
+                const c = document.createElement('canvas');
+                c.width = Math.max(1, Math.round(img.naturalWidth * k));
+                c.height = Math.max(1, Math.round(img.naturalHeight * k));
+                c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+                icon = c.toDataURL('image/png');
+            }
+        } catch (err) { /* a thumbnail it can't read: the app's own picture */ }
+        // Over when it's dropped here, the app says so, or the pointer's
+        // back with no button held (Electron doesn't say when it's over)
+        const over = (ev) => { if (ev.type !== 'pointermove' || !(ev.buttons & 1)) this.dragEnd(); };
+        this._nativeEnd = () => ['pointermove', 'pointerdown', 'focus'].forEach(t => window.removeEventListener(t, over, true));
+        ['pointermove', 'pointerdown', 'focus'].forEach(t => window.addEventListener(t, over, true));
+        Promise.resolve(JEditorNative.dragOut(paths, icon)).catch(() => this.dragEnd());
+        return true;
+    },
+
+    // A drop of files while the photos were handed to the app: they're ours
+    // if they're the same photos (by name: a drop doesn't tell its paths at
+    // once), and from a drag started not long ago
+    ours(e) {
+        const n = this.handed;
+        if (!n || !e.dataTransfer) return false;
+        const names = [...(e.dataTransfer.files || [])].map(f => f.name);
+        return Date.now() - n.at < 10 * 60000 && names.length === n.names.length && names.every((x, i) => x === n.names[i]);
+    },
+
     dragEnd() {
+        if (this._nativeEnd) { this._nativeEnd(); this._nativeEnd = null; }
+        this.handed = null;
         this.dragging = null;
         clearTimeout(this._unfoldTimer);
         this.setDropTarget(null);
+        if (typeof Places !== 'undefined' && Places.setDrop) Places.setDrop(null);
         document.body.classList.remove('dragging-photos');
         const g = this.el('drag-ghost');
         if (g) g.remove();
@@ -1880,21 +1929,53 @@ const Folders = {
             el.classList.add('drop-target');
             // From another window the photos can't be counted until they're dropped
             const n = this.dragging ? this.dragging.length : 1;
-            el.dataset.dropLabel = `${copy ? 'Copy' : 'Move'} ${n === 1 ? 'here' : n}`;
+            const where = el.dataset.folderPath ? el.dataset.folderPath.split('/').pop() : (this.app.dirHandle ? this.app.dirHandle.name : '');
+            el.dataset.dropLabel = `${copy ? 'Copy' : 'Move'} ${n === 1 ? '' : n + ' '}${where ? 'to ' + where : 'here'}`;
         }
     },
 
+    // Moved or copied, as the system does it: Ctrl copies and Shift moves
+    // (on a Mac, Option copies and ⌘ moves); else on the same drive they
+    // move and onto another drive or card they're copied
+    willCopy(e, sameDrive) {
+        const mac = typeof Host !== 'undefined' && Host.platform() === 'mac';
+        if (mac ? e.altKey : e.ctrlKey) return true;
+        if (mac ? e.metaKey : e.shiftKey) return false;
+        return !sameDrive;
+    },
+
     initDrag() {
-        const isCopy = (e) => e.ctrlKey || e.altKey || e.metaKey;
+        // (the project's own folders are on its drive: moved, unless a key says copy)
+        const isCopy = (e) => this.willCopy(e, true);
         // Capture phase: the page's own drag handlers stop propagation
+        // A place in the sidebar (a drive, a pinned folder, a project's
+        // folder): moved there on the project's drive, copied onto another
+        // (the keys can say otherwise)
+        const place = (e) => typeof Places !== 'undefined' && Host.has('places') ? Places.photoDropAt(e) : null;
+        const isMove = (e, at) => !this.willCopy(e, Places.sameDrive(Places.current(), at.copy));
         document.addEventListener('dragover', (e) => {
             if (!this.dragging) return;
+            const at = !(e.target.closest && e.target.closest('[data-folder-path]')) && place(e);
+            if (at) {
+                this.setDropTarget(null);
+                const move = isMove(e, at);
+                Places.setDrop({ ...at, photos: this.dragging.length, move });
+                e.preventDefault();
+                // (handed to the app, the system's drag allows copying only,
+                // so a drop in Explorer never takes them out of the project:
+                // whether they're moved here is ours to say, by the keys)
+                e.dataTransfer.dropEffect = move && !this.handed ? 'move' : 'copy';
+                return;
+            }
+            if (typeof Places !== 'undefined') Places.setDrop(null);
             const copy = isCopy(e);
             const t = e.target.closest && e.target.closest('[data-folder-path]');
             const ok = !!t && this.canDropOn(t.dataset.folderPath, copy);
             this.setDropTarget(ok ? t : null, copy);
+            // (handed to the app: anywhere else is the page's, as for any files)
+            if (this.handed && !ok) return;
             e.preventDefault();
-            e.dataTransfer.dropEffect = ok ? (copy ? 'copy' : 'move') : 'none';
+            e.dataTransfer.dropEffect = ok ? (copy || this.handed ? 'copy' : 'move') : 'none';
             // Hovering a folded folder unfolds it
             if (ok && t.classList.contains('fr-row') && !this.opened.has(t.dataset.folderPath) && this.children(t.dataset.folderPath).length) {
                 if (this._unfoldFor !== t.dataset.folderPath) {
@@ -1913,16 +1994,31 @@ const Folders = {
         // Capture phase too: before the page's open-a-dropped-folder handler
         document.addEventListener('drop', (e) => {
             if (!this.dragging) return;
-            e.preventDefault();
-            e.stopPropagation();
+            // Handed to the app, and these aren't those photos (it ended
+            // without our hearing): files from outside, as any others
+            if (this.handed && !this.ours(e)) { this.dragEnd(); return; }
             const files = this.dragging;
+            const at = !(e.target.closest && e.target.closest('[data-folder-path]')) && place(e);
+            if (at) {
+                e.preventDefault();
+                e.stopPropagation();
+                const move = isMove(e, at);
+                this.dragEnd();
+                Places.dropPhotos(files, at.copy, { move });
+                return;
+            }
             const copy = isCopy(e);
             const t = e.target.closest && e.target.closest('[data-folder-path]');
             const path = t && t.dataset.folderPath;
             const ok = !!t && this.canDropOn(path, copy);
+            if (this.handed && !ok) { this.dragEnd(); e.preventDefault(); e.stopPropagation(); return; }
+            e.preventDefault();
+            e.stopPropagation();
             this.dragEnd();
             if (ok) this.relocate(files, path, { copy });
         }, true);
         document.addEventListener('dragend', () => { if (this.dragging) this.dragEnd(); });
+        // The app's drag of them is over (the Windows app says so)
+        window.addEventListener('jeditor-photo-drag-end', () => { if (this.handed) this.dragEnd(); });
     }
 };

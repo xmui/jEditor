@@ -105,7 +105,8 @@ const app = {
         const fromOutside = (e) => !Folders.dragging && !this._dragKey &&
             !!e.dataTransfer && [...e.dataTransfer.types].includes('Files');
         document.body.addEventListener('dragenter', (e) => {
-            if (!fromOutside(e)) return;
+            // (not photos another window handed to the app: windows.js takes those)
+            if (!fromOutside(e) || (typeof Windows !== 'undefined' && Windows.nativeDrag)) return;
             document.body.classList.add('drag-over');
             this.log('Drag Enter');
         });
@@ -8423,15 +8424,33 @@ const app = {
     },
 
     // The next (or last) photo, through a short fade: out, then in once
-    // the next one has drawn
-    slideStep(dir) {
+    // the next one has drawn. It waits for the next photo itself, decoded
+    // at full quality, before the fade begins, however long that takes (a
+    // big scan on a network drive): the thumbnail stand-in a photo shows
+    // while it loads (loadFile) never comes up in a slideshow, and a photo
+    // stays as long as its next one isn't ready. Stepping again meanwhile
+    // (the arrows) takes over from a step still waiting.
+    async slideStep(dir) {
         if (!this._slide) return;
         const img = this.elements.currentImage;
-        img.classList.add('slide-out');
         clearTimeout(this._slideshowTimer);
+        const step = (this._slideStepN = (this._slideStepN || 0) + 1);
+        const view = this.viewFiles();
+        const at = view.indexOf(this.currentFile);
+        const next = view.length > 1 && at !== -1 ? view[(at + (dir < 0 ? -1 : 1) + view.length) % view.length] : null;
+        if (next && !(next._decodedEl && next._decodedEl._decoded)) {
+            await this.decodeFull(next).catch(() => null);
+            if (!this._slide || step !== this._slideStepN) return;
+        }
+        img.classList.add('slide-out');
         setTimeout(() => {
-            if (!this._slide) return;
+            if (!this._slide || step !== this._slideStepN) return;
             this.navigate(dir);
+            // And the one after it, ready by the time it's due
+            const later = this.viewFiles();
+            const k = later.indexOf(this.currentFile);
+            const after = k !== -1 && later.length > 2 ? later[(k + (dir < 0 ? -1 : 1) + later.length) % later.length] : null;
+            if (after && !after.isBusy && !after.pendingRotation) this.decodeFull(after).catch(() => { });
             const back = () => img.classList.remove('slide-out');
             if (img.complete) requestAnimationFrame(back);
             else img.addEventListener('load', back, { once: true });

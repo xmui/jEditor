@@ -18,6 +18,9 @@ const CHANGELOG = [
         version: '2.0.1', date: '2026-11-29',
         items: [
             'Scanning from the glass: Keep this area (in the preview, on to start with) keeps the boxes you scanned for that scanner, so Scan more, and the next time you scan, scans them again with no new preview. Several boxes are kept, each still its own photo. A small outline of the glass shows what will be scanned, with New preview to change it.',
+            'Drag photos onto any place in the sidebar: a USB drive or card, a pinned folder, another project or any folder in them. As in Explorer and Finder, on the same drive they move and onto another drive or card they\'re copied; hold Ctrl to copy or Shift to move (on a Mac, Option and ⌘). The same goes for the project\'s own folders. The place says what will happen (Move 3 to Wedding, Copy to Card), and `Ctrl+Z` undoes it. Photos drag from the film strip under a photo too.',
+            'Drag photos out of jEditor into Explorer, Finder, the desktop or another app, and they arrive as files (copies: the photos stay in the project). An edited photo goes as its file is on disk.',
+            'The slideshow shows each photo at full quality from the first moment: it waits for the next photo to be ready before moving on (and gets the one after it ready meanwhile), so a blurry stand-in never flashes up first.',
             'Home\'s stacks show their photos every time for a project opened before: the first photos\' thumbnails are made first (not left until the rest of a slow network folder is done), and in the Windows, Mac and Linux apps they\'re kept with the project on the computer too, so a stack never comes back blank.',
             'A turned photo\'s thumbnails always turn too: in a big folder, a photo turned while its thumbnail wasn\'t on screen kept showing the old way round in the grid and the film strip, even after a long while. Every thumbnail (the grid, the film strip, Home and Info) now shows it as it is.',
             'Clicking the photo\'s name in the top bar renames it right there, in the grid too (not on its thumbnail), and Rename in Crop, Adjust or Paint edits the name in that mode\'s own name pill, not in a separate window.',
@@ -917,7 +920,7 @@ const CHANGELOG = [
 // each one is a line here, and that a line about scanning, the camera, the
 // sidebar's drives and pins, windows, the bin or updates is marked.
 const CHANGELOG_NEEDS = {
-    '2.0.1': [['Scanning from the glass: Keep this area', 'scan'], ['Burning CDs and DVDs, made over', 'burn'], ['Export → USB drive or card with photos selected', 'places']],
+    '2.0.1': [['Scanning from the glass: Keep this area', 'scan'], ['Drag photos onto any place in the sidebar', 'places'], ['Drag photos out of jEditor', 'dragOut'], ['Burning CDs and DVDs, made over', 'burn'], ['Export → USB drive or card with photos selected', 'places']],
     '2.0.0': [['Scan and Camera ask the first questions first', 'scan'], ["The sidebar's folder trees start folded", 'places']],
     '1.50.2': [["The sidebar's Projects list is shorter", 'places'], ['Scanning: Turn upright turns each photo', 'scan'], ['Copying a project to a USB drive no longer', 'places'], ['Right-click a USB drive or card in the sidebar', 'places']],
     '1.45.0': [['Export is one window, from the Export button', 'places'], ['Move to… and Copy to… go to any folder', 'places'], ['The scanner list has only the scanners', 'scan'], ['Resolutions in the scan window', 'scan'], ['The scan window can be resized', 'scan'], ['Auto crop each photo in the scan window', 'scan']],

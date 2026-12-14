@@ -2569,11 +2569,36 @@ const PHOTO_SCENES = fs.readFileSync(path.join(__dirname, 'scenes.js'), 'utf8');
             out.paused = app._slide.paused && !app._slideshowTimer && ctl.querySelector('[data-slide="pause"]').getAttribute('aria-label') === 'Play';
             ctl.querySelector('[data-slide="speed"]').click();
             out.speed = ctl.querySelector('[data-slide="speed"]').textContent === '5 s' && app._slide.ms === 5000;
-            // The right arrow steps, through a fade
+            // The right arrow steps, through a fade (once the next photo is
+            // decoded: it's waited for)
             key('ArrowRight');
+            for (let i = 0; i < 100 && !$('current-image').classList.contains('slide-out'); i++) await sleep(10);
             out.fading = $('current-image').classList.contains('slide-out');
             await sleep(300);
             out.stepped = app.currentFile !== first && document.body.classList.contains('slideshow');
+
+            // The next photo not decoded yet: it waits on the one it's on,
+            // and the next comes up at full quality, never its thumbnail
+            const shown = [];
+            const swap0 = app.swapDisplay;
+            app.swapDisplay = function (el, kind, file) { shown.push(kind); return swap0.apply(this, arguments); };
+            const now = app.currentFile;
+            const view = app.viewFiles();
+            const nxt = view[(view.indexOf(now) + 1) % view.length];
+            app.dropDecoded(nxt);
+            let release;
+            const gate = new Promise(res => { release = res; });
+            const decode0 = app.decodeFull;
+            app.decodeFull = function (f) { return f === nxt ? gate.then(() => decode0.call(app, f)) : decode0.call(app, f); };
+            key('ArrowRight');
+            await sleep(300);
+            out.waited = app.currentFile === now && !$('current-image').classList.contains('slide-out');
+            release();
+            for (let i = 0; i < 100 && app.currentFile !== nxt; i++) await sleep(20);
+            await sleep(100);
+            out.full = app.currentFile === nxt && !shown.includes('thumb') && shown.includes('full') && app._displayKind === 'full';
+            app.decodeFull = decode0;
+            app.swapDisplay = swap0;
             // Any other key ends it, and everything's back
             key('x');
             out.ended = !document.body.classList.contains('slideshow') && !$('slide-ctl') && !app._slide && !app._slideshowTimer;
@@ -2587,6 +2612,7 @@ const PHOTO_SCENES = fs.readFileSync(path.join(__dirname, 'scenes.js'), 'utf8');
         check('slideshow: its control shows when the mouse moves: previous, pause, next, speed, end', r.hidden && r.shows && r.buttons === 'Previous,Pause,Next,Seconds on each photo,End the slideshow', r.buttons);
         check('slideshow: Space pauses, the speed steps to 5 s, the arrow steps through a fade', r.paused && r.speed && r.fading && r.stepped, JSON.stringify(r));
         check('slideshow: any other key ends it, and so does a click on the photo', r.ended && r.clicked, JSON.stringify(r));
+        check('slideshow: it waits for the next photo, which comes in at full quality, never its thumbnail first', r.waited && r.full, JSON.stringify(r));
         check('slideshow: no JS errors', issues.errors.length === 0, issues.errors.join('; '));
         await page.close();
     }

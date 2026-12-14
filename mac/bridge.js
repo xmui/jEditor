@@ -464,7 +464,7 @@
         log(level, text) {
             log(level === 'error' || level === 'warn' ? level : 'info', text);
         },
-        features: ['reveal', 'windows', 'places', 'folderMove', 'menuBar', 'systemFonts', 'appReset'].concat(mac.updates ? ['updates'] : [], mac.platform === 'mac' ? ['permissions'] : [], ['themes'], mac.platform === 'mac' && mac.photos ? ['photosLibrary', 'photosAdd'] : []),
+        features: ['reveal', 'windows', 'places', 'dragOut', 'folderMove', 'menuBar', 'systemFonts', 'appReset'].concat(mac.updates ? ['updates'] : [], mac.platform === 'mac' ? ['permissions'] : [], ['themes'], mac.platform === 'mac' && mac.photos ? ['photosLibrary', 'photosAdd'] : []),
         // jEditor's storage on this Mac: one folder per project (see
         // app/folder-cache.js), in the app's own private storage
         async dataDir() {
@@ -665,6 +665,11 @@
         // of it ('jeditor-files').
         async transfer(paths, dest, copy) {
             return (await answer('transfer', { paths, dest, copy: !!copy })).items;
+        },
+        // Photos (paths) dragged out as files: the app starts the system's
+        // drag of them (Folders.dragOut), with the thumbnail as its picture
+        async dragOut(paths, icon) {
+            return answer('dragOut', { paths, icon: icon || null });
         },
         // Undoes one: moved photos go back, copies go → [error or null]
         async undoTransfer(items, copy) {
@@ -1098,6 +1103,11 @@
             if (copying.has(msg.copy)) copying.get(msg.copy)(msg.done, msg.total, msg.moved);
         } else if (msg.type === 'filesChanged') {
             dispatchEvent(new Event('jeditor-files')); // another window moved photos
+        } else if (msg.type === 'photoDrag') {
+            // A window handed photos to the app as files (windows.js)
+            dispatchEvent(new CustomEvent('jeditor-photo-drag', { detail: { paths: msg.paths || [] } }));
+        } else if (msg.type === 'photoDragEnd') {
+            dispatchEvent(new Event('jeditor-photo-drag-end'));
         } else if (msg.type === 'closing') {
             // Heard at once (main.js), then closed if the page says so
             mac.request('closeHeard');

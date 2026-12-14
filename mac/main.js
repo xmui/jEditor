@@ -15,7 +15,7 @@
 //   --user-data <folder>         a different profile
 //   --smoke-test <folder>        open it, edit, check on disk, exit 0 or 1
 
-const { app, BrowserWindow, Menu, dialog, ipcMain, nativeTheme, net, protocol, screen, session, shell } = require('electron');
+const { app, BrowserWindow, Menu, dialog, ipcMain, nativeImage, nativeTheme, net, protocol, screen, session, shell } = require('electron');
 const crypto = require('crypto');
 const { execFile } = require('child_process');
 const fs = require('fs');
@@ -872,6 +872,19 @@ async function handle(rec, type, data) {
                 windows: records().filter(r => r !== rec && r.state && r.state.path)
                     .map(r => ({ id: r.win.webContents.id, name: r.state.name, path: r.state.path, folders: r.state.folders }))
             };
+        case 'dragOut': {
+            // Photos dragged out of jEditor as files (Folders.dragOut): the
+            // system's own drag of them, from this window. Every window hears
+            // their paths first, so a drop in another one takes them as photos
+            const files = (data.paths || []).filter(p => typeof p === 'string' && path.isAbsolute(p) && isFile(p));
+            if (!files.length) return { ok: false };
+            let icon = null;
+            try { if (typeof data.icon === 'string' && data.icon.startsWith('data:image/')) icon = nativeImage.createFromDataURL(data.icon); } catch (e) { icon = null; }
+            if (!icon || icon.isEmpty()) icon = nativeImage.createFromPath(path.join(UI, 'icon.png')).resize({ width: 64 });
+            for (const r of records()) if (r.ready) r.win.webContents.send('jeditor', { type: 'photoDrag', paths: files });
+            rec.win.webContents.startDrag({ file: files[0], files, icon });
+            return { ok: true };
+        }
         case 'transfer': {
             const items = await transfer(data.paths || [], data.dest, !!data.copy);
             log('info', `${data.copy ? 'Copied' : 'Moved'} ${items.filter(i => i.to).length} of ${items.length} into ${data.dest}`);
@@ -929,6 +942,10 @@ function dialogFilters(types, all) {
     })).filter(f => f.extensions.length);
     if (all || !out.length) out.push({ name: 'All files', extensions: ['*'] });
     return out;
+}
+
+function isFile(p) {
+    try { return fs.statSync(p).isFile(); } catch (e) { return false; }
 }
 
 function isDir(p) {
