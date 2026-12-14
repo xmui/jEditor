@@ -233,7 +233,7 @@ const Palette = {
         const here = this.app.dirHandle && this.app.dirHandle.name;
         try {
             if (typeof Recents !== 'undefined' && Recents.supported()) {
-                for (const r of await Recents.list()) {
+                for (const r of Recents.shown(await Recents.list())) {
                     if (r.name === here) continue;
                     found.push({ kind: 'project', id: 'project:' + r.id, name: r.name, low: r.name.toLowerCase(), more: 'project recent',
                         sub: Recents.when(r.openedAt), run: () => Recents.open(r) });

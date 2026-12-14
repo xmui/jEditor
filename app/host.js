@@ -18,6 +18,10 @@
 //                or another app (folders.js: dragOut): the app starts the
 //                system's own drag of them (JEditorNative.dragOut), and a drop
 //                back in jEditor still takes them as photos (windows.js)
+//   flashDrives  what's opened from a USB stick or a memory card isn't kept
+//                in Recent or on Home, unless the drive's right-click menu
+//                ticks Show in Recents and Home (places.js: flashOf; the app
+//                says which drives are flash, with each volume's own id)
 //   windows      several windows, Split, moving photos between them
 //   scan         scanning into the project
 //   camera       tethered shooting

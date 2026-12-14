@@ -70,6 +70,50 @@ async function mountTypes() {
     return out;
 }
 
+// A USB stick or a memory card (flash), and the volume's own id (the same
+// whatever name or place it gets): what's opened from one isn't kept in
+// Recent unless that drive is ticked to be (app/places.js: flashOf). A hard
+// drive plugged in by USB isn't flash. → { flash, id }
+// Mac: diskutil's Removable Media (a card, a stick: a whole external disk
+// isn't), and its volume UUID
+async function macFlash(p) {
+    if (TEST_VOLUMES) {
+        // (the tests: a folder with a .flash file in it is a stick, its id the file's text)
+        try { return { flash: true, id: (await fs.promises.readFile(path.join(p, '.flash'), 'utf8')).trim() || path.basename(p) }; } catch (e) { return { flash: false, id: null }; }
+    }
+    try {
+        const xml = await run('/usr/sbin/diskutil', ['info', '-plist', p]);
+        const bool = (k) => new RegExp(`<key>${k}</key>\\s*<true\\s*/>`).test(xml);
+        const str = (k) => (new RegExp(`<key>${k}</key>\\s*<string>([^<]*)</string>`).exec(xml) || [])[1] || null;
+        // (an external hard drive is Ejectable but its media is fixed: not flash)
+        const flash = bool('RemovableMedia') || bool('Removable');
+        return { flash, id: str('VolumeUUID') || str('DiskUUID') };
+    } catch (e) {
+        return { flash: false, id: null };
+    }
+}
+
+// Linux: /sys/block/<disk>/removable (a stick), or a card reader's mmcblk;
+// the id from /dev/disk/by-uuid
+async function linuxFlash(dev) {
+    const out = { flash: false, id: null };
+    if (!dev || !dev.startsWith('/dev/')) return out;
+    const part = path.basename(dev);
+    try {
+        // The partition's disk: /sys/class/block/sdb1 → …/sdb/sdb1
+        const real = await fs.promises.realpath(`/sys/class/block/${part}`);
+        const disk = fs.existsSync(path.join(real, 'partition')) ? path.dirname(real) : real;
+        const removable = (await fs.promises.readFile(path.join(disk, 'removable'), 'utf8')).trim() === '1';
+        out.flash = removable || /^mmcblk/.test(path.basename(disk));
+    } catch (e) { /* not told: not flash */ }
+    try {
+        for (const uuid of await fs.promises.readdir('/dev/disk/by-uuid')) {
+            if (await fs.promises.realpath(path.join('/dev/disk/by-uuid', uuid)).catch(() => null) === await fs.promises.realpath(dev).catch(() => dev)) { out.id = uuid; break; }
+        }
+    } catch (e) { /* no ids */ }
+    return out;
+}
+
 const NETWORK = new Set(['smbfs', 'afpfs', 'nfs', 'webdav', 'ftp', 'cifs', 'smb3', 'nfs4', 'fuse.sshfs', 'davfs']);
 const CD = new Set(['cd9660', 'udf', 'cddafs', 'iso9660']);
 
@@ -88,7 +132,8 @@ async function linuxDrives() {
             if (!m || seen.has(p) || name.startsWith('.')) continue;
             seen.add(p);
             const kind = NETWORK.has(m.type) ? 'network' : CD.has(m.type) ? 'cd' : 'usb';
-            out.push({ path: p, name, kind, label: name, ...(await space(p)) });
+            const f = kind === 'usb' ? await linuxFlash(m.dev) : { flash: false, id: null };
+            out.push({ path: p, name, kind, label: name, ...(await space(p)), flash: f.flash, id: f.id || (f.flash ? p : null) });
         }
     }
     return out;
@@ -114,7 +159,8 @@ async function drives() {
         const boot = !TEST_VOLUMES && real === '/';
         const type = types.get(boot ? '/' : p);
         const kind = boot ? 'disk' : NETWORK.has(type) ? 'network' : CD.has(type) ? 'cd' : 'usb';
-        out.push({ path: boot ? '/' : p, name, kind, label: name, ...(await space(real)) });
+        const f = kind === 'usb' ? await macFlash(p) : { flash: false, id: null };
+        out.push({ path: boot ? '/' : p, name, kind, label: name, ...(await space(real)), flash: f.flash, id: f.id || (f.flash ? p : null) });
     }
     return out;
 }

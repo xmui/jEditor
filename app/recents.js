@@ -72,9 +72,21 @@ const Recents = {
     // it was the last thing opened
     async table() {
         const all = await this.all();
-        const folders = all.filter(r => r.kind !== 'photo' && !FolderCache.isDataName(r.name));
+        const folders = this.shown(all.filter(r => r.kind !== 'photo' && !FolderCache.isDataName(r.name)));
         const first = all[0] && all[0].kind === 'photo' ? [all[0]] : [];
         return first.concat(folders).slice(0, this.SHOWN);
+    },
+
+    // Those shown in Recent and on Home: not one from a flash drive (a stick,
+    // a card) unless that drive is ticked to show them (places.js flashOf).
+    // Kept from it while it was ticked, they're hidden again, not forgotten.
+    shown(list) {
+        if (typeof Places === 'undefined' || !Host.has('flashDrives')) return list;
+        return list.filter(r => {
+            if (r.flash && !Places.flashShown(r.flash)) return false;
+            const d = r.path ? Places.flashOf(r.path) : null;
+            return !d || Places.flashShown(d.id);
+        });
     },
 
     // A folder was opened: it goes to the top (once, however it was opened).
@@ -94,6 +106,10 @@ const Recents = {
 
     async savePhoto(handle, mode) {
         if (!this.supported() || !handle || handle.kind !== 'file') return;
+        // From a flash drive, not ticked to be kept: not the Recent print
+        const at = typeof Places !== 'undefined' && Host.has('flashDrives') ? await this.pathOf(handle) : null;
+        const flash = at ? Places.flashOf(at) : null;
+        if (flash && !Places.flashShown(flash.id)) return;
         const all = await this.all();
         const openedAt = Math.max(Date.now(), all.length ? all[0].openedAt + 1 : 0);
         const rec = { id: `photo-${openedAt}`, kind: 'photo', name: handle.name, handle, mode: mode || null, openedAt };
@@ -332,7 +348,10 @@ const Recents = {
         // alone: its handle is the app's, made again when it's opened
         const library = typeof handle.photosLibrary === 'string';
         if (library && !path) return;
-        const rec = { ...(same || {}), id: same ? same.id : `${openedAt}-${Math.random().toString(36).slice(2, 8)}`, name: handle.name, handle: library ? null : handle, ...(path ? { path } : {}), openedAt };
+        // On a flash drive (a stick, a card): not kept, unless it's ticked to be
+        const flash = typeof Places !== 'undefined' ? Places.flashOf(path) : null;
+        if (flash && !Places.flashShown(flash.id)) return;
+        const rec = { ...(same || {}), id: same ? same.id : `${openedAt}-${Math.random().toString(36).slice(2, 8)}`, name: handle.name, handle: library ? null : handle, ...(path ? { path } : {}), ...(flash ? { flash: flash.id } : {}), openedAt };
         const stale = list.filter(r => r !== same).slice(this.MAX - 1);
         await this.tx('readwrite', s => {
             s.put(rec);
