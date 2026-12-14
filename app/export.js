@@ -111,6 +111,8 @@ const Export = {
         this.open_ = new Set();
         const saved = this.saved();
         this.which = this.files ? 'selected' : 'all';
+        // Onto a drive: the selection when there is one, never more unless asked
+        this.usbWhat = this.files ? 'selected' : 'all';
         this.loadCopies(saved);
         Codec.ready().then(ok => { this.codecs = ok; if (this.isOpen() && this.tab === 'copies') this.render(); });
         this.where = where || (saved.where === 'project' || !saved.where ? 'project' : saved.where);
@@ -241,14 +243,25 @@ const Export = {
 
     usbBody() {
         const drives = this.usb();
-        const bytes = this.projectBytes();
+        // Photos selected: just them (copied, as they are on disk), unless
+        // the whole project is asked for. The rest are never touched
+        const sel = this.files && this.usbWhat === 'selected' ? this.files : null;
+        const bytes = sel ? sel.reduce((n, f) => n + (f.size || 0), 0) : this.projectBytes();
         const need = bytes ? Math.ceil(bytes * 1.02) + 8 * 1024 * 1024 : 0;
-        const n = this.app.files.length;
+        const n = sel ? sel.length : this.app.files.length;
         if (drives.length && !drives.some(d => Places.key(d.path) === Places.key(this.drive || ''))) {
             // The one with the most room, to start with
             this.drive = drives.slice().sort((a, b) => (b.free || 0) - (a.free || 0))[0].path;
         }
-        let html = `<p class="ex-lead">Copies ${this.esc(this.name())}${bytes ? ` (${n.toLocaleString()} photos, ${this.fmt(bytes)})` : ''} onto a USB drive or memory card, as it is on disk.</p>`;
+        let html = sel
+            ? `<p class="ex-lead">Copies the ${n === 1 ? 'selected photo' : `${n.toLocaleString()} selected photos`}${bytes ? ` (${this.fmt(bytes)})` : ''} onto a USB drive or memory card, as ${n === 1 ? 'it is' : 'they are'} on disk, in a folder named after ${this.esc(this.name())}. The other photos aren't copied, and nothing in the project changes.</p>`
+            : `<p class="ex-lead">Copies ${this.esc(this.name())}${bytes ? ` (${n.toLocaleString()} photos, ${this.fmt(bytes)})` : ''} onto a USB drive or memory card, as it is on disk.</p>`;
+        if (this.files) {
+            const k = this.files.length;
+            html += '<div class="ex-row" role="radiogroup" aria-label="What to copy">' +
+                `<label class="ex-check"><input type="radio" name="ex-usb-what" value="selected"${sel ? ' checked' : ''}> ${k === 1 ? 'The selected photo' : `The ${k.toLocaleString()} selected photos`}</label>` +
+                `<label class="ex-check"><input type="radio" name="ex-usb-what" value="all"${sel ? '' : ' checked'}> All of ${this.esc(this.name())}</label></div>`;
+        }
         if (!drives.length) {
             html += '<div class="ex-empty">Plug in a USB drive or a memory card: it shows up here.</div>';
             return { html, ready: false, go: 'Copy' };
@@ -265,10 +278,11 @@ const Export = {
         html += '</div>';
         html += this.ejectBox();
         // Its flags and kept edits: on this computer only, unless asked for
-        html += `<label class="ex-check"><input type="checkbox" id="ex-with-data"${this.withData ? ' checked' : ''}> Take its flags and edits too, for jEditor on another computer</label>`;
+        // (the whole project's: a few photos go without them)
+        if (!sel) html += `<label class="ex-check"><input type="checkbox" id="ex-with-data"${this.withData ? ' checked' : ''}> Take its flags and edits too, for jEditor on another computer</label>`;
         const d = drives.find(x => Places.key(x.path) === Places.key(this.drive));
         const fits = !(need && d && d.free && need > d.free);
-        const kept = Edits.count();
+        const kept = sel ? sel.filter(f => f._edit).length : Edits.count();
         return {
             html, ready: !!d && fits,
             go: d ? `Copy to ${d.name}` : 'Copy',
@@ -792,6 +806,7 @@ const Export = {
 
     async changed(t) {
         if (t.name === 'ex-drive') this.drive = t.value;
+        else if (t.name === 'ex-usb-what') this.usbWhat = t.value === 'all' ? 'all' : 'selected';
         else if (t.name === 'ex-burner') { this.burner = t.value; this.erase = false; }
         else if (t.name === 'ex-disc-fmt') { this.discFmt = t.value; this.remember({ discFmt: t.value }); }
         else if (t.id === 'ex-erase') this.erase = t.checked;
@@ -872,14 +887,67 @@ const Export = {
         } catch (e) { return null; }
     },
 
+    // The selected photos onto a drive, as they are on disk, each read and
+    // written again (never moved: the originals and the other photos stay
+    // as they were), in a new folder named after the project, with their
+    // subfolders. → how many were copied
+    async copySelectedToDrive(files, drive, { eject = false } = {}) {
+        const app = this.app;
+        const name = this.name() || 'Photos';
+        const key = 'usb-sel-' + (this._selN = (this._selN || 0) + 1);
+        let top, folder = name;
+        try {
+            const root = await this.native().folderHandle(drive.path);
+            // A folder of its own: never into (or over) one already there
+            const taken = async (n) => root.getDirectoryHandle(n).then(() => true, () => false);
+            for (let i = 2; await taken(folder); i++) folder = `${name} (${i})`;
+            top = await root.getDirectoryHandle(folder, { create: true });
+        } catch (e) {
+            UI.alert({ title: `Couldn't copy to ${drive.name}`, message: e.message });
+            return 0;
+        }
+        const say = (k) => app.showToast(`Copying ${files.length === 1 ? 'the photo' : `${files.length.toLocaleString()} photos`} to ${drive.name}… ${k}/${files.length}`, 0, key, null, { type: 'progress' });
+        say(0);
+        let done = 0;
+        const failed = [];
+        for (const f of files) {
+            try {
+                if (f._rotationQueue) await f._rotationQueue; // (a turn being written: copied once it's in)
+                const parts = (f.relPath || f.name).split('/');
+                let d = top;
+                for (const p of parts.slice(0, -1)) d = await d.getDirectoryHandle(p, { create: true });
+                const data = await f.handle.getFile();
+                const w = await (await d.getFileHandle(parts[parts.length - 1], { create: true })).createWritable();
+                await w.write(data);
+                await w.close();
+                done++;
+            } catch (e) {
+                failed.push(`${f.name}: ${e.message}`);
+            }
+            if (done % 10 === 0 || done === files.length) say(done);
+        }
+        if (failed.length) {
+            app.showToast(`Copied ${done.toLocaleString()} of ${files.length.toLocaleString()} to ${drive.name}`, 4000, key, null, { type: 'error' });
+            UI.alert({ title: `${failed.length} couldn't be copied`, message: 'The photos in the project are as they were.', items: failed.slice(0, 12) });
+            return done;
+        }
+        app.showToast(`Copied ${done === 1 ? '1 photo' : `${done.toLocaleString()} photos`} to ${drive.name}, in “${folder}”`, 6000, key,
+            eject ? null : { label: 'Eject', run: () => Places.eject(drive.path, drive.name) }, { type: 'success' });
+        if (eject) await Places.eject(drive.path, drive.name);
+        return done;
+    },
+
     async go() {
         if (!this.ready) return;
         const app = this.app;
         if (this.tab === 'usb') {
             const drive = this.usb().find(d => Places.key(d.path) === Places.key(this.drive));
             const path = this.path;
+            const sel = this.files && this.usbWhat === 'selected' ? this.files : null;
+            const eject = this.eject;
             this.close();
-            if (drive) await Places.copyToDrive(path, { drive, eject: this.eject, withData: this.withData });
+            if (drive && sel) await this.copySelectedToDrive(sel, drive, { eject });
+            else if (drive) await Places.copyToDrive(path, { drive, eject: this.eject, withData: this.withData });
         } else if (this.tab === 'disc') {
             const pick = Array.isArray(this.burnerList) && this.burnerList.find(x => x.id === this.burner);
             const files = this.burnFiles && this.burnFiles.files;

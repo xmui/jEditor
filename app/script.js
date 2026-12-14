@@ -246,7 +246,7 @@ const app = {
         } catch (err) { /* private mode */ }
 
         // Click the file name to rename
-        this.elements.fileNameBtn.addEventListener('click', () => this.promptRename());
+        this.elements.fileNameBtn.addEventListener('click', () => this.promptRename(this.currentFile, 'pill'));
 
         // Ctrl+wheel zooms the grid: a notch a step; a trackpad's pinch (a
         // stream of small Ctrl+wheel events) by as much as the fingers move,
@@ -1705,12 +1705,16 @@ const app = {
 
     // Shown or hidden for the session, in Photos, Adjust and Paint alike
     // (setView keeps it so; modes.js moves the strip into Adjust and Paint)
+    // It's the viewer's (and Adjust's and Paint's): never over or under the
+    // grid. Turned on or off while the grid shows (leaving full screen
+    // there, say), only the setting changes, for the next photo opened
     toggleThumbnailStrip() {
         const strip = this.elements.thumbnailStrip;
-        const show = strip.classList.contains('hidden');
+        const show = !!this._stripOff;
         this._stripOff = !show;
-        strip.classList.toggle('hidden', !show);
-        if (this.elements.stripResize) this.elements.stripResize.classList.toggle('hidden', !show);
+        const inGrid = this.viewMode === 'grid' && (typeof Modes === 'undefined' || Modes.current() === 'photos');
+        strip.classList.toggle('hidden', !show || inGrid);
+        if (this.elements.stripResize) this.elements.stripResize.classList.toggle('hidden', !show || inGrid);
         this.elements.btnToggleStrip.setAttribute('aria-pressed', String(show));
         this.elements.btnToggleStrip.blur(); // Release focus to restore keyboard shortcuts
     },

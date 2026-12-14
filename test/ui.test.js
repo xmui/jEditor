@@ -3498,6 +3498,32 @@ const PHOTO_SCENES = fs.readFileSync(path.join(__dirname, 'scenes.js'), 'utf8');
             key('Escape', field());
             await frames();
 
+            // In the grid too, clicking the name in the top bar edits it
+            // there (not on the photo's tile, nor in the Rename tool)
+            app.setView('grid');
+            await frames();
+            pill.click();
+            await frames();
+            out.gridPill = !!field() && !!field().closest('.on-pill') && !document.querySelector('.grid-item .rename-inline') && !Renamer.isOpen;
+            if (field()) key('Escape', field());
+            await frames();
+            app.openSingle(h);
+            await frames();
+
+            // Adjust's top bar: Rename edits the name in its own pill, not
+            // in the Rename tool
+            await app.enterAdjust(h);
+            for (let i = 0; i < 100 && document.getElementById('adjust-editor').classList.contains('hidden'); i++) await new Promise(res => setTimeout(res, 20));
+            await frames();
+            app.batchRename([h]);
+            await frames();
+            out.adjustPill = !!field() && document.getElementById('adjust-editor').contains(field()) && !Renamer.isOpen;
+            if (field()) key('Escape', field());
+            await frames();
+            out.adjustBack = !document.getElementById('adj-file').classList.contains('hidden');
+            await Modes.go('photos');
+            await frames();
+
             // Info's name too
             app.toggleInfoPanel(true);
             await new Promise(res => setTimeout(res, 100));
@@ -3519,8 +3545,57 @@ const PHOTO_SCENES = fs.readFileSync(path.join(__dirname, 'scenes.js'), 'utf8');
         check('Rename several… opens the Rename tool', r.several);
         check('two or more selected: F2 opens the Rename tool', r.twoTool);
         check('in the viewer, the name pill becomes the field; Enter renames', r.onPill && r.pillRenamed && r.pillClick);
+        check('in the grid, clicking the name in the top bar edits it there, not on the tile', r.gridPill, JSON.stringify(r));
+        check('in Adjust, Rename edits the name in Adjust\'s own pill, not in a popup', r.adjustPill && r.adjustBack, JSON.stringify(r));
         check('Info\'s name renames in place', r.onInfo);
         check('rename in place: no JS errors', issues.errors.length === 0, issues.errors.join('; '));
+        await page.close();
+    }
+
+    // ---- 7i3. The film strip is the viewer's, never the grid's ----
+    console.log('film strip never on the grid');
+    {
+        const { page, issues } = await newPage(browser, `${baseUrl}/index.html`);
+        const r = await page.evaluate(async () => {
+            const out = {};
+            const opfs = await navigator.storage.getDirectory();
+            const dir = await opfs.getDirectoryHandle('striporder', { create: true });
+            const bytes = await makeRealJpeg(120, 80);
+            for (let i = 0; i < 6; i++) {
+                const w = await (await dir.getFileHandle(`s${i}.jpg`, { create: true })).createWritable();
+                await w.write(new Blob([bytes], { type: 'image/jpeg' }));
+                await w.close();
+            }
+            window.showDirectoryPicker = async () => dir;
+            await app.browseFolder();
+            const frames = () => new Promise(res => requestAnimationFrame(() => requestAnimationFrame(res)));
+            const strip = app.elements.thumbnailStrip;
+            const shows = () => getComputedStyle(strip).display !== 'none' && strip.getClientRects().length > 0;
+            app.openSingle(app.files[1]);
+            await frames();
+            out.inViewer = shows();
+            // Off in the viewer, back to the grid, on again there (as leaving
+            // full screen in the grid does): not on the grid
+            app.toggleThumbnailStrip();
+            app.setView('grid');
+            await frames();
+            app.toggleThumbnailStrip();
+            await frames();
+            out.toggledInGrid = !shows();
+            // Even shown by something else (a stale class): not on the grid
+            strip.classList.remove('hidden');
+            await frames();
+            out.stale = !shows();
+            // And back in the viewer, as it was set
+            app.openSingle(app.files[2]);
+            await frames();
+            out.backInViewer = shows();
+            return out;
+        });
+        check('film strip: in the viewer', r.inViewer, JSON.stringify(r));
+        check('film strip: turned on in the grid, it waits for the viewer', r.toggledInGrid && r.backInViewer, JSON.stringify(r));
+        check('film strip: never shown over the grid', r.stale, JSON.stringify(r));
+        check('film strip suite: no JS errors', issues.errors.length === 0, issues.errors.join('; '));
         await page.close();
     }
 

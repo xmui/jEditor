@@ -372,10 +372,14 @@ const InlineRename = {
             if (!host || !host.isConnected) return false;
             app.keepTileInView(host);
         } else if (where === 'pill') {
-            host = app.elements.fileNameBtn;
+            // The name pill at the top that shows now: Crop's, Adjust's or
+            // Paint's own in their mode (Photos' is still laid out under
+            // them), else Photos'
+            host = [...['crop-file', 'adj-file', 'paint-file'].map(id => document.getElementById(id)), app.elements.fileNameBtn]
+                .find(el => el && el.isConnected && el.getClientRects().length) || app.elements.fileNameBtn;
         }
         if (!host || !host.isConnected) return false;
-        // Nowhere on screen to edit it (the name pill hidden): the Rename tool
+        // Nowhere on screen to edit it (no name pill shows): the Rename tool
         if (!host.getClientRects().length) { app.openRename([file]); return true; }
 
         const wrap = document.createElement('div');
