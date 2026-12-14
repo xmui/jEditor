@@ -2867,6 +2867,82 @@ const PHOTO_SCENES = fs.readFileSync(path.join(__dirname, 'scenes.js'), 'utf8');
         await page.close();
     }
 
+    // ---- Previews take turns: the photo on screen first (makePreview) ----
+    console.log('previews take turns: the photo on screen first');
+    {
+        const { page, issues } = await newPage(browser, `${baseUrl}/index.html`);
+        const r = await page.evaluate(async () => {
+            const out = {};
+            const sleep = (ms) => new Promise(res => setTimeout(res, ms));
+            const png = new Uint8Array([137, 80, 78, 71]);
+            const fs = Array.from({ length: 20 }, (_, i) => makeFakeFile(`p${i}.png`, png, 'image/png'));
+            app.files = fs;
+            app.currentFile = fs[0];
+            // Each job waits until it's let go; what started, and in which slot
+            const started = [], open = new Map(), stopped = [];
+            const run = (f) => (slot) => new Promise((res, rej) => {
+                started.push(app.files.indexOf(f));
+                open.set(f, () => res({ blob: new Blob(['x']), w: 1, h: 1 }));
+                if (slot.signal) slot.signal.addEventListener('abort', () => stopped.push(app.files.indexOf(f)));
+            });
+            const settle = (p) => p.then(() => 'made', (e) => (e && e.cancelled ? 'dropped' : 'failed'));
+            // The photos either side and ahead: they leave a slot free
+            const bg = app.previewSlots() - 1;
+            const near = [1, 19, 2, 3].slice(0, bg + 1);
+            const ns = near.map(i => settle(app.makePreview(fs[i], run(fs[i]), 'test')));
+            await sleep(0);
+            out.oneFree = started.join() === near.slice(0, bg).join();
+            // The photo on screen starts at once, in the slot left free
+            fs[0]._previewPinned = false;
+            const cur = settle(app.makePreview(fs[0], run(fs[0]), 'test'));
+            await sleep(0);
+            out.currentAtOnce = started.join() === near.slice(0, bg).concat(0).join();
+            out.wantStopped = near.slice(0, bg).concat(0).sort((a, b) => a - b).join();
+            out.waiting = app.previewWaiting();
+            // Asked for by something else (Duplicates, Adjust): kept, whatever's on screen
+            fs[15]._previewPinned = true;
+            const pinned = settle(app.makePreview(fs[15], run(fs[15]), 'test'));
+            // Moved far on: the photo there jumps the queue; those near the
+            // old one are dropped, running or not
+            app.currentFile = fs[10];
+            const far = settle(app.makePreview(fs[10], run(fs[10]), 'test'));
+            await sleep(0);
+            out.farFirst = started.includes(10) && (!started.includes(15) || started.indexOf(10) < started.indexOf(15));
+            out.stopped = stopped.sort((a, b) => a - b).join();
+            out.dropped = (await Promise.all([...ns, cur])).every(x => x === 'dropped');
+            open.get(fs[10])();
+            out.far = await far;
+            await sleep(0);
+            out.notWaiting = !app.previewWaiting();
+            // ...and the kept one goes on and is made
+            await sleep(0);
+            if (open.has(fs[15])) open.get(fs[15])();
+            out.pinned = await pinned;
+
+            // Each photo that wasn't ready says in the log how long it took and why
+            const edge = app.previewEdge();
+            const big = makeFakeFile('slow.jpg', await makeRealJpeg(edge * 2, Math.round(edge * 1.5), {}), 'image/jpeg');
+            app.files = [big];
+            app.currentFile = big;
+            app.dirHandle = null;
+            document.getElementById('main-interface').classList.remove('hidden');
+            app.setView('single');
+            for (let i = 0; i < 200 && !(app._displayKind === 'full' && app._displayFile === big); i++) await sleep(25);
+            const lines = [...document.querySelectorAll('#debug-log div')].map(d => d.textContent);
+            out.logLine = lines.find(l => / View: slow\.jpg /.test(l)) || lines.slice(-3).join(' | ');
+            return out;
+        });
+        check('previews for the photos either side and ahead leave a slot free', r.oneFree, JSON.stringify(r));
+        check('...the photo on screen starts at once, and the folder\'s thumbnails wait for it', r.currentAtOnce && r.waiting, JSON.stringify(r));
+        check('moved on: the new photo goes first; previews near the old one are dropped and stopped', r.farFirst && r.dropped && r.stopped === r.wantStopped, JSON.stringify(r));
+        check('...the new photo\'s preview is made, and nothing\'s waiting after it', r.far === 'made' && r.notWaiting, JSON.stringify(r));
+        check('a preview asked for by Adjust, Crop or Duplicates is never dropped', r.pinned === 'made', JSON.stringify(r));
+        check('the log says how long a photo took to show at full quality, and where the time went',
+            /View: slow\.jpg \d+×\d+ \d+ ms.*\(made: .*worker \d+.*shown \d+\)/.test(r.logLine), r.logLine);
+        check('previews take turns: no JS errors', issues.errors.length === 0, issues.errors.join('; '));
+        await page.close();
+    }
+
     // ---- 7e. Screen-sized previews for big scans ----
     console.log('screen-sized previews');
     {
