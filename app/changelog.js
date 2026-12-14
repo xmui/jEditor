@@ -17,6 +17,7 @@ const CHANGELOG = [
         // Each fix that lands on beta adds its line here.
         version: '2.0.1', date: '2026-11-29',
         items: [
+            'Scanning from the glass: Keep this area (in the preview, on to start with) keeps the boxes you scanned for that scanner, so Scan more, and the next time you scan, scans them again with no new preview. Several boxes are kept, each still its own photo. A small outline of the glass shows what will be scanned, with New preview to change it.',
             'Clicking the photo\'s name in the top bar renames it right there, in the grid too (not on its thumbnail), and Rename in Crop, Adjust or Paint edits the name in that mode\'s own name pill, not in a separate window.',
             'The film strip shows only when you look at a photo (and in Adjust and Paint), never over or under the grid, even after leaving full screen in the grid or turning it on there.',
             'Export → USB drive or card with photos selected copies just those photos (into a new folder on the drive named after the project), not the whole project. Nothing in the project is moved or changed either way; All of the project is still a choice there.',
@@ -913,7 +914,7 @@ const CHANGELOG = [
 // each one is a line here, and that a line about scanning, the camera, the
 // sidebar's drives and pins, windows, the bin or updates is marked.
 const CHANGELOG_NEEDS = {
-    '2.0.1': [['Burning CDs and DVDs, made over', 'burn'], ['Export → USB drive or card with photos selected', 'places']],
+    '2.0.1': [['Scanning from the glass: Keep this area', 'scan'], ['Burning CDs and DVDs, made over', 'burn'], ['Export → USB drive or card with photos selected', 'places']],
     '2.0.0': [['Scan and Camera ask the first questions first', 'scan'], ["The sidebar's folder trees start folded", 'places']],
     '1.50.2': [["The sidebar's Projects list is shorter", 'places'], ['Scanning: Turn upright turns each photo', 'scan'], ['Copying a project to a USB drive no longer', 'places'], ['Right-click a USB drive or card in the sidebar', 'places']],
     '1.45.0': [['Export is one window, from the Export button', 'places'], ['Move to… and Copy to… go to any folder', 'places'], ['The scanner list has only the scanners', 'scan'], ['Resolutions in the scan window', 'scan'], ['The scan window can be resized', 'scan'], ['Auto crop each photo in the scan window', 'scan']],

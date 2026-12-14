@@ -24,8 +24,11 @@
 //             (scan-preview.js); boxes can be moved, resized, tilted, turned,
 //             drawn (or a print clicked) and deleted. The settings sit
 //             beside it (brightness and contrast show on the preview). Scan:
-//             one scan of the glass, saved as a photo per box. Scan more
-//             previews again.
+//             one scan of the glass, saved as a photo per box. Keep this
+//             area (on to start with): the boxes are kept for that scanner,
+//             and later scans (Scan more, and next time) use them with no
+//             preview, shown as a small outline of the glass (scan-kept)
+//             until New preview. With it off, Scan more previews again.
 //
 // Details (the >_ button) shows the app's log as it's written: what the
 // scanner's driver is doing, for when it isn't. It opens by itself when a
@@ -43,6 +46,8 @@ const Scan = {
     KEY_EPSON: 'jeditor.scanEpson', // an Epson feeder's own fixes, when changed: { even, streaks }
     KEY_KEEP: 'jeditor.scanKeep', // scanners kept listed though not found plugged in (on the network)
     KEY_SIZE: 'jeditor.scanDockSize', // the dock's size, when it was resized
+    KEY_AREA: 'jeditor.scanArea', // each scanner's kept area: { boxes, bedW, bedH }
+    KEY_AREA_ON: 'jeditor.scanAreaOn', // Keep this area (on unless turned off)
     MORE: '\u0000more', // the scanner list's More… item
 
     // Glass sizes (inches). Auto: what the scanner says, else what jEditor
@@ -98,6 +103,8 @@ const Scan = {
         this.el('scan-pv-again').addEventListener('click', () => this.previewGlass());
         this.el('scan-pv-find').addEventListener('click', () => ScanPreview.set(ScanPreview.find(this.el('scan-pv-img'))));
         this.el('scan-pv-clear').addEventListener('click', () => ScanPreview.set([]));
+        this.el('scan-pv-keep').addEventListener('change', () => this.put(this.KEY_AREA_ON, this.el('scan-pv-keep').checked));
+        this.el('scan-kept-new').addEventListener('click', () => this.start({ fresh: true }));
         // Another glass size: remembered for the scanner, previewed again
         this.el('scan-pv-glass').addEventListener('change', () => {
             const pv = this.pv;
@@ -242,6 +249,7 @@ const Scan = {
         }
         if (state === 'preview') this.boxesChanged(ScanPreview.boxes);
         if (state === 'done') this.el('scan-go').disabled = false;
+        this.syncKept();
     },
 
     // Dragged by its title; stays where it was put. Fitted on screen each
@@ -629,7 +637,11 @@ const Scan = {
         }
         if (oneSided) this.el('scan-sides').value = 'front';
         this.el('scan-sides-row').classList.toggle('hidden', mode !== 'feeder' || oneSided);
-        if (panel.dataset.state === 'setup') this.el('scan-go').textContent = mode === 'glass' ? 'Preview' : 'Scan';
+        if (panel.dataset.state === 'setup') {
+            const kept = mode === 'glass' && this.keptArea(d);
+            this.el('scan-go').textContent = mode !== 'glass' ? 'Scan' : kept ? this.photos(kept.boxes.length, 'Scan') : 'Preview';
+        }
+        this.syncKept();
         this.preview();
     },
 
@@ -967,7 +979,8 @@ const Scan = {
     // ---- Scanning ----
 
     // whole: Scan whole glass (one photo of the whole glass, no preview)
-    async start({ whole = false } = {}) {
+    // fresh: New preview (not the kept area)
+    async start({ whole = false, fresh = false } = {}) {
         if (this.capsLoading) {
             this.status('Waiting for the scanner…');
             await this.capsLoading;
@@ -1018,6 +1031,9 @@ const Scan = {
         this.lastMode = mode;
         if (mode === 'glass') {
             this.pv = { device, folder, autoCrop, compat, more, prefix, next, digits: this.digits, bed: null };
+            // The area kept: scanned again with no preview
+            const kept = !fresh && this.keptArea(device);
+            if (kept) return this.scanBoxes(kept.boxes, { w: kept.bedW, h: kept.bedH });
             this.previewGlass();
             return;
         }
@@ -1053,6 +1069,7 @@ const Scan = {
         ScanPreview.clearImage();
         this.setState('preview');
         this.placeOpts('pv');
+        this.el('scan-pv-keep').checked = this.get(this.KEY_AREA_ON, true) !== false;
         this.el('scan-title').textContent = `Preview · ${pv.device.name}`;
         this.pvError('');
         try {
@@ -1082,7 +1099,9 @@ const Scan = {
             await ScanPreview.show(p);
             // (Finding the prints on the glass stays with the Auto crop
             // experiment off: the owner's exception)
-            ScanPreview.set(ScanPreview.find(this.el('scan-pv-img')));
+            // The area kept, to change; else a box round each print found
+            const kept = this.keptArea(pv.device, pv.bed);
+            ScanPreview.set(kept ? kept.boxes : ScanPreview.find(this.el('scan-pv-img')));
             if (bed.guessed) this.app.showToast('The scanner didn\'t say how big its glass is, so jEditor took it to be A4: choose its size under Glass if that\'s wrong', 6000);
         } catch (e) {
             this.pvError(`The preview didn't work: ${e.message}`);
@@ -1159,6 +1178,50 @@ const Scan = {
         });
     },
 
+    // ---- The area kept ----
+
+    photos(n, verb) { return `${verb} ${n} photo${n === 1 ? '' : 's'}`; },
+
+    // The area kept for this scanner, while its glass is the same size
+    // (`bed`, else the glass it would preview now). { boxes, bedW, bedH }
+    keptArea(device, bed) {
+        if (!device) return null;
+        const kept = (this.get(this.KEY_AREA, {}) || {})[device.id];
+        if (!kept || !Array.isArray(kept.boxes) || !kept.boxes.length) return null;
+        bed = bed || this.bedFor(device, this.caps[device.id] || null);
+        if (Math.abs(bed.w - kept.bedW) > 0.05 || Math.abs(bed.h - kept.bedH) > 0.05) return null;
+        return kept;
+    },
+
+    // The kept area as a small outline of the glass, before a scan from
+    // the glass and after one (with New preview)
+    syncKept() {
+        const box = this.el('scan-kept');
+        if (!box) return;
+        const panel = this.el('scan-panel');
+        const state = panel.dataset.state;
+        const d = state === 'done' ? this.pv && this.pv.device : this.device();
+        const glass = state === 'setup' ? this.mode() === 'glass' : state === 'done' && this.lastMode === 'glass';
+        const kept = glass && this.keptArea(d);
+        box.classList.toggle('hidden', !kept);
+        this.el('scan-help-glass').classList.toggle('hidden', !!kept || !(state === 'setup' && this.mode() === 'glass'));
+        if (!kept) return;
+        const bed = this.el('scan-kept-bed');
+        bed.style.aspectRatio = `${kept.bedW} / ${kept.bedH}`;
+        bed.innerHTML = '';
+        for (const b of kept.boxes) {
+            const el = document.createElement('div');
+            el.className = 'scan-kept-box';
+            Object.assign(el.style, {
+                left: `${b.x * 100}%`, top: `${b.y * 100}%`, width: `${b.w * 100}%`, height: `${b.h * 100}%`,
+                transform: b.angle ? `rotate(${b.angle}deg)` : ''
+            });
+            bed.appendChild(el);
+        }
+        const n = kept.boxes.length;
+        this.el('scan-kept-text').textContent = n === 1 ? 'The kept area: scanned with no preview' : `${n} kept areas: scanned with no preview, each its own photo`;
+    },
+
     pvError(text) {
         this.pvErrorText = text;
         this.boxesChanged(ScanPreview.boxes);
@@ -1184,18 +1247,28 @@ const Scan = {
         names.textContent = `Into ${Folders.label(pv.folder)}: ${this.name(prefix, next, digits || 3)}` + (n > 1 ? ` … ${this.name(prefix, next + n - 1, digits || 3)}` : '');
     },
 
-    scanBoxes() {
+    // The boxes on the preview; or `kept` (a kept area, on glass `bed`)
+    scanBoxes(kept, bed) {
         const pv = this.pv;
-        const boxes = ScanPreview.boxes.filter(b => b.w > 0 && b.h > 0);
-        if (!pv || !pv.bed || !boxes.length) return;
+        if (!kept && pv) bed = pv.bed;
         const r4 = (v) => Math.round(v * 10000) / 10000;
+        const boxes = (kept || ScanPreview.boxes).filter(b => b.w > 0 && b.h > 0)
+            .map(b => ({ x: r4(b.x), y: r4(b.y), w: r4(b.w), h: r4(b.h), angle: Math.round((b.angle || 0) * 10) / 10, turn: b.turn || 0 }));
+        if (!pv || !bed || !boxes.length) return;
+        // Keep this area: kept for the scanner (off: forgotten)
+        if (!kept) {
+            const all = this.get(this.KEY_AREA, {}) || {};
+            if (this.el('scan-pv-keep').checked) all[pv.device.id] = { boxes, bedW: bed.w, bedH: bed.h };
+            else delete all[pv.device.id];
+            this.put(this.KEY_AREA, all);
+        }
         const o = this.opts();
         this.saveOpts(o);
         const opts = {
             device: pv.device.id, driver: pv.device.driver, folder: pv.folder, autoCrop: pv.autoCrop, compat: pv.compat,
             source: 'glass',
-            crops: boxes.map(b => ({ x: r4(b.x), y: r4(b.y), w: r4(b.w), h: r4(b.h), angle: Math.round((b.angle || 0) * 10) / 10, turn: b.turn || 0 })),
-            dpi: o.dpi, gray: o.color === 'gray', bedW: pv.bed.w, bedH: pv.bed.h,
+            crops: boxes,
+            dpi: o.dpi, gray: o.color === 'gray', bedW: bed.w, bedH: bed.h,
             brightness: o.brightness, contrast: o.contrast, format: o.format, quality: o.quality
         };
         if (!pv.more) Object.assign(opts, { prefix: pv.prefix, next: pv.next, digits: pv.digits });
