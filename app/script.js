@@ -4034,8 +4034,9 @@ const app = {
         img.loading = 'lazy';
         img.decoding = 'async';
 
-        if (file.thumbnailUrl) {
-            // Cached: paint immediately, no observer round-trip
+        if (file.thumbnailUrl && !file._thumbStale) {
+            // Cached: paint immediately, no observer round-trip (not one
+            // of old pixels, turned or edited since: it's made again first)
             img.src = file.thumbnailUrl;
             const angle = this.getDisplayRotation(file, 'thumb');
             if (angle) img.style.transform = `rotate(${angle}deg)`;
@@ -4265,7 +4266,7 @@ const app = {
     // queue ahead of background pre-caching. Returns a promise for the URL.
     ensureThumbnail(fileEntry, { urgent = false, force = false } = {}) {
         if (!force) {
-            if (fileEntry.thumbnailUrl) return Promise.resolve(fileEntry.thumbnailUrl);
+            if (fileEntry.thumbnailUrl && !fileEntry._thumbStale) return Promise.resolve(fileEntry.thumbnailUrl);
             if (fileEntry._thumbPromise) {
                 if (urgent) this.promoteThumbJob(fileEntry);
                 return fileEntry._thumbPromise;
@@ -4488,12 +4489,14 @@ const app = {
             fileEntry._thumbWaiters.push(imgElement);
         }
 
-        if (!force && fileEntry.thumbnailUrl) {
+        if (!force && fileEntry.thumbnailUrl && !fileEntry._thumbStale) {
             this.deliverThumbnail(fileEntry);
             return;
         }
-
-        await this.ensureThumbnail(fileEntry, { urgent: true, force }).catch(() => this.retryThumbnail(fileEntry));
+        // Old pixels (turned or edited since, its tile not built then): made
+        // again, unless that's under way already, and waited for
+        const again = force || (fileEntry._thumbStale && !fileEntry._thumbPromise);
+        await this.ensureThumbnail(fileEntry, { urgent: true, force: again }).catch(() => this.retryThumbnail(fileEntry));
     },
 
     // A thumbnail that couldn't be made, or made but not shown (the file
@@ -7108,6 +7111,14 @@ const app = {
 
             // Force reload
             this.loadImageThumbnail(file, img, true);
+        }
+
+        // 3. Neither on screen (a big folder builds only the tiles near the
+        // view): made again anyway, so the tile built later, Home's stack
+        // and Info get the new one, never the old pixels kept till then
+        const built = (el) => el && el.isConnected;
+        if (!built(stripDiv) && !built(gridDiv) && !keptStrip && !keptGrid && file._thumbStale) {
+            this.ensureThumbnail(file, { force: true }).catch(() => this.retryThumbnail(file));
         }
     },
 
