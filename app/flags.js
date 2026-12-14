@@ -584,7 +584,7 @@ const Flags = {
             if (this.filter) {
                 const icon = this.filter === 'star' ? this.ICONS.star : this.filter === 'reject' ? this.ICONS.reject : this.filter === 'rescan' ? this.ICONS.rescan
                     : this.filter === 'none' ? this.ICONS.none : `<i class="tf-dot" style="--c:${this.COLOR_HEX[this.filter]}"></i>`;
-                chip.innerHTML = `<span class="fl-icon fl-${this.filter}">${icon}</span>${this.label(this.filter)}<span class="fc-x">${this.ICONS.clear}</span>`;
+                chip.innerHTML = `<span class="fl-icon fl-${this.filter}">${icon}</span><span class="fc-label">${this.label(this.filter)}</span><span class="fc-x">${this.ICONS.clear}</span>`;
                 chip.title = `Showing only ${this.label(this.filter)} — click to show everything`;
             }
         }
