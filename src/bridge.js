@@ -100,6 +100,11 @@
             whenReady().then(() => UI.alert({ title: msg.title, message: msg.text }));
         } else if (msg.type === 'filesChanged') {
             dispatchEvent(new Event('jeditor-files')); // another window moved photos
+        } else if (msg.type === 'photoDrag') {
+            // A window handed photos to the app as files (windows.js)
+            dispatchEvent(new CustomEvent('jeditor-photo-drag', { detail: { paths: msg.paths || [] } }));
+        } else if (msg.type === 'photoDragEnd') {
+            dispatchEvent(new Event('jeditor-photo-drag-end'));
         } else if (msg.type === 'drivesChanged') {
             dispatchEvent(new Event('jeditor-drives')); // places.js
         } else if (msg.type === 'devicesChanged') {
@@ -234,7 +239,7 @@
         // (app/host.js says what each feature covers)
         platform: 'windows',
         // (engine: when jeditor_engine.dll loaded; the app says so, Engine.cs)
-        features: ['recycle', 'reveal', 'places', 'windows', 'scan', 'camera', 'backdrop', 'log', 'updates', 'burn', 'themes', 'folderMove', 'cacheFolder', 'menuBar', 'systemFonts', 'appReset'].concat(window.__jeditorEngine ? ['engine'] : [], window.__jeditorEngine && window.__jeditorEngine.heic ? ['engineHeic'] : []),
+        features: ['recycle', 'reveal', 'places', 'windows', 'dragOut', 'scan', 'camera', 'backdrop', 'log', 'updates', 'burn', 'themes', 'folderMove', 'cacheFolder', 'menuBar', 'systemFonts', 'appReset'].concat(window.__jeditorEngine ? ['engine'] : [], window.__jeditorEngine && window.__jeditorEngine.heic ? ['engineHeic'] : []),
         // jEditor's storage on this PC: a folder handle, one subfolder per
         // order (see app/folder-cache.js)
         async dataDir() {
@@ -447,6 +452,12 @@
         // of it ('jeditor-files').
         async transfer(paths, dest, copy) {
             return (await answer('transfer', { paths, dest, copy: !!copy })).msg.items;
+        },
+        // Photos (paths) dragged out as files: the app starts the system's
+        // drag of them, while the button is still held (Folders.dragOut).
+        // Copies only: a drop in Explorer never takes them out of the project
+        dragOut(paths) {
+            post({ type: 'dragOut', paths });
         },
         // A whole folder (a path) copied into another, under a free name
         // there; progress(done, total) in bytes as it goes → { to } or
