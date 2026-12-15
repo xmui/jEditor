@@ -522,6 +522,92 @@ const PROJECT = `
         await page.close();
     }
 
+    // ---- Adjust's brushes: the same keys for each (adjust.js) ----
+    if (wanted('brushkeys')) {
+        console.log('Adjust\'s brushes: [ ], Shift+[ ], Alt+wheel, Alt+right-drag, for spots and a mask\'s brush (adjust.js)');
+        const { page, issues } = await open();
+        await page.evaluate(async () => {
+            await openProject('brushkeys', { 'a.jpg': await canvasBlob(scene(640, 480), 'image/jpeg', 0.95) });
+            app.openSingle(app.files[0]);
+            pressKey('e');
+            await until(() => Adjust.ready);
+            Adjust.showPane('heal');
+            document.getElementById('adj-spots-sec').open = true;
+            AdjustSpots.size = 2; AdjustSpots.feather = 40; AdjustSpots.sync(); Adjust.sync();
+            await sleep(50);
+        });
+        const c = await page.evaluate(() => { const r = Adjust.canvas.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; });
+        await page.mouse.move(c.x, c.y);
+        const spot = () => page.evaluate(() => ({
+            size: AdjustSpots.size, soft: AdjustSpots.feather, slider: +document.getElementById('adj-spot-size').value,
+            spots: (Adjust.a.spots || []).length, view: JSON.stringify([Adjust.fitted, Adjust.view]), ring: !!AdjustSpots.ringAt, menu: !!document.getElementById('context-menu')
+        }));
+        const s0 = await spot();
+        await page.keyboard.press('BracketRight');
+        const s1 = await spot();
+        await page.keyboard.press('BracketLeft');
+        await page.keyboard.press('BracketLeft');
+        const s2 = await spot();
+        check('brush keys: ] and [ make the spot brush bigger and smaller, a fifth at a time, the Size slider with it', s1.size === 2.4 && s1.slider === 2.4 && s2.size < 2 && s2.size > 1.5, JSON.stringify([s0, s1, s2]));
+        await page.keyboard.press('Shift+BracketLeft');
+        const s3 = await spot();
+        await page.keyboard.press('Shift+BracketRight');
+        await page.keyboard.press('Shift+BracketRight');
+        const s4 = await spot();
+        check('brush keys: Shift+[ softer, Shift+] harder (its Feather)', s3.soft > 40 && s4.soft < s3.soft && s4.soft < 40, JSON.stringify([s3, s4]));
+        // Alt + wheel sizes it, and the photo stays put; the wheel alone doesn't
+        await page.keyboard.down('Alt');
+        for (let i = 0; i < 3; i++) await page.mouse.wheel(0, -100);
+        await page.keyboard.up('Alt');
+        await page.waitForTimeout(80);
+        const s5 = await spot();
+        await page.mouse.wheel(0, -100);
+        await page.waitForTimeout(80);
+        const s6 = await spot();
+        check('brush keys: Alt+wheel sizes the brush under the pointer, nothing moves or zooms; the wheel alone leaves it', s5.size > s4.size * 1.3 && s5.view === s4.view && s6.size === s5.size, JSON.stringify([s4, s5, s6]));
+        // Alt + right-drag: right for bigger, down for softer, the ring
+        // showing as it goes; no spot, no menu
+        await page.keyboard.down('Alt');
+        await page.mouse.down({ button: 'right' });
+        await page.mouse.move(c.x + 60, c.y + 40, { steps: 5 });
+        const mid = await spot();
+        await page.mouse.up({ button: 'right' });
+        await page.keyboard.up('Alt');
+        await page.waitForTimeout(80);
+        const s7 = await spot();
+        check('brush keys: Alt+right-drag sizes it (sideways) and softens it (down), the ring showing where it started', s7.size > s6.size * 1.3 && s7.soft > s6.soft && mid.ring && !s7.ring, JSON.stringify([s6, mid, s7]));
+        check('brush keys: the drag makes no spot and opens no menu', s7.spots === s0.spots && !s7.menu, JSON.stringify(s7));
+        // A mask's brush: the same keys
+        const mask = () => page.evaluate(() => ({ size: AdjustMasks.brush.size, soft: AdjustMasks.brush.feather, slider: +document.getElementById('adj-brush-size').value }));
+        await page.evaluate(async () => {
+            document.getElementById('adj-spots-sec').open = false;
+            Adjust.showPane('masks');
+            document.getElementById('adj-masks-sec').open = true;
+            await sleep(30);
+            document.querySelector('[data-add-mask="brush"]').click();
+            await sleep(30);
+        });
+        await page.mouse.move(c.x + 5, c.y + 5);
+        const m0 = await mask();
+        await page.keyboard.press('BracketRight');
+        await page.keyboard.press('Shift+BracketRight');
+        const m1 = await mask();
+        await page.keyboard.down('Alt');
+        await page.mouse.wheel(0, 100);
+        await page.keyboard.up('Alt');
+        await page.waitForTimeout(80);
+        const m2 = await mask();
+        check('brush keys: a mask\'s brush has the same keys: ] bigger, Shift+] harder, Alt+wheel smaller', Math.abs(m1.size - m0.size * 1.2) < 0.11 && m1.soft < m0.soft && m2.size < m1.size, JSON.stringify([m0, m1, m2]));
+        // Listed: the shortcuts, and the Size slider's hint
+        const listed = await page.evaluate(() => [
+            ['adjust.brushSmaller', 'adjust.brushBigger', 'adjust.brushSofter', 'adjust.brushHarder'].map(id => (app.keyBindings[id] || []).join()).join(' '),
+            /\(\[ or \]\)$/.test(document.querySelector('label[for="adj-spot-size"]').title), /Alt \+ scroll/.test(document.querySelector('label[for="adj-brush-size"]').title)
+        ]);
+        check('brush keys: in the shortcuts list, and the Size sliders\' hints say them', listed[0] === '[ ] Shift+[ Shift+]' && listed[1] && listed[2], JSON.stringify(listed));
+        check('brush keys: no JS errors', issues.errors.length === 0, issues.errors.join('; '));
+        await page.close();
+    }
+
     // ---- Sync: one photo's settings onto the rest (adjust-sync.js) ----
     // ---- Zoom in Adjust ----
     if (wanted('zoom')) {
