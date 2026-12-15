@@ -14,8 +14,9 @@
 //     fixed to the picture), watercolour (pooled at its edges), the mixer
 //     (blends with what it goes over). A pen's tilt lays the round on its
 //     side. ⋯ → Brushes saves a brush and its settings as a preset
-//     The wheel sizes them, [ and ] too (Ctrl+wheel zooms), showing the
-//     brush as it'll paint and its size; Shift-click paints straight on
+//     [ and ] size them (Shift: the hardness), and so does Alt + the wheel
+//     (the plain wheel zooms, as with any tool), showing the brush as it'll
+//     paint and its size; Shift-click paints straight on
 //     from where the last stroke ended; a pen's pressure sizes them.
 //     QuickShape: hold still at the end of a stroke (not the spray) and it
 //     becomes a clean line, arc, circle or ellipse, rectangle or square;
@@ -31,13 +32,14 @@
 //     keeps lines to 45° and shapes square
 //   Text (T): click, type, Ctrl+Enter (or a click elsewhere) puts it down
 //   Picker (I): the colour under it, with a loupe (Alt held with any brush
-//   does too). Alt + right-drag sizes a brush and sets its hardness
+//   does too). Alt + right-drag (on a Mac, Ctrl+Option + drag) sizes a
+//   brush sideways and sets its hardness up and down. The same keys as
+//   Adjust's brushes, for every brush here: heal, clone, dodge and the rest
 //   Crop (C, or ⋯ → Image): drag the frame's edges in to crop, or out past
 //     the picture to make the canvas bigger (what's added is the background
 //     colour); Enter crops. Image ▸ Canvas size… adds round all sides
-//   Hand (H, or hold Space): move about; the wheel zooms (with a brush,
-//     Ctrl+wheel; on a Mac's trackpad, two fingers move about and a pinch
-//     zooms)
+//   Hand (H, or hold Space): move about; the wheel zooms, with any tool
+//     (on a Mac's trackpad, two fingers move about and a pinch zooms)
 //
 // Sizes (the brush, lines, text) are the photo's own pixels, kept the
 // same part of the photo from one photo to the next: a brush a tenth of
@@ -421,23 +423,26 @@ const PaintEditor = {
         for (const type of ['keydown', 'keyup']) window.addEventListener(type, (e) => {
             if (e.key !== 'Alt' || !this.isOpen) return;
             const on = type === 'keydown';
+            if (!on && this.altSized) { this.altSized = false; this.cursor(); }
             if (on === !!this.alt) return;
             this.alt = on;
             if (on) e.preventDefault(); // not the window's menu bar
             this.cursor();
             this.renderSoon();
         }, true);
-        window.addEventListener('blur', () => { if (this.alt) { this.alt = false; this.cursor(); this.renderSoon(); } });
+        window.addEventListener('blur', () => { if (this.alt) { this.alt = this.altSized = false; this.cursor(); this.renderSoon(); } });
         st.addEventListener('wheel', (e) => {
             if (!this.ready) return;
             e.preventDefault();
             const r = this.canvas.getBoundingClientRect();
             const trackpad = Host.mac() && Wheel.kind(e) === 'trackpad';
-            // With a brush, the wheel sizes it (on a Mac's trackpad, Alt and
-            // two fingers); Ctrl+wheel, or a pinch, zooms
-            if (this.isBrush() && !e.ctrlKey && !e.metaKey && (!trackpad || e.altKey) && !this.drag) {
+            // With a brush, Alt + the wheel (or two fingers) sizes it, as in
+            // Adjust; the plain wheel zooms, and moves about on a trackpad
+            if (this.isBrush() && e.altKey && !e.ctrlKey && !e.metaKey && !this.drag) {
                 const px = Wheel.pixels(e);
                 this.nudgeSize(Math.exp(-(px.y || px.x) * 0.0015));
+                // (Alt held for this isn't the colour picker)
+                if (!this.altSized) { this.altSized = true; this.cursor(); }
                 return;
             }
             // On a Mac (wheel.js): two fingers move about, a pinch zooms
@@ -1158,6 +1163,20 @@ const PaintEditor = {
         this.flashSize();
     },
 
+    // The keys for a brush's size and hardness, in this system's words
+    // (the same as Adjust's brushes)
+    sizeTip() {
+        return Host.mac()
+            ? '[ and ] size it, or Option + scroll over the photo, or Ctrl+Option + drag sideways'
+            : '[ and ] size it, or Alt + the wheel over the photo, or Alt + right-drag sideways';
+    },
+
+    hardnessTip() {
+        return Host.mac()
+            ? 'Shift+[ and Shift+] soften and harden it, or Ctrl+Option + drag up and down'
+            : 'Shift+[ and Shift+] soften and harden it, or Alt + right-drag up and down';
+    },
+
     // Shift+[ and Shift+]: the hardness, a quarter at a time (tools that
     // have it)
     nudgeHardness(dir) {
@@ -1320,11 +1339,9 @@ const PaintEditor = {
             if (k === 'fillWhat') choose('Fill', 'fillWhat', [['match', 'Matching color'], ['layer', 'Whole layer']]).querySelector('select').addEventListener('change', () => this.buildOptions());
             if (k === 'size') {
                 // (Said on hover, not along the top: the bar stays one line)
-                num('Size', 'size', 1, this.sizeMax(), 1, true).title = Host.keys(this.tool === 'spray'
-                    ? 'The wheel over the photo sizes it, [ and ] too (Ctrl+wheel zooms)'
-                    : 'The wheel over the photo sizes it, [ and ] too (Ctrl+wheel zooms). Shift-click paints a straight line on from the last stroke');
+                num('Size', 'size', 1, this.sizeMax(), 1, true).title = this.sizeTip() + (this.tool === 'spray' ? '' : '. Shift-click paints a straight line on from the last stroke');
             }
-            if (k === 'hardness') num('Hardness', 'hardness', 0, 100);
+            if (k === 'hardness') num('Hardness', 'hardness', 0, 100).title = this.hardnessTip();
             if (k === 'opacity') num('Opacity', 'opacity', 1, 100);
             if (k === 'flow') num('Flow', 'flow', 1, 100);
             if (k === 'density') num('Density', 'density', 1, 100);
@@ -1868,8 +1885,9 @@ const PaintEditor = {
         // A fresh press: only an Alt+right-drag from here on holds back the
         // menu, not one that ended without a right-click after it
         this._sized = false;
-        // Alt + right-drag: the brush's size sideways, its hardness up and down
-        if (e.button === 2 && e.altKey && this.isBrush()) {
+        // Alt + right-drag (on a Mac, Ctrl+Option + drag too): the brush's
+        // size sideways, its hardness up and down
+        if (this.isBrush() && e.altKey && (e.button === 2 || (e.button === 0 && e.ctrlKey && Host.mac()))) {
             e.preventDefault();
             try { this.stage.setPointerCapture(e.pointerId); } catch (err) { /* not a live pointer */ }
             const p = this.point(e);
@@ -2006,7 +2024,7 @@ const PaintEditor = {
     SHAPES: ['line', 'arrow', 'rect', 'roundrect', 'ellipse', 'polygon'],
 
     picking() {
-        if (this.space || (this.drag && this.drag.kind === 'size')) return false;
+        if (this.space || this.altSized || (this.drag && this.drag.kind === 'size')) return false;
         return this.tool === 'picker' || (!!this.alt && this.PICKS.includes(this.tool));
     },
 
