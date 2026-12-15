@@ -12,8 +12,26 @@ static class Places
     // Counting stops here: "1,000+ photos" is enough to tell
     const int CountLimit = 1000;
 
-    // Media, Blank, Open: a disc's (WithDiscs)
-    public sealed record Drive(string Path, string Name, string Kind, string? Label, long Total, long Free, string? Media = null, bool Blank = false, bool Open = false);
+    // Media, Blank, Open: a disc's (WithDiscs). Flash: a USB stick or a
+    // memory card (removable media; a hard drive plugged in by USB is
+    // Fixed), and Id the volume's own (its GUID path, the same whatever
+    // letter it gets): what's opened from one isn't kept in Recent unless
+    // that drive is ticked to be (app/places.js: flashOf)
+    public sealed record Drive(string Path, string Name, string Kind, string? Label, long Total, long Free, string? Media = null, bool Blank = false, bool Open = false, bool Flash = false, string? Id = null);
+
+    [System.Runtime.InteropServices.DllImport("kernel32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode, SetLastError = true)]
+    static extern bool GetVolumeNameForVolumeMountPoint(string mountPoint, System.Text.StringBuilder volumeName, int length);
+
+    // "\\?\Volume{…}\" for "E:\", or null
+    static string? VolumeId(string root)
+    {
+        try
+        {
+            var name = new System.Text.StringBuilder(64);
+            return GetVolumeNameForVolumeMountPoint(root, name, name.Capacity) ? name.ToString() : null;
+        }
+        catch (Exception) { return null; }
+    }
 
     public static List<Drive> Drives()
     {
@@ -47,7 +65,8 @@ static class Places
                     "cd" => "CD drive",
                     _ => "Local disk"
                 }) + $" ({letter})";
-                list.Add(new Drive(d.Name, name, kind, label, d.TotalSize, d.AvailableFreeSpace));
+                var flash = kind == "usb";
+                list.Add(new Drive(d.Name, name, kind, label, d.TotalSize, d.AvailableFreeSpace, Flash: flash, Id: flash ? VolumeId(d.Name) : null));
             }
             catch (IOException) { /* went away while looking */ }
             catch (UnauthorizedAccessException) { }

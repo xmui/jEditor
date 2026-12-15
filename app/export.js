@@ -65,6 +65,8 @@ const Export = {
             else if (act === 'save-preset') this.savePreset();
             else if (act === 'drop-preset') this.dropPreset();
             else if (act === 'preview') { this.preview = !this.preview; this.remember({ preview: this.preview }); this.render(); }
+            else if (act === 'where-choose') this.chooseWhere();
+            else if (act === 'where-new') this.newWhere();
         });
         this.el('ex-go').addEventListener('click', () => this.go());
         // A drive plugged in or taken out while it's open
@@ -100,7 +102,7 @@ const Export = {
     // { path, files, tab, drive, where }: the project (its path, in an app),
     // the photos chosen (Copies starts with them), the tab, a drive (or a
     // disc's drive) to pick, where Copies go ('drive:' + a drive's path)
-    async open({ path = Host.has('places') ? Places.current() : null, files = null, tab = null, drive = null, where = null } = {}) {
+    async open({ path = Host.has('places') ? Places.current() : null, files = null, tab = null, drive = null, where = null, sheet = null } = {}) {
         const app = this.app;
         if (!app.dirHandle && !path) {
             app.showToast('Open a project first', 3000);
@@ -108,9 +110,12 @@ const Export = {
         }
         this.path = path || null;
         this.files = files && files.length ? files.filter(Boolean) : null;
+        this.sheet = sheet; // Export to a drive (openDrive), or the window's tabs
         this.open_ = new Set();
         const saved = this.saved();
         this.which = this.files ? 'selected' : 'all';
+        // Onto a drive: the selection when there is one, never more unless asked
+        this.usbWhat = this.files ? 'selected' : 'all';
         this.loadCopies(saved);
         Codec.ready().then(ok => { this.codecs = ok; if (this.isOpen() && this.tab === 'copies') this.render(); });
         this.where = where || (saved.where === 'project' || !saved.where ? 'project' : saved.where);
@@ -142,8 +147,9 @@ const Export = {
 
     close() {
         this.el('export-panel').classList.add('hidden');
-        this.el('export-panel').classList.remove('ex-wide');
+        this.el('export-panel').classList.remove('ex-wide', 'ex-sheet');
         this.files = null;
+        this.sheet = null;
     },
 
     show(tab) {
@@ -209,6 +215,8 @@ const Export = {
 
     render() {
         if (!this.isOpen()) return;
+        if (this.sheet) return this.renderSheet();
+        this.el('export-panel').classList.remove('ex-sheet');
         const tabs = this.tabs();
         if (!tabs.some(t => t[0] === this.tab)) this.tab = tabs[0][0];
         this.el('ex-tabs').innerHTML = tabs.map(([t, label]) =>
@@ -241,14 +249,25 @@ const Export = {
 
     usbBody() {
         const drives = this.usb();
-        const bytes = this.projectBytes();
+        // Photos selected: just them (copied, as they are on disk), unless
+        // the whole project is asked for. The rest are never touched
+        const sel = this.files && this.usbWhat === 'selected' ? this.files : null;
+        const bytes = sel ? sel.reduce((n, f) => n + (f.size || 0), 0) : this.projectBytes();
         const need = bytes ? Math.ceil(bytes * 1.02) + 8 * 1024 * 1024 : 0;
-        const n = this.app.files.length;
+        const n = sel ? sel.length : this.app.files.length;
         if (drives.length && !drives.some(d => Places.key(d.path) === Places.key(this.drive || ''))) {
             // The one with the most room, to start with
             this.drive = drives.slice().sort((a, b) => (b.free || 0) - (a.free || 0))[0].path;
         }
-        let html = `<p class="ex-lead">Copies ${this.esc(this.name())}${bytes ? ` (${n.toLocaleString()} photos, ${this.fmt(bytes)})` : ''} onto a USB drive or memory card, as it is on disk.</p>`;
+        let html = sel
+            ? `<p class="ex-lead">Exports the ${n === 1 ? 'selected photo' : `${n.toLocaleString()} selected photos`}${bytes ? ` (${this.fmt(bytes)})` : ''} onto a USB drive or memory card: next, where on it. The other photos aren't copied, and nothing in the project changes.</p>`
+            : `<p class="ex-lead">Copies ${this.esc(this.name())}${bytes ? ` (${n.toLocaleString()} photos, ${this.fmt(bytes)})` : ''} onto a USB drive or memory card, as a folder of that name, as it is on disk: next, where on it.</p>`;
+        if (this.files) {
+            const k = this.files.length;
+            html += '<div class="ex-row" role="radiogroup" aria-label="What to copy">' +
+                `<label class="ex-check"><input type="radio" name="ex-usb-what" value="selected"${sel ? ' checked' : ''}> ${k === 1 ? 'The selected photo' : `The ${k.toLocaleString()} selected photos`}</label>` +
+                `<label class="ex-check"><input type="radio" name="ex-usb-what" value="all"${sel ? '' : ' checked'}> All of ${this.esc(this.name())}</label></div>`;
+        }
         if (!drives.length) {
             html += '<div class="ex-empty">Plug in a USB drive or a memory card: it shows up here.</div>';
             return { html, ready: false, go: 'Copy' };
@@ -263,17 +282,13 @@ const Export = {
             });
         }
         html += '</div>';
-        html += this.ejectBox();
-        // Its flags and kept edits: on this computer only, unless asked for
-        html += `<label class="ex-check"><input type="checkbox" id="ex-with-data"${this.withData ? ' checked' : ''}> Take its flags and edits too, for jEditor on another computer</label>`;
+        // (where on it, Eject when done and its flags and edits: the sheet, next)
         const d = drives.find(x => Places.key(x.path) === Places.key(this.drive));
         const fits = !(need && d && d.free && need > d.free);
-        const kept = Edits.count();
         return {
             html, ready: !!d && fits,
-            go: d ? `Copy to ${d.name}` : 'Copy',
-            note: d && !fits ? `${this.name()} needs ${this.fmt(need)}; ${d.name} has ${this.fmt(d.free)} free.`
-                : kept && !this.withData ? `${kept.toLocaleString()} photo${kept === 1 ? ' has' : 's have'} edits kept in jEditor: copied without them.` : ''
+            go: d ? `Export to ${d.name}…` : 'Export…',
+            note: d && !fits ? `${sel ? 'They need' : `${this.name()} needs`} ${this.fmt(need)}; ${d.name} has ${this.fmt(d.free)} free.` : ''
         };
     },
 
@@ -606,7 +621,7 @@ const Export = {
     secBody(k, { formats, starred, edited }) {
         const sel = (id, label, opts, v) => `<label class="ex-row"><span>${label}</span><select id="${id}" class="field">` +
             opts.map(([x, l]) => `<option value="${x}"${String(x) === String(v) ? ' selected' : ''}>${this.esc(l)}</option>`).join('') + '</select></label>';
-        const pill = (key, label, title) => `<button type="button" class="btn secondary ex-pill" data-act="pill" data-pill="${key}" aria-haspopup="menu" title="${title}">${this.esc(label)}<svg class="i sm" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button>`;
+        const pill = (key, label, title) => `<button type="button" class="btn secondary ex-pill" data-act="pill" data-pill="${key}" aria-haspopup="menu" title="${title}"><span>${this.esc(label)}</span><svg class="i sm" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button>`;
         if (k === 'which') {
             const files = this.app.files;
             const opt = (v, label) => `<label class="ex-opt"><input type="radio" name="ex-which" value="${v}"${this.which === v ? ' checked' : ''}> ${this.esc(label)}</label>`;
@@ -792,6 +807,7 @@ const Export = {
 
     async changed(t) {
         if (t.name === 'ex-drive') this.drive = t.value;
+        else if (t.name === 'ex-usb-what') this.usbWhat = t.value === 'all' ? 'all' : 'selected';
         else if (t.name === 'ex-burner') { this.burner = t.value; this.erase = false; }
         else if (t.name === 'ex-disc-fmt') { this.discFmt = t.value; this.remember({ discFmt: t.value }); }
         else if (t.id === 'ex-erase') this.erase = t.checked;
@@ -872,14 +888,206 @@ const Export = {
         } catch (e) { return null; }
     },
 
+    // ---- Export to a drive (the sheet) ----
+    //
+    // Photos selected, or a folder (the project, or a folder of it), onto a
+    // USB drive or card, put where you say: Where is the top of the drive to
+    // start with, or the last folder used on that drive; Choose… picks
+    // another on it, New folder makes one there and goes into it. Photos go
+    // straight into that folder, never into one jEditor names for them (an
+    // export of a few photos put them in a folder named after the project:
+    // the owner's "edits"); a folder goes in as itself, named as it is, with
+    // what's inside as it is. Copies' settings (naming, format, size, what
+    // it carries) are its sections, folded as in the window. Names taken
+    // follow Existing files (photos) or keep both (a folder: "Italy 2024
+    // (2)"); nothing is written over without asking. Dragging onto a drive
+    // in the sidebar skips this: the top of the drive (folders.js, places.js).
+    SHEET_SECS: ['naming', 'format', 'size', 'meta', 'after'],
+
+    // { drive, files } or { drive, folder (a path) }
+    async openDrive({ drive, files = null, folder = null } = {}) {
+        if (!drive) return;
+        const native = this.native();
+        let dest = drive.path;
+        const last = (this.saved().onDrive || {})[Places.key(drive.path)];
+        if (last && Places.within(last, drive.path)) {
+            const there = await Promise.resolve(native && native.exists ? native.exists([last]) : [false]).catch(() => [false]);
+            if (there && there[0]) dest = last;
+        }
+        const path = folder || (Host.has('places') ? Places.current() : null);
+        await this.open({ path, files, tab: 'copies', where: 'drive:' + drive.path, sheet: { drive, kind: files && files.length ? 'photos' : 'folder', folder: path, dest } });
+    },
+
+    // The drive as it is now (its room), if it's still plugged in
+    sheetDrive() {
+        const d = this.sheet.drive;
+        return this.usb().find(x => Places.key(x.path) === Places.key(d.path)) || (Places.drives ? null : d);
+    },
+
+    // "USB drive (E:) › Photos › 2024"
+    destLabel() {
+        const s = this.sheet, d = s.drive;
+        const root = d.path.replace(/[\\/]+$/, ''), at = s.dest.replace(/[\\/]+$/, '');
+        const rel = at.length > root.length ? at.slice(root.length).split(/[\\/]/).filter(Boolean) : [];
+        return [d.name, ...rel].join(' › ');
+    },
+
+    // The folder's photos: the project's, a folder of it's, or not known
+    folderCount() {
+        const s = this.sheet, app = this.app;
+        const proj = Places.current && Places.current();
+        if (!proj || !Places.within(s.folder, proj)) return null;
+        const root = proj.replace(/[\\/]+$/, ''), at = s.folder.replace(/[\\/]+$/, '');
+        const rel = at.length > root.length ? at.slice(root.length).split(/[\\/]/).filter(Boolean).join('/') : '';
+        const files = rel ? app.files.filter(f => (f.relPath || '').toLowerCase().startsWith(rel.toLowerCase() + '/')) : app.files;
+        return { n: files.length, bytes: files.reduce((t, f) => t + (f.size || 0), 0), project: !rel };
+    },
+
+    renderSheet() {
+        const s = this.sheet;
+        const panel = this.el('export-panel');
+        panel.classList.add('ex-sheet');
+        panel.classList.remove('ex-wide');
+        this.el('ex-tabs').classList.add('hidden');
+        this.el('ex-title').textContent = `Export to ${s.drive.name}`;
+        const body = this.el('ex-body');
+        const keep = document.activeElement && body.contains(document.activeElement) ? document.activeElement.id : null;
+        const r = this.sheetBody();
+        const scroll = body.scrollTop;
+        body.innerHTML = r.html;
+        body.scrollTop = scroll;
+        this.ready = r.ready;
+        const go = this.el('ex-go');
+        go.textContent = r.go;
+        go.disabled = !r.ready;
+        this.el('ex-note').textContent = r.note || '';
+        if (keep) { const again = body.querySelector('#' + CSS.escape(keep)); if (again) again.focus(); }
+    },
+
+    sheetBody() {
+        const s = this.sheet;
+        const d = this.sheetDrive();
+        if (!d) return { html: `<div class="ex-empty">${this.esc(s.drive.name)} isn't plugged in any more. Plug it in again, or close this.</div>`, ready: false, go: 'Export' };
+        const photos = s.kind === 'photos';
+        let what, bytes = 0;
+        if (photos) {
+            const n = this.files.length;
+            bytes = this.files.reduce((t, f) => t + (f.size || 0), 0);
+            what = `${n.toLocaleString()} photo${n === 1 ? '' : 's'}`;
+        } else {
+            const c = this.folderCount();
+            if (c) bytes = c.bytes;
+            what = `Folder “${Places.baseName(s.folder)}”${c ? ` (${c.n.toLocaleString()} photo${c.n === 1 ? '' : 's'})` : ''}`;
+        }
+        const need = bytes && (!photos || (this.format === 'same' && !this.size)) ? Math.ceil(bytes * 1.02) + 8 * 1024 * 1024 : 0;
+        const fits = !(need && d.free && need > d.free);
+        let html = `<p class="ex-lead ex-what"><b>${this.esc(what)}</b>${bytes ? `, about ${this.fmt(bytes)}` : ''}</p>`;
+        html += `<div class="ex-row ex-where-row"><span>Where</span><span class="ex-where" title="${this.esc(s.dest)}">${this.esc(this.destLabel())}</span>` +
+            '<span class="ex-where-acts"><button type="button" class="btn secondary sm" data-act="where-choose" title="Another folder on the drive">Choose…</button>' +
+            '<button type="button" class="btn secondary sm" data-act="where-new" title="A new folder here, to export into">New folder</button></span></div>';
+        if (photos) {
+            const sel = `<label class="ex-row"><span>Existing files</span><select id="ex-clash" class="field">` +
+                this.CLASHES.map(([x, l]) => `<option value="${x}"${x === this.clash ? ' selected' : ''}>${this.esc(l)}</option>`).join('') + '</select></label>';
+            html += sel;
+            const formats = this.FORMATS.filter(([v]) => this.codecs !== false || !Codec.of('x.' + v));
+            const ctx = { n: this.files.length, starred: 0, edited: 0, formats };
+            const chev = '<svg class="i sm ex-chev" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg>';
+            html += '<div class="ex-secs">';
+            for (const [k, label] of this.SECS) {
+                if (!this.SHEET_SECS.includes(k)) continue;
+                const open = this.open_.has(k);
+                html += `<div class="ex-sec${open ? ' open' : ''}"><button type="button" class="ex-sec-head" data-act="sec" data-sec="${k}" aria-expanded="${open}">${chev}<b>${label}</b><em>${open ? '' : this.esc(this.says(k, ctx))}</em></button>` +
+                    (open ? `<div class="ex-sec-body">${this.secBody(k, ctx)}</div>` : '') + '</div>';
+            }
+            html += '</div>';
+        } else {
+            html += this.ejectBox();
+            const c = this.folderCount();
+            if (c && c.project) html += `<label class="ex-check"><input type="checkbox" id="ex-with-data"${this.withData ? ' checked' : ''}> Take its flags and edits too, for jEditor on another computer</label>`;
+        }
+        const problem = photos ? this.patternProblem() : null;
+        const into = this.destLabel();
+        const note = !fits ? `It needs about ${this.fmt(need)}; ${d.name} has ${this.fmt(d.free)} free.`
+            : problem ? problem
+            : photos ? `Into ${into}. The originals aren't changed.`
+            : `Into ${into}, as a folder named “${Places.baseName(s.folder)}”, as it is on disk. A folder there with that name is kept: this one goes beside it.`;
+        return { html, ready: fits && !problem, go: `Export to ${d.name}`, note };
+    },
+
+    // Choose…: another folder on the drive
+    async chooseWhere() {
+        const s = this.sheet, native = this.native();
+        if (!s || !native) return;
+        const path = await native.pickPath(`Export to ${s.drive.name}`, s.dest).catch(() => null);
+        if (!path || !this.sheet) return;
+        if (!Places.within(path, s.drive.path)) {
+            UI.alert({ title: `Choose a folder on ${s.drive.name}`, message: `That folder isn't on ${s.drive.name}. To export somewhere else, use Export → Copies.` });
+            return;
+        }
+        s.dest = path;
+        this.render();
+    },
+
+    // New folder: made where it's going now, and gone into
+    async newWhere() {
+        const s = this.sheet, native = this.native();
+        if (!s || !native) return;
+        const name = await UI.prompt({ title: 'New folder', message: `In ${this.destLabel()}`, input: { label: 'Name', value: '' }, ok: 'Make' });
+        if (!this.sheet || name === null || name === undefined) return;
+        const n = String(name).trim();
+        const problem = Places.nameProblem(n, '');
+        if (problem) { UI.alert({ title: 'Couldn\'t make the folder', message: problem }); return; }
+        try {
+            const here = await native.folderHandle(s.dest);
+            const taken = await here.getDirectoryHandle(n).then(() => true, () => false);
+            if (taken) { UI.alert({ title: `There's already a folder called “${n}” here`, message: 'Choose… goes into it, or give the new one another name.' }); return; }
+            await here.getDirectoryHandle(n, { create: true });
+        } catch (e) {
+            UI.alert({ title: 'Couldn\'t make the folder', message: e.message });
+            return;
+        }
+        s.dest = s.dest.replace(/[\\/]+$/, '') + Places.sep(s.dest) + n;
+        this.render();
+    },
+
+    async goDrive() {
+        const s = this.sheet, app = this.app;
+        const d = this.sheetDrive();
+        if (!d) return;
+        // Remembered for this drive: Where starts there next time
+        this.remember({ onDrive: { ...(this.saved().onDrive || {}), [Places.key(d.path)]: s.dest } });
+        const eject = this.eject;
+        if (s.kind === 'photos') {
+            let dir;
+            try {
+                dir = await this.native().folderHandle(s.dest);
+            } catch (e) {
+                UI.alert({ title: 'Couldn\'t export there', message: e.message });
+                return;
+            }
+            const list = this.files.slice();
+            const opts = { maxEdge: this.size || 0, dir, where: this.destLabel(), format: this.format, quality: this.quality, meta: this.meta, colour: this.colour,
+                pattern: this.pattern, project: this.name(), clash: this.clash };
+            this.close();
+            const r = await app.exportCopies(list, opts);
+            if (eject && r && r.done && !r.failed) await Places.eject(d.path, d.name);
+        } else {
+            const folder = s.folder, dest = s.dest, withData = this.withData;
+            this.close();
+            await Places.copyToDrive(folder, { drive: d, eject, withData, into: dest });
+        }
+    },
+
     async go() {
         if (!this.ready) return;
         const app = this.app;
+        if (this.sheet) return this.goDrive();
         if (this.tab === 'usb') {
+            // On to where on the drive (the sheet): the photos selected, or
+            // the project as a folder
             const drive = this.usb().find(d => Places.key(d.path) === Places.key(this.drive));
-            const path = this.path;
-            this.close();
-            if (drive) await Places.copyToDrive(path, { drive, eject: this.eject, withData: this.withData });
+            const sel = this.files && this.usbWhat === 'selected' ? this.files : null;
+            if (drive) await this.openDrive({ drive, files: sel, folder: sel ? null : this.path });
         } else if (this.tab === 'disc') {
             const pick = Array.isArray(this.burnerList) && this.burnerList.find(x => x.id === this.burner);
             const files = this.burnFiles && this.burnFiles.files;

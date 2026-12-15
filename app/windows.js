@@ -25,6 +25,7 @@ const Windows = {
             }
         });
         this.initDrop();
+        this.initNativeDrag();
     },
 
     newWindow(path) {
@@ -88,8 +89,38 @@ const Windows = {
     // ---- Photos from another window ----
 
     foreign(e) {
-        return !Folders.dragging && this.app.dirHandle && !this.app.fixedFiles &&
-            e.dataTransfer && [...e.dataTransfer.types].includes(this.TYPE);
+        if (Folders.dragging || !this.app.dirHandle || this.app.fixedFiles || !e.dataTransfer) return false;
+        const types = [...e.dataTransfer.types];
+        return types.includes(this.TYPE) || (!!this.nativeDrag && types.includes('Files'));
+    },
+
+    // Photos another window handed to the app as files (Folders.dragOut):
+    // the app tells every window their paths, so a drop here takes them as
+    // photos, as a drag between windows always has. { paths, names, at }
+    nativeDrag: null,
+
+    // The files dropped are those photos (by name: a drop doesn't tell its
+    // paths at once), from a drag started not long ago
+    nativeOurs(e) {
+        const n = this.nativeDrag;
+        if (!n || !e.dataTransfer) return false;
+        const names = [...(e.dataTransfer.files || [])].map(f => f.name);
+        return Date.now() - n.at < 10 * 60000 && names.length === n.names.length && names.every((x, i) => x === n.names[i]);
+    },
+
+    initNativeDrag() {
+        const base = (p) => String(p).split(/[\\/]/).pop();
+        addEventListener('jeditor-photo-drag', (e) => {
+            const paths = (e.detail && e.detail.paths) || [];
+            this.nativeDrag = paths.length ? { paths, names: paths.map(base), at: Date.now() } : null;
+        });
+        const clear = () => { this.nativeDrag = null; };
+        addEventListener('jeditor-photo-drag-end', clear);
+        // (the Mac and Linux apps don't say when it's over: the pointer here
+        // again with no button held, or this window chosen, is after it)
+        addEventListener('pointermove', (e) => { if (this.nativeDrag && !(e.buttons & 1)) clear(); }, true);
+        addEventListener('pointerdown', clear, true);
+        addEventListener('focus', clear, true);
     },
 
     // A folder row or folder tile → its folder; elsewhere in the grid → the
@@ -108,16 +139,28 @@ const Windows = {
             const copy = e.ctrlKey || e.altKey;
             Folders.setDropTarget(t && t.el, copy);
             e.preventDefault();
-            e.dataTransfer.dropEffect = t ? (copy ? 'copy' : 'move') : 'none';
+            // (a drag handed to the app allows copying only: moved or not is ours to say)
+            const handed = !![...e.dataTransfer.types].includes('Files');
+            e.dataTransfer.dropEffect = t ? (copy || handed ? 'copy' : 'move') : 'none';
         }, true);
         document.addEventListener('drop', (e) => {
             if (!this.foreign(e)) return;
+            let paths = [];
+            if ([...e.dataTransfer.types].includes(this.TYPE)) {
+                try { paths = JSON.parse(e.dataTransfer.getData(this.TYPE) || '[]'); } catch (err) { /* not ours */ }
+            } else if (this.nativeOurs(e)) {
+                paths = this.nativeDrag.paths;
+            } else {
+                // Files from somewhere else after all: the page's, as any others
+                this.nativeDrag = null;
+                Folders.setDropTarget(null);
+                return;
+            }
+            this.nativeDrag = null;
             e.preventDefault();
             e.stopPropagation();
             Folders.setDropTarget(null);
             const t = this.target(e);
-            let paths = [];
-            try { paths = JSON.parse(e.dataTransfer.getData(this.TYPE) || '[]'); } catch (err) { /* not ours */ }
             if (t && paths.length) this.receive(paths, t.folder, e.ctrlKey || e.altKey);
         }, true);
         document.addEventListener('dragleave', (e) => {

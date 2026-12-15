@@ -78,7 +78,7 @@ const FAKE_NATIVE = `
     const tokens = new Map();
     window.JEditorNative = {
         platform: 'windows',
-        features: ['recycle', 'reveal', 'places', 'windows', 'scan', 'camera', 'backdrop', 'log', 'updates', 'burn'],
+        features: ['recycle', 'reveal', 'places', 'flashDrives', 'windows', 'scan', 'camera', 'backdrop', 'log', 'updates', 'burn'],
         async dataDir() { window.__calls.push('dataDir'); return sub('appdata'); },
         async folderPath(handle) {
             if (window.__unknownPath) return null;
@@ -548,6 +548,38 @@ async function newPage(context, baseUrl, host = null) {
         check('Clean up talks about the project, not .jeditor', /Clean up this project/.test(r.dialog) && !/\.jeditor/.test(r.dialog), r.dialog.slice(0, 160));
         check('Clean up removes the order\'s stored folder', r.afterNames.length === 1 && r.afterNames[0].startsWith('Other-') && r.flagsGone, r.afterNames.join());
         check('clean up suite: no JS errors', errors.length === 0, errors.join('; '));
+        await context.close();
+    }
+
+    console.log('native: Home\'s stacks keep their pictures, on disk too');
+    {
+        const context = await browser.newContext();
+        const { page, errors } = await newPage(context, baseUrl);
+        const r = await page.evaluate(async () => {
+            const out = {};
+            const dir = await makeOrder('Stacked', 4);
+            await openOrder(dir);
+            const rec = async () => (await Recents.list()).find(x => x.name === 'Stacked');
+            await wait(async () => { const x = await rec(); return x && x.thumbs && x.thumbs.length === 4; }, 20000);
+            const x = await rec();
+            out.kept = !!(x && x.thumbs && x.thumbs.length === 4 && x.path);
+            // (written just after the page's own storage)
+            await wait(async () => { const st = await store(); return !!st && await has(st, 'cache', 'home', '3.jpg'); }, 5000);
+            const st = await store();
+            out.onDisk = !!st && await has(st, 'cache', 'home', '0.jpg') && await has(st, 'cache', 'home', '3.jpg');
+            // The page's storage loses them (cleared, or Recent back from
+            // recent.json): Home gets them back from disk
+            await Recents.tx('readwrite', s => s.put({ ...x, thumbs: [] }));
+            Recents._lookedFor = null;
+            await Recents.render();
+            await wait(async () => { const y = await rec(); return y && y.thumbs && y.thumbs.length === 4; }, 10000);
+            await wait(() => document.querySelectorAll('#recent-list .stack .recent-print img').length >= 4, 5000);
+            out.back = ((await rec()).thumbs || []).length === 4 && document.querySelectorAll('#recent-list .stack .recent-print img').length >= 4;
+            return out;
+        });
+        check('Home: a project\'s stack keeps its four pictures, in the app\'s storage too', r.kept && r.onDisk, JSON.stringify(r));
+        check('Home: pictures the page lost come back from disk', r.back, JSON.stringify(r));
+        check('Home stacks suite: no JS errors', errors.length === 0, errors.join('; '));
         await context.close();
     }
 
@@ -1080,6 +1112,10 @@ async function newPage(context, baseUrl, host = null) {
             $('scan-setup-pick').value = 'Reprints';
             $('scan-setup-pick').dispatchEvent(new Event('change'));
             out.applied = $('scan-bright').value;
+            // (Keep this area off: Scan more previews again; kept areas are
+            // in their own section below)
+            $('scan-pv-keep').checked = false;
+            $('scan-pv-keep').dispatchEvent(new Event('change'));
             $('scan-go').click();
             await wait(() => $('scan-panel').dataset.state === 'done');
             out.req = window.__scanReq;
@@ -1156,6 +1192,91 @@ async function newPage(context, baseUrl, host = null) {
         check('Scan whole glass scans the whole glass as one photo, with no preview', rw.req.source === 'glass' && JSON.stringify(rw.req.crops) === '[{"x":0,"y":0,"w":1,"h":1,"angle":0,"turn":0}]'
             && rw.req.bed[0] > 8 && rw.req.dpi === 1200 && !rw.req.previewed && rw.state === 'done', JSON.stringify(rw));
         check('preview suite: no JS errors', errors.length === 0, errors.join('; '));
+        await context.close();
+    }
+
+    console.log('native: Keep this area (scanned again with no preview)');
+    {
+        const context = await browser.newContext();
+        const { page, errors } = await newPage(context, baseUrl);
+        const r = await page.evaluate(async () => {
+            const out = {};
+            const $ = (id) => document.getElementById(id);
+            const shown = (id) => !$(id).classList.contains('hidden') && getComputedStyle($(id)).display !== 'none';
+            const dir = await makeOrder('Kept Order', 2);
+            await openOrder(dir);
+            $('btn-scan').click();
+            await wait(() => !$('scan-device').disabled);
+            $('scan-device').value = 'wia-1';
+            $('scan-device').dispatchEvent(new Event('change'));
+            await wait(() => Scan.caps['wia-1']);
+            out.firstGo = $('scan-go').textContent;
+            out.keptFirst = shown('scan-kept');
+            $('scan-go').click();
+            await wait(() => $('scan-panel').dataset.state === 'preview' && !Scan.waiting && ScanPreview.boxes.length > 0);
+            // On to start with; two of the three prints, one of them tilted
+            out.keepOn = $('scan-pv-keep').checked;
+            $('scan-pv-boxes').querySelectorAll('.pv-x')[2].click();
+            ScanPreview.boxes[1].angle = 3;
+            ScanPreview.changed();
+            $('scan-go').click();
+            await wait(() => $('scan-panel').dataset.state === 'done' && !Scan.running);
+            const first = window.__scanReq;
+            out.firstReq = [first.crops.length, first.crops[1].angle, first.prefix + first.next];
+            const kept = JSON.parse(localStorage.getItem('jeditor.scanArea') || '{}')['wia-1'];
+            out.kept = kept && JSON.stringify(kept.boxes) === JSON.stringify(first.crops) && kept.bedW === 8.5;
+            // After the scan: the kept area as a small outline, and New preview
+            out.doneKept = [shown('scan-kept'), $('scan-kept-bed').querySelectorAll('.scan-kept-box').length, $('scan-kept-text').textContent, $('scan-go').textContent];
+            // Scan more: the same boxes, no preview, the names carry on
+            window.__previewReq = null;
+            window.__scanReq = null;
+            $('scan-go').click();
+            await wait(() => window.__scanReq && $('scan-panel').dataset.state === 'done' && !Scan.running);
+            out.more = [!!window.__previewReq, JSON.stringify(window.__scanReq.crops) === JSON.stringify(first.crops), window.__scanReq.bedW, window.__scanReq.prefix];
+            await wait(() => app.files.some(f => f.name === 'photo6.jpg'));
+            out.files = app.files.map(f => f.name).sort().join();
+            // Back to the settings: Scan (no Preview), with the area shown; at its resolution
+            $('scan-settings').click();
+            out.setup = [$('scan-go').textContent, shown('scan-kept'), shown('scan-help-glass')];
+            $('scan-dpi').value = '300';
+            $('scan-dpi').dispatchEvent(new Event('change'));
+            // Closed and opened again (next time): still kept
+            Scan.close();
+            $('btn-scan').click();
+            await wait(() => !$('scan-device').disabled && Scan.caps['wia-1']);
+            $('scan-device').value = 'wia-1';
+            $('scan-device').dispatchEvent(new Event('change'));
+            out.reopened = [$('scan-go').textContent, shown('scan-kept')];
+            window.__previewReq = null;
+            window.__scanReq = null;
+            $('scan-go').click();
+            await wait(() => window.__scanReq && $('scan-panel').dataset.state === 'done' && !Scan.running);
+            out.again = [!!window.__previewReq, window.__scanReq.crops.length, window.__scanReq.dpi];
+            // New preview: the glass again, with the kept boxes on it to change
+            window.__previewReq = null;
+            $('scan-kept-new').click();
+            await wait(() => $('scan-panel').dataset.state === 'preview' && !Scan.waiting && window.__previewReq && ScanPreview.boxes.length);
+            out.newPreview = [ScanPreview.boxes.length, ScanPreview.boxes[1].angle, shown('scan-kept')];
+            // Keep this area off: forgotten, and it's Preview again
+            $('scan-pv-keep').checked = false;
+            $('scan-pv-keep').dispatchEvent(new Event('change'));
+            $('scan-go').click();
+            await wait(() => $('scan-panel').dataset.state === 'done' && !Scan.running);
+            out.forgot = [!(JSON.parse(localStorage.getItem('jeditor.scanArea') || '{}')['wia-1']), shown('scan-kept')];
+            $('scan-settings').click();
+            out.afterOff = [$('scan-go').textContent, shown('scan-kept')];
+            Scan.close();
+            return out;
+        });
+        check('Keep this area: on to start with, and nothing kept before the first preview', r.keepOn && r.firstGo === 'Preview' && !r.keptFirst, JSON.stringify([r.keepOn, r.firstGo, r.keptFirst]));
+        check('... the boxes scanned are kept for the scanner (tilt too)', r.kept && r.firstReq[0] === 2 && r.firstReq[1] === 3 && r.firstReq[2] === 'photo3', JSON.stringify([r.kept, r.firstReq]));
+        check('... shown after the scan as a small outline of the glass, a box per area', r.doneKept[0] && r.doneKept[1] === 2 && /^2 kept areas/.test(r.doneKept[2]) && r.doneKept[3] === 'Scan more', JSON.stringify(r.doneKept));
+        check('Scan more scans the kept area with no preview; the names carry on', !r.more[0] && r.more[1] && r.more[2] === 8.5 && /photo5\.jpg,photo6\.jpg/.test(r.files), JSON.stringify([r.more, r.files]));
+        check('the settings say Scan 2 photos (not Preview), with the area shown instead of the hint', r.setup[0] === 'Scan 2 photos' && r.setup[1] && !r.setup[2], JSON.stringify(r.setup));
+        check('next time too: kept, scanned with no preview at the resolution chosen', r.reopened[0] === 'Scan 2 photos' && r.reopened[1] && !r.again[0] && r.again[1] === 2 && r.again[2] === 300, JSON.stringify([r.reopened, r.again]));
+        check('New preview previews the glass with the kept boxes on it, to change', r.newPreview[0] === 2 && r.newPreview[1] === 3 && !r.newPreview[2], JSON.stringify(r.newPreview));
+        check('Keep this area off forgets it: Preview again', r.forgot[0] && !r.forgot[1] && r.afterOff[0] === 'Preview' && !r.afterOff[1], JSON.stringify([r.forgot, r.afterOff]));
+        check('keep area suite: no JS errors', errors.length === 0, errors.join('; '));
         await context.close();
     }
 
@@ -1771,6 +1892,68 @@ async function newPage(context, baseUrl, host = null) {
         await context.close();
     }
 
+    console.log('native: flash drives stay out of Recent and Home, unless ticked');
+    {
+        const context = await browser.newContext();
+        const { page, errors } = await newPage(context, baseUrl);
+        const r = await page.evaluate(async () => {
+            const out = {};
+            const BS = String.fromCharCode(92);
+            // E: a USB stick (flash, its volume's id); F: a hard drive plugged in by USB
+            window.__drives = [
+                { path: 'C:' + BS, name: 'Local disk (C:)', kind: 'disk', total: 1e12, free: 5e11 },
+                { path: 'E:' + BS, name: 'USB drive (E:)', kind: 'usb', total: 64e9, free: 1e9, flash: true, id: 'vol-stick' },
+                { path: 'F:' + BS, name: 'Backup (F:)', kind: 'disk', total: 2e12, free: 1e12 }
+            ];
+            await Places.refresh();
+            const usb = await opfs('usb-E');
+            const trip = await usb.getDirectoryHandle('Trip', { create: true });
+            await write(trip, 't1.jpg', await jpeg('#a33', 'trip 1'));
+            const onStick = async () => (await Recents.all()).filter(x => x.name === 'Trip');
+            const shown = async () => Recents.shown(await Recents.list()).some(x => x.name === 'Trip');
+            // Opened from the stick: not kept, not on Home
+            await openOrder(trip);
+            await Recents.saving;
+            out.notKept = (await onStick()).length === 0 && !(await Recents.table()).some(x => x.name === 'Trip');
+            // The drive's right-click menu: Show in Recents and Home, not ticked
+            const row = document.createElement('div');
+            row.className = 'sb-row';
+            row.dataset.path = 'E:' + BS;
+            row.innerHTML = '<span class="fr-name">USB drive (E:)</span>';
+            const items = () => Places.rowItems(row);
+            const item = () => items().find(i => i[0] === 'Show in Recents and Home');
+            out.menu = !!item() && !item()[3];
+            // Ticked: opened again, it's kept and on Home
+            item()[1]();
+            out.ticked = !!item()[3] && Places.flashShown('vol-stick');
+            await openOrder(await makeOrder('Other', 1));
+            await openOrder(trip);
+            await Recents.saving;
+            out.kept = (await onStick()).length === 1 && (await onStick())[0].flash === 'vol-stick' && (await shown()) && (await Recents.table()).some(x => x.name === 'Trip');
+            // Ticked off: hidden again, not forgotten
+            item()[1]();
+            out.hidden = !(await shown()) && !(await Recents.table()).some(x => x.name === 'Trip') && (await onStick()).length === 1;
+            // The stick back with another letter: still known by its id
+            window.__drives = window.__drives.map(d => d.id === 'vol-stick' ? { ...d, path: 'G:' + BS, name: 'USB drive (G:)' } : d);
+            await Places.refresh();
+            Places.setFlashShown('vol-stick', true);
+            out.byId = await shown();
+            // A hard drive (not flash): kept, as any folder is
+            const big = await (await opfs('usb-F')).getDirectoryHandle('Archive', { create: true });
+            await write(big, 'a1.jpg', await jpeg('#3a3', 'archive 1'));
+            await openOrder(big);
+            await Recents.saving;
+            out.hardDrive = (await Recents.all()).some(x => x.name === 'Archive' && !x.flash);
+            return out;
+        });
+        check('flash drives: a folder opened from a USB stick isn\'t kept in Recent or on Home', r.notKept, JSON.stringify(r));
+        check('flash drives: the stick\'s right-click menu has Show in Recents and Home, off to start with; ticked, what\'s opened from it is kept', r.menu && r.ticked && r.kept, JSON.stringify(r));
+        check('flash drives: ticked off again, hidden, not forgotten; known by the volume\'s id, whatever its letter', r.hidden && r.byId, JSON.stringify(r));
+        check('flash drives: a hard drive plugged in is kept as any folder is', r.hardDrive, JSON.stringify(r));
+        check('flash drives suite: no JS errors', errors.length === 0, errors.join('; '));
+        await context.close();
+    }
+
     console.log('native: the sidebar (projects, pinned, This PC)');
     {
         const context = await browser.newContext();
@@ -2165,6 +2348,86 @@ async function newPage(context, baseUrl, host = null) {
                 out.jeditorGone = !(await has(copied, '.jeditor'));
                 await openOrder(dir);
 
+                // Photos selected, exported to the drive: just them are
+                // copied, into a folder of their own; nothing else is
+                // copied, and the project's photos all stay where they were
+                step = 'selection to the drive';
+                const $$ = (id) => document.getElementById(id);
+                window.__ejected = null;
+                // (the drive, back in after the eject above)
+                if (!window.__drives.some(d => d.path === 'E:' + BS)) window.__drives = window.__drives.concat([{ path: 'E:' + BS, name: 'USB drive (E:)', kind: 'usb', total: 64e9, free: 1e9 }]);
+                await Places.refresh();
+                const usb2 = await opfs('usb-E');
+                // The owner's case: photos selected from a folder in the
+                // project ("edits"), exported to the top of the drive: there
+                // as loose files, no project folder and no "edits" around them
+                const eds = await dir.getDirectoryHandle('edits', { create: true });
+                await write(eds, 'e1.jpg', await jpeg('#a52', 'edits 1'));
+                await write(eds, 'e2.jpg', await jpeg('#25a', 'edits 2'));
+                await openOrder(dir);
+                await wait(() => app.files.some(x => x.relPath === 'edits/e2.jpg'));
+                const fromEdits = app.files.filter(x => /^edits\//.test(x.relPath || ''));
+                const topNow = (await names(usb2)).join();
+                const ejectWas = Export.saved().eject;
+                Export.remember({ eject: false });
+                await Export.openDrive({ drive: window.__drives.find(d => d.path === 'E:' + BS), files: fromEdits });
+                out.looseWhere = (document.querySelector('.ex-where') || {}).textContent;
+                await Export.go();
+                await wait(async () => await has(usb2, 'e2.jpg'));
+                out.loose = await has(usb2, 'e1.jpg') && await has(usb2, 'e2.jpg')
+                    && (await names(usb2)).join() === [...topNow.split(',').filter(Boolean), 'e1.jpg', 'e2.jpg'].sort().join()
+                    && !(await has(usb2, 'edits')) && !(await has(usb2, 'Alpha', 'edits'));
+                Export.remember({ eject: ejectWas });
+                const before = (await names(dir)).sort().join();
+                const topBefore = (await names(usb2)).join();
+                const pick = [f('photo1.jpg'), app.files.find(x => x.relPath === 'Ceremony/c1.jpg')];
+                // Export → USB drive or card: the drive, then where on it (the sheet)
+                await Export.open({ files: pick, tab: 'usb' });
+                out.selLead = /Exports the 2 selected photos/.test($$('ex-body').textContent) && !$$('ex-with-data');
+                await Export.go();
+                await wait(() => Export.sheet);
+                out.sheet = $$('ex-title').textContent + ' / ' + $$('ex-tabs').classList.contains('hidden') + ' / ' +
+                    (document.querySelector('.ex-what') || {}).textContent + ' / ' + (document.querySelector('.ex-where') || {}).textContent;
+                // New folder: made where it's going, and gone into
+                const promptWas = UI.prompt;
+                UI.prompt = async () => 'Holiday';
+                await Export.newWhere();
+                UI.prompt = promptWas;
+                out.newFolder = (document.querySelector('.ex-where') || {}).textContent + ' / ' + await has(usb2, 'Holiday');
+                // Choose… somewhere not on the drive: said, and Where stays
+                const alertWas = UI.alert;
+                let said = null;
+                UI.alert = async (o) => { said = o.title; };
+                window.__pick = 'D:' + BS + 'Orders';
+                await Export.chooseWhere();
+                window.__pick = null;
+                UI.alert = alertWas;
+                out.notOnDrive = said + ' / ' + (document.querySelector('.ex-where') || {}).textContent;
+                // (After, folded as in the window: Eject when done is in it)
+                Export.toggleSec('after');
+                document.getElementById('ex-eject').checked = false;
+                await Export.changed(document.getElementById('ex-eject'));
+                await Export.go();
+                const hol = await usb2.getDirectoryHandle('Holiday');
+                await wait(async () => (await names(hol)).length >= 2);
+                // Straight into the folder chosen: no folder named after the project
+                out.selCopied = (await names(hol)).join() === 'c1.jpg,photo1.jpg'
+                    && (await names(usb2)).join() === [...topBefore.split(',').filter(Boolean), 'Holiday'].sort().join();
+                out.selUntouched = (await names(dir)).sort().join() === before && app.files.length === 6
+                    && await has(dir, 'photo2.jpg') && await has(dir, 'Ceremony', 'c1.jpg');
+                out.selNoEject = !window.__ejected;
+                // Next time on that drive, Where starts where it was left
+                await Export.openDrive({ drive: window.__drives.find(d => d.path === 'E:' + BS), files: pick });
+                out.remembered = (document.querySelector('.ex-where') || {}).textContent;
+                Export.close();
+                // A folder (the project): itself, as it is, where it's put
+                await Export.openDrive({ drive: window.__drives.find(d => d.path === 'E:' + BS), folder: Places.current() });
+                out.folderWhat = (document.querySelector('.ex-what') || {}).textContent + ' / ' + !!$$('ex-with-data');
+                await Export.go();
+                await wait(async () => await has(hol, 'Alpha', 'Ceremony', 'c1.jpg'));
+                out.folderCopied = await has(hol, 'Alpha', 'photo1.jpg') && await has(hol, 'Alpha', 'Ceremony', 'c1.jpg');
+                Export.remember({ eject: true }); // (as it was: Export remembers it)
+
                 // A camera's card plugged in: offered to import
                 step = 'card';
                 const card = await opfs('usb-G');
@@ -2319,6 +2582,12 @@ async function newPage(context, baseUrl, host = null) {
         check('drives: its flags and edits go too (a .jeditor folder) only when asked for', r.data, JSON.stringify(r));
         check('drives: not enough room says so, and nothing\'s copied; Copy and eject ejects', /Not enough room on Tiny/.test(r.roomAlert || '') && r.noCopy && r.ejected, JSON.stringify(r));
         check('drives: opened from the drive, the project\'s flags and edits are taken in', r.carried && r.jeditorGone, JSON.stringify(r));
+        check('drives: photos selected → Export to the drive, a sheet: what goes, Where (the top of the drive), no tabs', r.selLead && /^Export to USB drive \(E:\) \/ true \/ 2 photos(, about [\d.]+ \w+)? \/ USB drive \(E:\)$/.test(r.sheet), JSON.stringify(r));
+        check('drives: New folder makes one there and goes into it; Choose… off the drive is said, Where stays', r.newFolder === 'USB drive (E:) › Holiday / true' && r.notOnDrive === 'Choose a folder on USB drive (E:) / USB drive (E:) › Holiday', JSON.stringify(r));
+        check('drives: photos selected from a folder in the project ("edits") land as loose files at the top of the drive: no project folder, no "edits" folder', r.looseWhere === 'USB drive (E:)' && r.loose, JSON.stringify(r));
+        check('drives: the photos go straight into the folder chosen, nothing else made; the project is untouched', r.selCopied && r.selUntouched && r.selNoEject, JSON.stringify(r));
+        check('drives: Where starts at the last folder used on that drive', r.remembered === 'USB drive (E:) › Holiday', JSON.stringify(r));
+        check('drives: a folder goes in as itself, with what\'s inside, where it\'s put', /^Folder “Alpha” \(6 photos\)/.test(r.folderWhat) && r.folderCopied, JSON.stringify(r));
         check('import: a camera\'s card plugged in is offered to import', r.offered, JSON.stringify(r));
         check('import: its photos (not its videos) copied into the project; nothing new the second time', r.imported && r.importToast && /Import 3 photos/.test(r.goLabel || '') && /3 photos/.test(r.summary || '') && r.nothingNew, JSON.stringify(r));
         check('burn: in Export, the burner and its blank disc, fits, edits offered first, the title asked; two ways to use the disc (players to start with); the rest folded away',
@@ -2371,6 +2640,10 @@ async function newPage(context, baseUrl, host = null) {
             out.tabs = [...$('ex-tabs').querySelectorAll('button')].map(b => b.textContent + (b.classList.contains('active') ? '*' : '')).join(', ');
             out.usb = $('ex-body').textContent.replace(/\s+/g, ' ').trim();
             out.usbGo = $('ex-go').textContent;
+            // On to where on the drive: the sheet, the project as a folder
+            $('ex-go').click();
+            await wait(() => Export.sheet);
+            out.sheetBody = $('ex-body').textContent.replace(/\s+/g, ' ').trim();
             out.withDataOff = $('ex-with-data') && !$('ex-with-data').checked;
             // Copy, not ejected after: no more questions
             $('ex-eject').click();
@@ -2525,11 +2798,7 @@ async function newPage(context, baseUrl, host = null) {
             out.usbMenu = usbItems.map(i => i[0]).filter(t => /Beta/.test(t)).join(' | ');
             usbItems.find(i => /^Export Beta to/.test(i[0]))[1]();
             await wait(() => !$('export-panel').classList.contains('hidden'));
-            out.fromDrive = [...$('ex-tabs').querySelectorAll('button.active')].map(b => b.textContent).join() + ' / ' + Export.where;
-            $('ex-cancel').click();
-            usbItems.find(i => /^Copy Beta to/.test(i[0]))[1]();
-            await wait(() => !$('export-panel').classList.contains('hidden'));
-            out.copyFromDrive = [...$('ex-tabs').querySelectorAll('button.active')].map(b => b.textContent).join() + ' / ' + $('ex-go').textContent;
+            out.fromDrive = $('ex-title').textContent + ' / ' + (document.querySelector('.ex-where') || {}).textContent + ' / ' + $('ex-tabs').classList.contains('hidden');
             $('ex-cancel').click();
             // A disc drive: Burn, with its burner chosen
             window.__burners = [{ id: 'b0', name: 'Other burner', drive: 'G:' + BS, media: 'DVD-R', blank: true, free: 4.7e9, canWrite: true },
@@ -2549,7 +2818,7 @@ async function newPage(context, baseUrl, host = null) {
             return out;
         });
         check('export: the project card opens one window: Copies, USB drive or card, CD or DVD (no Save tab without edits)', r.tabs === 'Copies, USB drive or card*, CD or DVD', r.tabs);
-        check('... USB: the drive, its room and whether it fits; Eject after offered', /USB drive \(E:\)/.test(r.usb) && /free of/.test(r.usb) && /Fits/.test(r.usb) && /Eject when done/.test(r.usb) && r.usbGo === 'Copy to USB drive (E:)', JSON.stringify([r.usb, r.usbGo]));
+        check('... USB: the drive, its room and whether it fits; on to where on it, with Eject after offered', /USB drive \(E:\)/.test(r.usb) && /free of/.test(r.usb) && /Fits/.test(r.usb) && r.usbGo === 'Export to USB drive (E:)…' && /Folder “Beta”/.test(r.sheetBody) && /Eject when done/.test(r.sheetBody), JSON.stringify([r.usb, r.usbGo, r.sheetBody]));
         check('... its flags and edits: an option, off to start with; no .jeditor folder on the drive', r.withDataOff && r.noJeditor, JSON.stringify([r.withDataOff, r.noJeditor]));
         check('... copied in one step (no more questions), not ejected when that\'s off', r.copied && !r.askedAgain && !r.ejected, JSON.stringify(r));
         check('... Copies: no presets of its own, the sections of an export window (location, naming, file settings, sizing, metadata, after) closed and saying their settings, the line by the buttons, the folder named after the project', r.copiesTab === 'Copies' && r.noPresets &&
@@ -2566,7 +2835,7 @@ async function newPage(context, baseUrl, host = null) {
         check('... Leave out is in Where; a bad folder name stops it', r.whereMenu && r.badName, JSON.stringify([r.whereMenu, r.badName]));
         check('... the settings are remembered, a drive isn\'t', !r.kept.preset && r.kept.custom.size === 100 && r.keptWhere === 'project', JSON.stringify(r.kept));
         check('... Export on the selection pill opens it, on the selection (and isn\'t in its ⋯ too)', /Export/.test(r.menu || '') && !r.inMore && r.fromMenu === 'Export 2 photos / Export 2 photos' && r.closed, JSON.stringify([r.menu, r.inMore, r.fromMenu]));
-        check('right-click a USB drive: Export or Copy the project to it, each opening Export there', r.usbMenu === 'Export Beta to USB drive (E:)… | Copy Beta to USB drive (E:)…' && r.fromDrive === 'Copies / drive:E:\\' && r.copyFromDrive === 'USB drive or card / Copy to USB drive (E:)', JSON.stringify([r.usbMenu, r.fromDrive, r.copyFromDrive]));
+        check('right-click a USB drive: Export the project to it, opening Export to the drive, the top of it to start with', r.usbMenu === 'Export Beta to USB drive (E:)…' && r.fromDrive === 'Export to USB drive (E:) / USB drive (E:) / true', JSON.stringify([r.usbMenu, r.fromDrive]));
         check('right-click a disc: Burn the project to this disc, with that drive\'s burner; Add to an open disc; nothing for a closed one',
             r.discMenu === 'Burn Beta to this disc…' && r.openMenu === 'Add Beta to this disc…' && r.closedMenu === '' && r.burnerPicked === 'b1', JSON.stringify([r.discMenu, r.openMenu, r.closedMenu, r.burnerPicked]));
         check('export: no JS errors', errors.length === 0, errors.join('; '));

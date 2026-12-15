@@ -37,6 +37,7 @@
 const Places = {
     KEY_DIR: 'jeditor.projectsFolder',
     KEY_PINS: 'jeditor.pins',
+    KEY_FLASH: 'jeditor.flashShown', // flash drives shown in Recent and Home: their volume ids
     KEY_CLOSED: 'jeditor.sidebarClosed',
     SHOWN: 3, // projects listed before "Show more"
     RECENT: 4, // projects under Recents in the sidebar
@@ -187,6 +188,27 @@ const Places = {
     },
     projectsDir() { return this.get(this.KEY_DIR, null); },
     pins() { return this.get(this.KEY_PINS, []); },
+
+    // ---- Flash drives (flashDrives: the apps) ----
+    //
+    // A USB stick or a memory card (the app says: flash, with the volume's
+    // own id, the same whatever letter or name it gets) comes and goes, so
+    // what's opened from one isn't kept in Recent or on Home, unless that
+    // drive's right-click menu has Show in Recents and Home ticked. Hard
+    // drives, inside the computer or plugged in, are kept as any folder is.
+    // Ticked off again, what was kept from it is hidden, not forgotten.
+    flashOf(path) {
+        if (!path || !Host.has('flashDrives')) return null;
+        return (this.drives || []).find(d => d.flash && d.id && this.within(path, d.path)) || null;
+    },
+    flashShown(id) { return this.get(this.KEY_FLASH, []).includes(id); },
+    setFlashShown(id, on) {
+        const ids = this.get(this.KEY_FLASH, []).filter(x => x !== id);
+        if (on) ids.push(id);
+        this.set(this.KEY_FLASH, ids);
+        if (typeof Recents !== 'undefined') Recents.render();
+        this.draw();
+    },
     closed() { return new Set(this.get(this.KEY_CLOSED, [])); },
 
     // ---- Loading ----
@@ -303,7 +325,7 @@ const Places = {
             seen.add(cur);
             out.push({ path: this.current(), name: this.app.dirHandle.name, current: true });
         }
-        const recents = await Recents.list().catch(() => []);
+        const recents = Recents.shown(await Recents.list().catch(() => []));
         for (const r of recents) {
             const path = (r.path || await this.native().folderPath(r.handle).catch(() => null));
             if (!path || seen.has(this.key(path))) continue;
@@ -393,7 +415,7 @@ const Places = {
     // Recent projects that aren't in the projects folder
     async elsewhereRows() {
         const dir = this.key(this.projectsDir());
-        const recents = await Recents.list().catch(() => []);
+        const recents = Recents.shown(await Recents.list().catch(() => []));
         const out = [];
         for (const r of recents) {
             const path = (r.path || await this.native().folderPath(r.handle).catch(() => null));
@@ -757,11 +779,21 @@ const Places = {
         const cur = this.current(), proj = this.app.dirHandle && this.app.dirHandle.name;
         if (usb) {
             items.push(['—']);
+            // Where on it, in Export's sheet: the photos selected, or the
+            // project as a folder (Copies, another format: the Export window)
+            const sel = [...this.app.selection].filter(Boolean);
+            if (cur && sel.length && !this.within(cur, usb.path)) {
+                items.push([`Export ${sel.length === 1 ? 'the selected photo' : `${sel.length.toLocaleString()} selected photos`} to ${usb.name}…`, () => Export.openDrive({ drive: usb, files: sel })]);
+            }
             if (cur && proj && !this.within(cur, usb.path)) {
-                items.push([`Export ${proj} to ${usb.name}…`, () => Export.open({ path: cur, tab: 'copies', where: 'drive:' + usb.path })]);
-                items.push([`Copy ${proj} to ${usb.name}…`, () => Export.open({ path: cur, tab: 'usb', drive: usb.path })]);
+                items.push([`Export ${proj} to ${usb.name}…`, () => Export.openDrive({ drive: usb, folder: cur })]);
             }
             items.push(['Import photos from here…', () => Import.open({ path: usb.path, name: usb.name })]);
+            // A stick or a card: what's opened from it kept in Recent and on Home, or not
+            if (usb.flash && usb.id && Host.has('flashDrives')) {
+                const on = this.flashShown(usb.id);
+                items.push(['—'], ['Show in Recents and Home', () => this.setFlashShown(usb.id, !on), false, on]);
+            }
         }
         if (here && here.kind === 'cd' && cur && proj && Host.has('burn') && (here.blank || here.open)) items.push(['—'], [`${here.open ? 'Add' : 'Burn'} ${proj} to this disc…`, () => this.burnTo(here.path)]);
         if (!drive) items.push(['—'], ['Export: USB drive' + (Host.has('burn') ? ', disc' : '') + ', copies…', () => Export.open({ path })]);
@@ -1094,7 +1126,66 @@ const Places = {
         this._dropEl = drop ? drop.el : null;
         if (!drop) return;
         drop.el.classList.add(drop.copy ? 'sb-drop-target' : 'sb-pin-target');
-        drop.el.dataset.dropLabel = drop.copy ? `Copy to ${this.placeName(drop.copy)}` : 'Pin to the sidebar';
+        // (photos from the grid: copied, or moved with Shift; how many)
+        const what = drop.photos ? `${drop.move ? 'Move' : 'Copy'} ${drop.photos === 1 ? '' : drop.photos + ' '}to` : 'Copy to';
+        drop.el.dataset.dropLabel = drop.copy ? `${what} ${this.placeName(drop.copy)}` : 'Pin to the sidebar';
+    },
+
+    // The drive a path is on, as the system counts it: a drive letter, a
+    // network share, or (Mac and Linux) the drive in the list it's on,
+    // else the computer's own. For the system's rule when dragging photos:
+    // on the same drive they move, onto another one they're copied
+    driveOf(path) {
+        const p = String(path || '');
+        let m = /^([A-Za-z]:)/.exec(p);
+        if (m) return m[1].toUpperCase();
+        m = /^[\\/]{2}([^\\/]+)[\\/]+([^\\/]+)/.exec(p);
+        if (m) return ('//' + m[1] + '/' + m[2]).toLowerCase();
+        const d = (this.drives || []).filter(x => x.path && this.within(p, x.path)).sort((a, b) => b.path.length - a.path.length)[0];
+        return d ? this.key(d.path).replace(/[\\/]+$/, '') : '/';
+    },
+
+    sameDrive(a, b) {
+        return !!a && !!b && this.driveOf(a) === this.driveOf(b);
+    },
+
+    // Photos dragged from the grid or the film strip (Folders.dragging):
+    // the place under the pointer they'd go to, or null. Any folder row in
+    // the sidebar's lists (a project, a pinned folder, a drive, a folder in
+    // them); not the Photos library, which is Photos' to fill
+    photoDropAt(e) {
+        const row = e.target.closest && e.target.closest('.sb-row[data-path]');
+        if (!row || !this.boxes.some(b => b.contains(row))) return null;
+        const dest = row.dataset.path;
+        if (!dest || this.isLibrary(dest)) return null;
+        return { copy: dest, el: row };
+    },
+
+    // The photos into a place: moved or copied (Folders' drop says which,
+    // by the system's rule and the keys held), each under a free name,
+    // with one step of Undo. In the open project, as its own folder list
+    // moves them (their flags and edits go with them)
+    async dropPhotos(files, dest, { move = false } = {}) {
+        const app = this.app;
+        const root = this.current();
+        if (root && this.within(dest, root)) {
+            const rel = dest.replace(/[\\/]+$/, '').slice(root.replace(/[\\/]+$/, '').length).replace(/^[\\/]+/, '').split(/[\\/]/).filter(Boolean).join('/');
+            if (!Folders.map.has(rel) || (move && files.every(f => Folders.dirOf(f) === rel))) {
+                app.showToast(`${files.length === 1 ? 'It\'s' : 'They\'re'} already in ${this.placeName(dest)}`, 3000);
+                return;
+            }
+            await Folders.relocate(files, rel, { copy: !move });
+            return;
+        }
+        const paths = files.map(f => Windows.pathOf(f)).filter(Boolean);
+        if (!paths.length) {
+            app.showToast('jEditor can\'t tell where these photos are on disk', 4000);
+            return;
+        }
+        await Windows.send(paths, dest, '', !move, this.placeName(dest));
+        this.listings.delete(this.key(dest));
+        this.counts.delete(this.key(dest));
+        this.draw();
     },
 
     // From Explorer: folders (copied, or pinned) and photos (copied)
@@ -1185,7 +1276,8 @@ const Places = {
 
     // `eject` (true or false): chosen already, in the Export window;
     // `withData`: its flags and edits too, in a .jeditor folder in the copy
-    async copyToDrive(src = this.current(), { drive = null, at = null, eject = null, withData = false } = {}) {
+    // `into`: a folder on the drive it goes in (Export's sheet), else its top
+    async copyToDrive(src = this.current(), { drive = null, at = null, eject = null, withData = false, into = null } = {}) {
         const app = this.app;
         if (!src) return;
         if (!this.drives) await this.refresh().catch(() => { });
@@ -1224,7 +1316,7 @@ const Places = {
         // Everything kept written first, so the copy has it all
         clearTimeout(Flags._saveTimer);
         await Promise.all([Edits.flush(), Flags.save()].map(p => p.catch(() => { })));
-        const to = await this.copyInto(src, drive.path, { quiet: true });
+        const to = await this.copyInto(src, into || drive.path, { quiet: true });
         if (!to) return;
         const carried = withData && await this.carryData(src, to).catch((e) => { console.warn('Couldn\'t put the project\'s data with the copy:', e); return false; });
         if (how === 'ok') {

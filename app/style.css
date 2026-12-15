@@ -507,6 +507,43 @@ input[type="radio"] {
     outline-offset: 1px;
 }
 
+/* A label sits on the middle of its capitals, not of its line (the owner,
+   2.0.1: labels on the filter chip and the pills looked wonky). A line's
+   box puts a font's capitals where its ascent and descent fall, so they
+   sat a pixel above their icons and the control's middle in Inter and the
+   Mac's font, and lower in Segoe UI: text-box trims the box to the
+   capitals and the baseline, so every font centers alike, as the icons
+   are. Where words are a control's only content its box is a block that
+   centers them (align-content); beside an icon, the words' own span. Only
+   in jEditor's look (a theme's fonts keep their own lines), and :where()
+   keeps these as light as the rules they follow, so a control another
+   rule hides or lays out stays as it was */
+:where(:root:not([data-skin])) .seg > button:where(:not(:has(> svg, > .i, > img))),
+:where(:root:not([data-skin])) .seg > label > span,
+:where(:root:not([data-skin])) .btn:where(:not(:has(> *)):not(.loading)) {
+    display: inline-block;
+    align-content: center;
+    text-align: center;
+    text-box: trim-both cap alphabetic;
+}
+
+:where(:root:not([data-skin])) :where(
+    .fb-filter-chip > .fc-label,
+    .sel-count > span,
+    .mode-seg > button > span,
+    .btn.ex-pill > span,
+    .fr-row > .fr-name,
+    .fr-row > .fr-count) {
+    text-box: trim-both cap alphabetic;
+}
+
+/* Trimmed, a label that cuts off with … would cut off its descenders and
+   accents too: its clip reaches past the trimmed box */
+:where(:root:not([data-skin])) .fr-row > .fr-name {
+    overflow: clip;
+    overflow-clip-margin: 4px;
+}
+
 /* Switch: a checkbox drawn as a toggle */
 input.switch {
     appearance: none;
@@ -839,9 +876,17 @@ body[data-view="grid"] .interface[data-fit~="name-off"] .file-info {
     font-weight: var(--fw-medium);
 }
 
+/* The film strip is the viewer's: never over or under Photos' grid, however
+   it was turned on (in Adjust or Paint it's moved into their screen) */
+body[data-view="grid"] #main-interface :is(#thumbnail-strip, #strip-resize) {
+    display: none !important;
+}
+
 .rename-inline.on-pill {
     position: relative;
     flex: 0 1 320px;
+    /* (Adjust's and Paint's top row lets clicks through: not the field's) */
+    pointer-events: auto;
 }
 
 .rename-inline.on-pill input {
@@ -1767,26 +1812,49 @@ body.slideshow #image-container:has(.slide-ctl.show) {
     inset: -4px -2px;
 }
 
-/* The flag filter in force */
+/* The flag filter in force: as tall as All photos / Folders beside it and
+   in their type, so the three read as one row. Its icons are boxes of
+   their own, centered, not letters on the text's baseline (the × sat 2px
+   high) */
 .fb-filter-chip {
     display: inline-flex;
     align-items: center;
     flex-shrink: 0;
-    gap: 5px;
-    height: calc(var(--ctl-lg) - 16px);
-    padding: 0 10px;
+    gap: 6px;
+    height: calc(var(--ctl-lg) - 14px);
+    padding: 0 8px 0 10px;
     border-radius: var(--r-pill);
     background: var(--accent-soft);
     color: var(--text-1);
-    font-size: var(--fs-small);
+    font-size: var(--fs-body);
+    font-weight: var(--fw-medium);
     white-space: nowrap;
     cursor: pointer;
     animation: pop-in var(--dur-slow) var(--ease-spring);
 }
 
+.fb-filter-chip > .fl-icon,
+.fb-filter-chip > .fc-x {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex: none;
+}
+
+.fb-filter-chip > .fl-icon {
+    width: 14px;
+}
+
 .fb-filter-chip .fc-x {
+    width: 16px;
+    height: 16px;
+    border-radius: 50%;
     color: var(--text-2);
-    margin-left: 1px;
+    transition: background-color var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out);
+}
+
+.fb-filter-chip svg {
+    display: block;
 }
 
 .fb-filter-chip:hover .fc-x {
@@ -2144,7 +2212,13 @@ body.slideshow #image-container:has(.slide-ctl.show) {
 .fl-icon {
     width: 16px;
     justify-content: center;
+    align-items: center;
     flex-shrink: 0;
+}
+
+/* Its symbol a box, not a letter on the baseline (it sat low) */
+.fl-row .fl-icon svg {
+    display: block;
 }
 
 .fl-none .fl-icon {
@@ -4804,6 +4878,36 @@ body:has(#loading-indicator:not(.hidden)) #toast-stack {
     display: flex;
     align-items: center;
     gap: var(--sp-3);
+}
+
+/* Export to a drive (the sheet): what goes, and where on the drive */
+.ex-sheet .export-card {
+    width: min(520px, calc(100vw - 2 * var(--gutter)));
+}
+
+.ex-what {
+    color: var(--text-1);
+    font-size: var(--fs-body);
+}
+
+.ex-where-row {
+    flex-wrap: wrap;
+}
+
+.ex-where-row > .ex-where {
+    flex: 1 1 0;
+    min-width: 0;
+    overflow: hidden;
+    color: var(--text-1);
+    font-weight: var(--fw-medium);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.ex-where-row > .ex-where-acts {
+    display: flex;
+    flex: none;
+    gap: var(--sp-2);
 }
 
 .ex-row > span {
@@ -9392,6 +9496,42 @@ html:not(.native) .native-only {
     border-top: 1px solid var(--border);
     border-radius: 0 0 var(--r-lg) var(--r-lg);
     background: var(--bg-surface);
+}
+
+/* The area kept (scan.js syncKept): a small outline of the glass, the
+   boxes it scans with no preview, and New preview */
+.scan-kept {
+    display: flex;
+    align-items: center;
+    gap: var(--sp-2);
+    padding: var(--sp-2) var(--sp-3);
+    border-top: 1px solid var(--border);
+}
+
+.scan-kept.hidden,
+.scan-dock[data-state="preview"] .scan-kept,
+.scan-dock[data-state="scanning"] .scan-kept {
+    display: none;
+}
+
+.scan-kept-bed {
+    position: relative;
+    flex: none;
+    width: 34px;
+    border: 1px solid var(--text-3);
+    border-radius: 2px;
+    background: var(--bg-surface);
+}
+
+.scan-kept-box {
+    position: absolute;
+    box-sizing: border-box;
+    border: 1.5px solid var(--accent);
+    border-radius: 1px;
+}
+
+.scan-kept .scan-hint {
+    flex: 1;
 }
 
 /* Scan whole glass: next to Preview, when scanning from the glass */

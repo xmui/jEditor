@@ -2569,11 +2569,36 @@ const PHOTO_SCENES = fs.readFileSync(path.join(__dirname, 'scenes.js'), 'utf8');
             out.paused = app._slide.paused && !app._slideshowTimer && ctl.querySelector('[data-slide="pause"]').getAttribute('aria-label') === 'Play';
             ctl.querySelector('[data-slide="speed"]').click();
             out.speed = ctl.querySelector('[data-slide="speed"]').textContent === '5 s' && app._slide.ms === 5000;
-            // The right arrow steps, through a fade
+            // The right arrow steps, through a fade (once the next photo is
+            // decoded: it's waited for)
             key('ArrowRight');
+            for (let i = 0; i < 100 && !$('current-image').classList.contains('slide-out'); i++) await sleep(10);
             out.fading = $('current-image').classList.contains('slide-out');
             await sleep(300);
             out.stepped = app.currentFile !== first && document.body.classList.contains('slideshow');
+
+            // The next photo not decoded yet: it waits on the one it's on,
+            // and the next comes up at full quality, never its thumbnail
+            const shown = [];
+            const swap0 = app.swapDisplay;
+            app.swapDisplay = function (el, kind, file) { shown.push(kind); return swap0.apply(this, arguments); };
+            const now = app.currentFile;
+            const view = app.viewFiles();
+            const nxt = view[(view.indexOf(now) + 1) % view.length];
+            app.dropDecoded(nxt);
+            let release;
+            const gate = new Promise(res => { release = res; });
+            const decode0 = app.decodeFull;
+            app.decodeFull = function (f) { return f === nxt ? gate.then(() => decode0.call(app, f)) : decode0.call(app, f); };
+            key('ArrowRight');
+            await sleep(300);
+            out.waited = app.currentFile === now && !$('current-image').classList.contains('slide-out');
+            release();
+            for (let i = 0; i < 100 && app.currentFile !== nxt; i++) await sleep(20);
+            await sleep(100);
+            out.full = app.currentFile === nxt && !shown.includes('thumb') && shown.includes('full') && app._displayKind === 'full';
+            app.decodeFull = decode0;
+            app.swapDisplay = swap0;
             // Any other key ends it, and everything's back
             key('x');
             out.ended = !document.body.classList.contains('slideshow') && !$('slide-ctl') && !app._slide && !app._slideshowTimer;
@@ -2587,6 +2612,7 @@ const PHOTO_SCENES = fs.readFileSync(path.join(__dirname, 'scenes.js'), 'utf8');
         check('slideshow: its control shows when the mouse moves: previous, pause, next, speed, end', r.hidden && r.shows && r.buttons === 'Previous,Pause,Next,Seconds on each photo,End the slideshow', r.buttons);
         check('slideshow: Space pauses, the speed steps to 5 s, the arrow steps through a fade', r.paused && r.speed && r.fading && r.stepped, JSON.stringify(r));
         check('slideshow: any other key ends it, and so does a click on the photo', r.ended && r.clicked, JSON.stringify(r));
+        check('slideshow: it waits for the next photo, which comes in at full quality, never its thumbnail first', r.waited && r.full, JSON.stringify(r));
         check('slideshow: no JS errors', issues.errors.length === 0, issues.errors.join('; '));
         await page.close();
     }
@@ -2838,6 +2864,82 @@ const PHOTO_SCENES = fs.readFileSync(path.join(__dirname, 'scenes.js'), 'utf8');
         check('...and is made and cached when the folder stays', r.bigEnough && r.same.join() === 'true,true', JSON.stringify([r.bigEnough, r.same]));
         check('redo finds the photos still open', r.still === 'a.png,b.png', r.still);
         check('review fixes: no JS errors', issues.errors.length === 0, issues.errors.join('; '));
+        await page.close();
+    }
+
+    // ---- Previews take turns: the photo on screen first (makePreview) ----
+    console.log('previews take turns: the photo on screen first');
+    {
+        const { page, issues } = await newPage(browser, `${baseUrl}/index.html`);
+        const r = await page.evaluate(async () => {
+            const out = {};
+            const sleep = (ms) => new Promise(res => setTimeout(res, ms));
+            const png = new Uint8Array([137, 80, 78, 71]);
+            const fs = Array.from({ length: 20 }, (_, i) => makeFakeFile(`p${i}.png`, png, 'image/png'));
+            app.files = fs;
+            app.currentFile = fs[0];
+            // Each job waits until it's let go; what started, and in which slot
+            const started = [], open = new Map(), stopped = [];
+            const run = (f) => (slot) => new Promise((res, rej) => {
+                started.push(app.files.indexOf(f));
+                open.set(f, () => res({ blob: new Blob(['x']), w: 1, h: 1 }));
+                if (slot.signal) slot.signal.addEventListener('abort', () => stopped.push(app.files.indexOf(f)));
+            });
+            const settle = (p) => p.then(() => 'made', (e) => (e && e.cancelled ? 'dropped' : 'failed'));
+            // The photos either side and ahead: they leave a slot free
+            const bg = app.previewSlots() - 1;
+            const near = [1, 19, 2, 3].slice(0, bg + 1);
+            const ns = near.map(i => settle(app.makePreview(fs[i], run(fs[i]), 'test')));
+            await sleep(0);
+            out.oneFree = started.join() === near.slice(0, bg).join();
+            // The photo on screen starts at once, in the slot left free
+            fs[0]._previewPinned = false;
+            const cur = settle(app.makePreview(fs[0], run(fs[0]), 'test'));
+            await sleep(0);
+            out.currentAtOnce = started.join() === near.slice(0, bg).concat(0).join();
+            out.wantStopped = near.slice(0, bg).concat(0).sort((a, b) => a - b).join();
+            out.waiting = app.previewWaiting();
+            // Asked for by something else (Duplicates, Adjust): kept, whatever's on screen
+            fs[15]._previewPinned = true;
+            const pinned = settle(app.makePreview(fs[15], run(fs[15]), 'test'));
+            // Moved far on: the photo there jumps the queue; those near the
+            // old one are dropped, running or not
+            app.currentFile = fs[10];
+            const far = settle(app.makePreview(fs[10], run(fs[10]), 'test'));
+            await sleep(0);
+            out.farFirst = started.includes(10) && (!started.includes(15) || started.indexOf(10) < started.indexOf(15));
+            out.stopped = stopped.sort((a, b) => a - b).join();
+            out.dropped = (await Promise.all([...ns, cur])).every(x => x === 'dropped');
+            open.get(fs[10])();
+            out.far = await far;
+            await sleep(0);
+            out.notWaiting = !app.previewWaiting();
+            // ...and the kept one goes on and is made
+            await sleep(0);
+            if (open.has(fs[15])) open.get(fs[15])();
+            out.pinned = await pinned;
+
+            // Each photo that wasn't ready says in the log how long it took and why
+            const edge = app.previewEdge();
+            const big = makeFakeFile('slow.jpg', await makeRealJpeg(edge * 2, Math.round(edge * 1.5), {}), 'image/jpeg');
+            app.files = [big];
+            app.currentFile = big;
+            app.dirHandle = null;
+            document.getElementById('main-interface').classList.remove('hidden');
+            app.setView('single');
+            for (let i = 0; i < 200 && !(app._displayKind === 'full' && app._displayFile === big); i++) await sleep(25);
+            const lines = [...document.querySelectorAll('#debug-log div')].map(d => d.textContent);
+            out.logLine = lines.find(l => / View: slow\.jpg /.test(l)) || lines.slice(-3).join(' | ');
+            return out;
+        });
+        check('previews for the photos either side and ahead leave a slot free', r.oneFree, JSON.stringify(r));
+        check('...the photo on screen starts at once, and the folder\'s thumbnails wait for it', r.currentAtOnce && r.waiting, JSON.stringify(r));
+        check('moved on: the new photo goes first; previews near the old one are dropped and stopped', r.farFirst && r.dropped && r.stopped === r.wantStopped, JSON.stringify(r));
+        check('...the new photo\'s preview is made, and nothing\'s waiting after it', r.far === 'made' && r.notWaiting, JSON.stringify(r));
+        check('a preview asked for by Adjust, Crop or Duplicates is never dropped', r.pinned === 'made', JSON.stringify(r));
+        check('the log says how long a photo took to show at full quality, and where the time went',
+            /View: slow\.jpg \d+×\d+ \d+ ms.*\(made: .*worker \d+.*shown \d+\)/.test(r.logLine), r.logLine);
+        check('previews take turns: no JS errors', issues.errors.length === 0, issues.errors.join('; '));
         await page.close();
     }
 
@@ -3498,6 +3600,32 @@ const PHOTO_SCENES = fs.readFileSync(path.join(__dirname, 'scenes.js'), 'utf8');
             key('Escape', field());
             await frames();
 
+            // In the grid too, clicking the name in the top bar edits it
+            // there (not on the photo's tile, nor in the Rename tool)
+            app.setView('grid');
+            await frames();
+            pill.click();
+            await frames();
+            out.gridPill = !!field() && !!field().closest('.on-pill') && !document.querySelector('.grid-item .rename-inline') && !Renamer.isOpen;
+            if (field()) key('Escape', field());
+            await frames();
+            app.openSingle(h);
+            await frames();
+
+            // Adjust's top bar: Rename edits the name in its own pill, not
+            // in the Rename tool
+            await app.enterAdjust(h);
+            for (let i = 0; i < 100 && document.getElementById('adjust-editor').classList.contains('hidden'); i++) await new Promise(res => setTimeout(res, 20));
+            await frames();
+            app.batchRename([h]);
+            await frames();
+            out.adjustPill = !!field() && document.getElementById('adjust-editor').contains(field()) && !Renamer.isOpen;
+            if (field()) key('Escape', field());
+            await frames();
+            out.adjustBack = !document.getElementById('adj-file').classList.contains('hidden');
+            await Modes.go('photos');
+            await frames();
+
             // Info's name too
             app.toggleInfoPanel(true);
             await new Promise(res => setTimeout(res, 100));
@@ -3519,8 +3647,161 @@ const PHOTO_SCENES = fs.readFileSync(path.join(__dirname, 'scenes.js'), 'utf8');
         check('Rename several… opens the Rename tool', r.several);
         check('two or more selected: F2 opens the Rename tool', r.twoTool);
         check('in the viewer, the name pill becomes the field; Enter renames', r.onPill && r.pillRenamed && r.pillClick);
+        check('in the grid, clicking the name in the top bar edits it there, not on the tile', r.gridPill, JSON.stringify(r));
+        check('in Adjust, Rename edits the name in Adjust\'s own pill, not in a popup', r.adjustPill && r.adjustBack, JSON.stringify(r));
         check('Info\'s name renames in place', r.onInfo);
         check('rename in place: no JS errors', issues.errors.length === 0, issues.errors.join('; '));
+        await page.close();
+    }
+
+    // ---- 7i3. The film strip is the viewer's, never the grid's ----
+    console.log('film strip never on the grid');
+    {
+        const { page, issues } = await newPage(browser, `${baseUrl}/index.html`);
+        const r = await page.evaluate(async () => {
+            const out = {};
+            const opfs = await navigator.storage.getDirectory();
+            const dir = await opfs.getDirectoryHandle('striporder', { create: true });
+            const bytes = await makeRealJpeg(120, 80);
+            for (let i = 0; i < 6; i++) {
+                const w = await (await dir.getFileHandle(`s${i}.jpg`, { create: true })).createWritable();
+                await w.write(new Blob([bytes], { type: 'image/jpeg' }));
+                await w.close();
+            }
+            window.showDirectoryPicker = async () => dir;
+            await app.browseFolder();
+            const frames = () => new Promise(res => requestAnimationFrame(() => requestAnimationFrame(res)));
+            const strip = app.elements.thumbnailStrip;
+            const shows = () => getComputedStyle(strip).display !== 'none' && strip.getClientRects().length > 0;
+            app.openSingle(app.files[1]);
+            await frames();
+            out.inViewer = shows();
+            // Off in the viewer, back to the grid, on again there (as leaving
+            // full screen in the grid does): not on the grid
+            app.toggleThumbnailStrip();
+            app.setView('grid');
+            await frames();
+            app.toggleThumbnailStrip();
+            await frames();
+            out.toggledInGrid = !shows();
+            // Even shown by something else (a stale class): not on the grid
+            strip.classList.remove('hidden');
+            await frames();
+            out.stale = !shows();
+            // And back in the viewer, as it was set
+            app.openSingle(app.files[2]);
+            await frames();
+            out.backInViewer = shows();
+            return out;
+        });
+        check('film strip: in the viewer', r.inViewer, JSON.stringify(r));
+        check('film strip: turned on in the grid, it waits for the viewer', r.toggledInGrid && r.backInViewer, JSON.stringify(r));
+        check('film strip: never shown over the grid', r.stale, JSON.stringify(r));
+        check('film strip suite: no JS errors', issues.errors.length === 0, issues.errors.join('; '));
+        await page.close();
+    }
+
+    // ---- 7i4. A turned photo's thumbnails turn too, built later or not ----
+    console.log('turned photos: grid and strip thumbnails follow');
+    {
+        const { page, issues } = await newPage(browser, `${baseUrl}/index.html`);
+        const r = await page.evaluate(async () => {
+            const out = {};
+            const sleep = (ms) => new Promise(res => setTimeout(res, ms));
+            const frames = () => new Promise(res => requestAnimationFrame(() => requestAnimationFrame(res)));
+            const opfs = await navigator.storage.getDirectory();
+            try { await opfs.removeEntry('turnorder', { recursive: true }); } catch (e) { /* fresh */ }
+            const dir = await opfs.getDirectoryHandle('turnorder', { create: true });
+            // Wide photos: turned, their thumbnails are tall
+            for (let i = 0; i < 6; i++) {
+                const bytes = await makeRealJpeg(240, 120, { color: `hsl(${i * 50},60%,50%)` });
+                const w = await (await dir.getFileHandle(`t${i}.jpg`, { create: true })).createWritable();
+                await w.write(new Blob([bytes], { type: 'image/jpeg' }));
+                await w.close();
+            }
+            keepEdits(true);
+            window.showDirectoryPicker = async () => dir;
+            await app.browseFolder();
+            app.setView('grid');
+            for (let i = 0; i < 100 && !app.files.every(f => f.thumbnailUrl); i++) await sleep(50);
+            // Tall, as it shows: its picture's own shape, and a quarter turn on it
+            const tall = (img) => {
+                if (!img || !img.naturalWidth || img.src === app.BLANK_THUMB) return null;
+                const m = /rotate\((-?\d+)deg\)/.exec(img.style.transform || '');
+                const quarter = m ? Math.abs(+m[1] / 90) % 2 === 1 : false;
+                return (img.naturalHeight > img.naturalWidth) !== quarter;
+            };
+            const settle = async (get) => { for (let i = 0; i < 100; i++) { const v = get(); if (v === true) return true; await sleep(50); } return get(); };
+            const f = app.files[3];
+            // Its tiles not built when it's turned (a big folder builds only
+            // those near the view): taken out, as the window does
+            f._gridEl.remove();
+            if (f._stripEl) f._stripEl.remove();
+            app.selection = new Set([f]);
+            app.updateSelectionUI();
+            app.keyHandlers()['edit.rotateRight']();
+            await sleep(300);
+            // Built again later: the turned photo, not the old pixels
+            app.renderGrid({ sync: true });
+            app.renderThumbnails();
+            await frames();
+            out.grid = await settle(() => tall(f._gridEl && f._gridEl.querySelector(':scope > img')));
+            app.openSingle(f);
+            await frames();
+            out.strip = await settle(() => tall(f._stripEl && f._stripEl.querySelector('img')));
+            // And the thumbnail kept for it (Home, Info) is the turned one
+            const t = new Image();
+            t.src = f.thumbnailUrl;
+            await t.decode().catch(() => { });
+            out.kept = t.naturalHeight > t.naturalWidth;
+            // Turned again with its tile on screen: it follows too
+            app.setView('grid');
+            await frames();
+            app.selection = new Set([f]);
+            app.keyHandlers()['edit.rotateRight']();
+            await sleep(300);
+            out.again = await settle(() => tall(f._gridEl && f._gridEl.querySelector(':scope > img')) === false ? true : null) === true;
+            return out;
+        });
+        check('turned photo: its grid tile, built later, shows it turned', r.grid === true, JSON.stringify(r));
+        check('turned photo: its film strip thumbnail shows it turned', r.strip === true, JSON.stringify(r));
+        check('turned photo: the thumbnail kept for it (Home, Info) is the turned one', r.kept === true, JSON.stringify(r));
+        check('turned photo: turned again on screen, the tile follows', r.again === true, JSON.stringify(r));
+        check('turned photos suite: no JS errors', issues.errors.length === 0, issues.errors.join('; '));
+        await page.close();
+    }
+
+    // ---- 7i5. Stepping fast through photos: the film strip keeps up ----
+    console.log('film strip: stepping fast through photos');
+    {
+        const { page, issues } = await newPage(browser, `${baseUrl}/index.html`);
+        await page.setViewportSize({ width: 1400, height: 900 });
+        const r = await page.evaluate(async () => {
+            const out = {};
+            const frames = () => new Promise(res => requestAnimationFrame(() => requestAnimationFrame(res)));
+            document.getElementById('main-interface').classList.remove('hidden');
+            const bytes = makeJpegBytes();
+            app.files = Array.from({ length: 1200 }, (_, i) => makeFakeFile(`p${String(i).padStart(5, '0')}.jpg`, bytes, 'image/jpeg'));
+            app.sortFiles(false);
+            app.renderThumbnails();
+            app.openSingle(app.files[100]);
+            await frames();
+            await frames();
+            const strip = app.elements.thumbnailStrip;
+            out.windowed = !!app._stripWin;
+            // A key held: 30 steps with no frame between them
+            for (let i = 0; i < 30; i++) app.navigate(1);
+            out.oneFrame = !!app._stripRaf; // (centered once, in the next frame)
+            await frames();
+            const f = app.files[130];
+            const el = f._stripEl;
+            out.current = app.currentFile === f;
+            out.highlight = !!el && el.isConnected && el.classList.contains('active') && strip.querySelectorAll('.thumb-item.active').length === 1;
+            out.centered = !!el && Math.abs(el.offsetLeft - strip.scrollLeft - (strip.clientWidth - el.offsetWidth) / 2) < 3;
+            return out;
+        });
+        check('film strip: a key held through a huge folder, the strip catches up in one frame: the photo highlighted alone, centered', r.windowed && r.oneFrame && r.current && r.highlight && r.centered, JSON.stringify(r));
+        check('film strip stepping suite: no JS errors', issues.errors.length === 0, issues.errors.join('; '));
         await page.close();
     }
 
