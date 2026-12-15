@@ -17,6 +17,7 @@ const CHANGELOG = [
         // Each fix that lands on beta adds its line here.
         version: '2.0.1', date: '2026-11-29',
         items: [
+            'Rename several…, under a photo\'s name while you rename it in the top bar, is a small pill of its own, as is what\'s wrong with a name, instead of bare underlined words on the photo: clear over any photo, in light and dark.',
             'USB sticks and memory cards stay out of Recent and Home: what\'s opened from one isn\'t kept there, as the stick comes and goes. Right-click the drive in the sidebar and tick Show in Recents and Home to keep that one\'s (remembered for the stick, whatever letter it gets). Hard drives, inside or plugged in, are as before.',
             'Export to a drive asks where: Export → USB drive or card, or right-click the drive, opens a small Export to the drive sheet showing what goes and Where, the top of the drive or the last folder used there, with Choose… and New folder. Photos go straight into that folder, never into one jEditor makes up for them; a folder or the project goes in as itself, beside one of the same name. Dragging onto a drive still puts things at its top.',
             'Stepping through photos in the viewer is smoother: the film strip follows once a frame instead of holding up every step (each step about 8 times quicker on a slow computer).',
