@@ -47,24 +47,27 @@ const AdjustSpots = {
                 for (const k of ['size', 'feather', 'opacity', 'dust']) if (typeof kept[k] === 'number') this[k] = kept[k];
             }
         } catch (e) { /* private mode */ }
-        const tool = (key, label, min, max, step, get, set) => {
-            const row = ed.slider(key, label, { range: { min, max, step, def: get() }, get, set });
+        const tool = (key, label, min, max, step, get, set, title) => {
+            const row = ed.slider(key, label, { range: { min, max, step, def: get() }, get, set, title });
             (ed.extraRows || (ed.extraRows = [])).push(row);
             return row;
         };
         // The tool's settings, and the selected spot's
         const spot = (fn) => { const s = this.current(); if (s) fn(s); };
         const rows = this.el('adj-spot-tools');
+        const alt = ed.altName();
+        const sizeTip = `The brush's size; ${alt} + scroll on the photo too. Double-click resets ([ or ])`;
+        const softTip = `How soft its edge is. Double-click resets (Shift+[ or Shift+])`;
         rows.appendChild(tool('spot-size', 'Size', 0.2, 20, 0.1, () => this.size, (v) => {
             this.size = v;
             spot(s => { s.r = v / 200; });
             this.remember();
-        }));
+        }, sizeTip));
         rows.appendChild(tool('spot-feather', 'Feather', 0, 100, 1, () => this.feather, (v) => {
             this.feather = v;
             spot(s => { s.f = v / 100; });
             this.remember();
-        }));
+        }, softTip));
         rows.appendChild(tool('spot-opacity', 'Opacity', 5, 100, 1, () => this.opacity, (v) => {
             this.opacity = v;
             spot(s => { s.o = v / 100; });
@@ -77,7 +80,7 @@ const AdjustSpots = {
             this.size = v;
             spot(s => { s.r = v / 200; });
             this.remember();
-        }));
+        }, sizeTip));
         for (const t of ['heal', 'clone']) {
             this.el(`adj-spot-${t}`).addEventListener('click', (e) => {
                 e.currentTarget.blur();
@@ -132,17 +135,6 @@ const AdjustSpots = {
             if (chosen.length > 1 && chosen.includes(this.spots()[hit.i])) this.removeChosen();
             else this.remove(hit.i);
         });
-        // [ and ]: the brush smaller or bigger
-        document.addEventListener('keydown', (e) => {
-            if (!this.active() || (e.key !== '[' && e.key !== ']') || e.ctrlKey || e.metaKey || e.altKey) return;
-            if (e.target && /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName)) return;
-            e.preventDefault();
-            e.stopPropagation();
-            this.size = Math.round(Math.min(20, Math.max(0.2, this.size * (e.key === ']' ? 1.25 : 0.8))) * 10) / 10;
-            this.remember();
-            this.ed.sync();
-            this.draw();
-        }, true);
         // Delete or Backspace: the spots chosen
         document.addEventListener('keydown', (e) => {
             if (!this.active() || !this.chosen().length || (e.key !== 'Delete' && e.key !== 'Backspace')) return;
@@ -151,6 +143,25 @@ const AdjustSpots = {
             e.stopPropagation();
             this.removeChosen();
         }, true);
+    },
+
+    // ---- The brush (Adjust's brush keys, adjust.js) ----
+
+    // Out whenever the section is: a click makes a spot the brush's size
+    brushOn() {
+        return this.active() && !this.drag;
+    },
+
+    getBrush() {
+        return { size: this.size, soft: this.feather };
+    },
+
+    setBrush({ size, soft }) {
+        if (size != null) this.size = Math.round(Math.min(20, Math.max(0.2, size)) * 10) / 10;
+        if (soft != null) this.feather = Math.round(Math.min(100, Math.max(0, soft)));
+        this.remember();
+        this.ed.sync();
+        this.draw();
     },
 
     // Restore's tool is Dust and scratches (a heal spot, or a line when
@@ -792,15 +803,23 @@ const AdjustSpots = {
         // The cursor: a thin ring the brush's size, black and white so it
         // shows on any photo, nothing in the middle; over a spot in Restore,
         // a dashed red one (a click takes it off)
-        if (this.hover && !this.drag) {
-            const over = this.hit(this.hover);
+        // While its size is being changed (Adjust's brush keys), the ring
+        // shows where it was, with its softness (dashed) inside
+        const at = this.ringAt || (this.hover && !this.drag ? this.hover : null);
+        if (at) {
+            const over = this.ringAt ? null : this.hit(this.hover);
             if (!over) {
                 const R = Math.max(3, this.size / 200 * hp);
-                ctx.setLineDash([]);
-                for (const [col, wd] of [['rgba(0,0,0,0.7)', 2.5], ['#fff', 1]]) {
-                    ctx.strokeStyle = col; ctx.lineWidth = wd;
-                    ctx.beginPath(); ctx.arc(this.hover.x, this.hover.y, R, 0, Math.PI * 2); ctx.stroke();
+                const rings = [[R, []]];
+                if (this.ringSoft && this.feather) rings.push([Math.max(1, R * (1 - this.feather / 100)), [3, 3]]);
+                for (const [r, dash] of rings) {
+                    ctx.setLineDash(dash);
+                    for (const [col, wd] of [['rgba(0,0,0,0.7)', 2.5], ['#fff', 1]]) {
+                        ctx.strokeStyle = col; ctx.lineWidth = wd;
+                        ctx.beginPath(); ctx.arc(at.x, at.y, r, 0, Math.PI * 2); ctx.stroke();
+                    }
                 }
+                ctx.setLineDash([]);
             } else if (this.pane === 'restore' && over.part === 'spot' && this.show) {
                 const s = this.spots()[over.i];
                 const c = s.t === 'line' ? this.hover : this.fromPhoto(s.x, s.y);
