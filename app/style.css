@@ -8916,6 +8916,11 @@ body.drag-over #main-interface:not(.hidden)::after {
     box-shadow: var(--shadow-3);
 }
 
+.drag-ghost.drag-stack {
+    width: auto;
+    height: auto;
+}
+
 .drag-count {
     position: absolute;
     top: 2px;

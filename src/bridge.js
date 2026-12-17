@@ -456,8 +456,9 @@
         // Photos (paths) dragged out as files: the app starts the system's
         // drag of them, while the button is still held (Folders.dragOut).
         // Copies only: a drop in Explorer never takes them out of the project
-        dragOut(paths) {
-            post({ type: 'dragOut', paths });
+        // icon: the stack of their thumbnails (a PNG data URL), as its picture
+        dragOut(paths, icon) {
+            post({ type: 'dragOut', paths, icon: typeof icon === 'string' && icon.startsWith('data:image/png;base64,') ? icon : null });
         },
         // A whole folder (a path) copied into another, under a free name
         // there; progress(done, total) in bytes as it goes → { to } or
