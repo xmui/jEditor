@@ -218,7 +218,7 @@ const Adjust = {
             <input type="range" class="adj-range" id="${id}">`;
         const lab = row.querySelector('label'), num = row.querySelector('.adj-num'), input = row.querySelector('.adj-range');
         lab.textContent = label;
-        lab.title = 'Double-click to reset';
+        lab.title = opts.title || 'Double-click to reset';
         num.setAttribute('aria-label', label);
         for (const x of [input, num]) {
             x.min = range.min;
@@ -254,6 +254,119 @@ const Adjust = {
         };
         if (!opts.get) this.sliders[key] = row;
         return row;
+    },
+
+    // ---- The brushes: Heal's and Restore's spot, and a mask's brush ----
+    //
+    // The same keys for each, as Paint's brushes have: [ and ] smaller and
+    // bigger (a step a fifth of its size), Shift+[ and Shift+] softer and
+    // harder (its Feather, a quarter at a time); Alt (Option) + the wheel or
+    // two fingers sizes it where the pointer is; and Alt + right-drag (on a
+    // Mac, Control + Option + drag), left and right for its size, up and
+    // down for its softness, the ring showing it as it changes. Plain
+    // scrolling moves about and zooms, as it always does.
+    //
+    // Each tool has brushOn() (its brush is out), getBrush() → { size,
+    // soft } (size in % of the photo's height; soft its Feather, 0–100),
+    // setBrush({ size, soft }), and ringAt / ringSoft, for its ring to show
+    // somewhere (while it's dragged) and its softness inside it.
+
+    brush() {
+        if (!this.ready) return null;
+        for (const t of [AdjustSpots, AdjustMasks]) if (t.brushOn && t.brushOn()) return t;
+        return null;
+    },
+
+    // [ and ]: by k
+    brushBy(k) {
+        const t = this.brush();
+        if (!t) return false;
+        t.setBrush({ size: t.getBrush().size * k });
+        this.brushRing(t, false);
+        return true;
+    },
+
+    // Shift+[ (softer, dir 1) and Shift+] (harder, dir -1)
+    brushSoftBy(dir) {
+        const t = this.brush();
+        if (!t) return false;
+        t.setBrush({ soft: Math.round((t.getBrush().soft + dir * 25) / 25) * 25 });
+        this.brushRing(t, true);
+        return true;
+    },
+
+    // The ring, for a moment: under the pointer, or in the middle of the
+    // photo when the pointer isn't on it; its softness too if that changed
+    brushRing(t, soft) {
+        clearTimeout(this._ringTimer);
+        if (!t.hover) {
+            const r = t.cv.getBoundingClientRect();
+            t.ringAt = { x: r.width / 2, y: r.height / 2 };
+        }
+        if (soft) t.ringSoft = true;
+        t.draw();
+        this._ringTimer = setTimeout(() => {
+            if (this._sizing) return;
+            t.ringAt = null;
+            t.ringSoft = false;
+            t.draw();
+        }, 900);
+    },
+
+    // Alt + right-drag (Control + Option + drag on a Mac): the brush's size
+    // (left and right) and softness (up and down)
+    initBrushDrag(stage) {
+        const starts = (e) => Host.mac()
+            ? e.button === 0 && e.ctrlKey && e.altKey && !e.metaKey
+            : e.button === 2 && e.altKey && !e.ctrlKey && !e.metaKey;
+        stage.addEventListener('pointerdown', (e) => {
+            if (this._sizing || !starts(e)) return;
+            const t = this.brush();
+            if (!t) return;
+            e.preventDefault();
+            e.stopPropagation();
+            const b = t.getBrush();
+            clearTimeout(this._ringTimer);
+            this._sizing = { t, id: e.pointerId, x: e.clientX, y: e.clientY, size: b.size, soft: b.soft };
+            t.ringAt = t.point(e);
+            t.ringSoft = true;
+            t.draw();
+            try { stage.setPointerCapture(e.pointerId); } catch (err) { /* not a live pointer */ }
+        }, true);
+        stage.addEventListener('pointermove', (e) => {
+            const d = this._sizing;
+            if (!d || e.pointerId !== d.id) return;
+            e.stopPropagation();
+            const dx = e.clientX - d.x, dy = e.clientY - d.y;
+            d.t.setBrush({ size: d.size * Math.exp(dx * 0.008), soft: d.soft + dy * 0.4 });
+        }, true);
+        const end = (e) => {
+            const d = this._sizing;
+            if (!d || e.pointerId !== d.id) return;
+            e.stopPropagation();
+            this._sizing = null;
+            this._sizedAt = performance.now();
+            try { stage.releasePointerCapture(e.pointerId); } catch (err) { /* gone */ }
+            d.t.ringAt = null;
+            d.t.ringSoft = false;
+            d.t.hover = d.t.point(e);
+            d.t.draw();
+        };
+        stage.addEventListener('pointerup', end, true);
+        stage.addEventListener('pointercancel', end, true);
+        // No menu, and no spot taken off, for the right-click that sizes it
+        // (or a Mac's Control-click)
+        stage.addEventListener('contextmenu', (e) => {
+            const sizing = this._sizing || performance.now() - (this._sizedAt || 0) < 400;
+            if (!sizing && !((e.altKey || (Host.mac() && e.ctrlKey && e.altKey)) && this.brush())) return;
+            e.preventDefault();
+            e.stopPropagation();
+        }, true);
+    },
+
+    // The keys, as words for hints: "Alt" or "Option"
+    altName() {
+        return Host.mac() ? 'Option' : 'Alt';
     },
 
     // ---- Geometry: straighten (the crop's angle, as Photos' Crop sets it) ----
@@ -1242,6 +1355,12 @@ const Adjust = {
         stage.addEventListener('wheel', (e) => {
             if (!this.ready || e.target.closest('.adj-zoom')) return;
             const px = Wheel.pixels(e, stage);
+            // Alt (Option) + the wheel or two fingers: the brush's size
+            if (e.altKey && !e.ctrlKey && !e.metaKey && this.brush()) {
+                e.preventDefault();
+                this.brushBy(Math.exp(-(px.y || px.x) * 0.0015));
+                return;
+            }
             if (e.ctrlKey || e.metaKey) {
                 e.preventDefault();
                 const dy = Math.max(-25, Math.min(25, px.y || px.x));
@@ -1273,6 +1392,7 @@ const Adjust = {
             try { stage.setPointerCapture(e.pointerId); } catch (err) { /* not a live pointer */ }
             this.root.classList.add('adj-grabbing');
         };
+        this.initBrushDrag(stage);
         stage.addEventListener('pointerdown', (e) => { if (this.space) grab(e); }, true);
         stage.addEventListener('pointerdown', grab);
         stage.addEventListener('pointermove', (e) => {
