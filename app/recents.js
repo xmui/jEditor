@@ -135,7 +135,11 @@ const Recents = {
         const app = this.app;
         if (!app || !this.supported()) return;
         const opened = app.dirHandle;
-        const files = () => (app.viewFiles ? app.viewFiles() : app.files || []).slice(0, this.THUMBS);
+        // (none at the top, only in its folders: the first of those)
+        const files = () => {
+            const view = app.viewFiles ? app.viewFiles() : app.files || [];
+            return (view.length ? view : app.files || []).slice(0, this.THUMBS);
+        };
         const still = () => app.dirHandle === opened && (!handle || opened === handle);
         if (handle && opened !== handle) return;
         if (typeof app.ensureThumbnail === 'function') for (const f of files()) Promise.resolve(app.ensureThumbnail(f, { urgent: true })).catch(() => { });
@@ -181,7 +185,7 @@ const Recents = {
         }
         if (!target) return 0;
         await this.tx('readwrite', s => s.put({ ...target, thumbs, count }));
-        if (target.path) await this.keepThumbsOnDisk(target.path, thumbs);
+        if (target.path) await this.keepThumbsOnDisk(target.path, thumbs, 'store');
         await this.render();
         return thumbs.length;
     },
@@ -197,7 +201,9 @@ const Recents = {
         const dir = await this.diskDir();
         if (!dir || !path) return null;
         try {
-            const store = await dir.getDirectoryHandle(FolderCache.storeName(path), { create });
+            // (the project's own folder there made only for the open one:
+            // others' pictures never make one again, after Remove cache, say)
+            const store = await dir.getDirectoryHandle(FolderCache.storeName(path), { create: create === 'store' });
             const cache = await store.getDirectoryHandle('cache', { create });
             return await cache.getDirectoryHandle('home', { create });
         } catch (e) {
@@ -205,9 +211,10 @@ const Recents = {
         }
     },
 
-    async keepThumbsOnDisk(path, thumbs) {
+    // create: 'store' for the open project's (its folder there made if need be)
+    async keepThumbsOnDisk(path, thumbs, create = true) {
         try {
-            const dir = await this.homeDir(path, true);
+            const dir = await this.homeDir(path, create);
             if (!dir) return;
             for (let i = 0; i < thumbs.length; i++) {
                 const w = await (await dir.getFileHandle(`${i}.jpg`, { create: true })).createWritable();
@@ -240,22 +247,106 @@ const Recents = {
     async thumbsBack(recs) {
         this._lookedFor = this._lookedFor || new Set();
         let found = false;
+        const app = this.app;
         for (const rec of recs) {
             if (this._lookedFor.has(rec.id)) continue;
+            // (the open project's are kept as it's open: keepThumbs)
+            if (app && app.dirHandle && (rec.handle === app.dirHandle || (rec.path && typeof Places !== 'undefined' && Places.current && Places.current() && Places.key(Places.current()) === Places.key(rec.path)))) continue;
             this._lookedFor.add(rec.id);
-            const thumbs = await this.thumbsOnDisk(rec.path).catch(() => []);
-            if (!thumbs.length) continue;
+            let thumbs = rec.path ? await this.thumbsOnDisk(rec.path).catch(() => []) : [];
+            let empty = false;
+            // None kept anywhere (a project not opened since, its cache lost,
+            // or left before its first photos' thumbnails were made): made
+            // now from the folder itself, as the grid would, and kept
+            if (!thumbs.length) {
+                const made = await this.makeThumbs(rec).catch(() => null);
+                if (made && made.offline) { (this._offline = this._offline || new Set()).add(rec.id); found = true; }
+                thumbs = (made && made.thumbs) || [];
+                empty = !!(made && made.empty);
+                if (thumbs.length && rec.path) await this.keepThumbsOnDisk(rec.path, thumbs);
+            }
+            if (!thumbs.length && !empty) continue;
             const now = (await this.all()).find(r => r.id === rec.id);
             if (!now || (now.thumbs && now.thumbs.length)) continue;
-            await this.tx('readwrite', s => s.put({ ...now, thumbs }));
+            await this.tx('readwrite', s => s.put({ ...now, thumbs, empty: !thumbs.length && empty }));
             found = true;
         }
         if (found) await this.render();
     },
 
+    // A stack's pictures from its folder, its project not open: the first
+    // photos at its top, or, with none there, one level into its folders.
+    // → { thumbs }, { empty } (no photos at all), { offline } (the folder
+    // can't be reached: a drive not plugged in), or null (not allowed to
+    // look, in a browser, till it's opened again)
+    async makeThumbs(rec) {
+        const app = this.app;
+        const native = FolderCache.native();
+        let dir = null;
+        if (native && rec.path) {
+            dir = await this.within_(Promise.resolve(native.folderHandle(rec.path)), 3000, null);
+            if (!dir) return { offline: true };
+        } else if (rec.handle) {
+            const ok = typeof rec.handle.queryPermission !== 'function' || await rec.handle.queryPermission({ mode: 'read' }).catch(() => 'denied') === 'granted';
+            if (!ok) return null;
+            dir = rec.handle;
+        }
+        if (!dir) return null;
+        const by = (a, b) => (app.NAME_ORDER ? app.NAME_ORDER.compare(a[0], b[0]) : a[0].localeCompare(b[0]));
+        const list = async (d) => {
+            const files = [], dirs = [];
+            for await (const [n, h] of d.entries()) {
+                if (n.startsWith('.')) continue;
+                if (h.kind === 'file' && app.isImage(n)) files.push([n, h]);
+                else if (h.kind === 'directory' && !FolderCache.isDataName(n) && !(typeof Watch !== 'undefined' && Watch.skipDir(n))) dirs.push([n, h]);
+            }
+            return { files: files.sort(by), dirs: dirs.sort(by) };
+        };
+        const top = await list(dir);
+        const picks = top.files.slice(0, this.THUMBS).map(([n, h]) => ({ h, rel: n }));
+        for (const [dn, dh] of top.dirs) {
+            if (picks.length >= this.THUMBS) break;
+            const inner = await list(dh).catch(() => ({ files: [] }));
+            for (const [n, h] of inner.files) {
+                if (picks.length >= this.THUMBS) break;
+                picks.push({ h, rel: dn + '/' + n });
+            }
+        }
+        if (!picks.length) return { empty: true };
+        const thumbs = [];
+        for (const p of picks) {
+            const t = await this.thumbOf(p, rec.path).catch(() => null);
+            if (t) thumbs.push(t);
+        }
+        return { thumbs };
+    },
+
+    // One photo's small picture: the apps' engine reads a RAW's or a
+    // HEIC's (and a JPEG's, quickly); the rest are decoded here
+    async thumbOf({ h, rel }, path) {
+        const name = rel.split('/').pop();
+        const special = (typeof Raw !== 'undefined' && Raw.is(name)) || /\.hei[cf]$/i.test(name);
+        if (Host.has('engine') && path && (special || /\.jpe?g$/i.test(name))) {
+            try {
+                const r = await fetch(Host.get().engineThumb(path, rel, this.THUMB * 2));
+                if (r.status === 200) return await this.shrinkBlob(await r.blob());
+            } catch (e) { /* the page's own way */ }
+        }
+        const file = await h.getFile();
+        if (typeof Codec !== 'undefined' && Codec.decoded(name)) {
+            const b = await Codec.thumbnail(file, this.THUMB * 2, /\.(tiff?|jxl)$/i.test(name)).catch(() => null);
+            if (b) return this.shrinkBlob(b);
+        }
+        if (special) return null; // (not readable here: the next photo's)
+        return this.shrinkBlob(file);
+    },
+
     // A thumbnail's URL → a small JPEG
     async shrink(url) {
-        const blob = await (await fetch(url)).blob();
+        return this.shrinkBlob(await (await fetch(url)).blob());
+    },
+
+    async shrinkBlob(blob) {
         const bmp = await createImageBitmap(blob);
         try {
             const k = Math.min(1, this.THUMB / Math.max(bmp.width, bmp.height));
@@ -512,6 +603,20 @@ const Recents = {
         return d.toLocaleDateString(undefined, opts);
     },
 
+    // The apps: stacks whose folder isn't there now (a drive not plugged
+    // in, a network share away) dimmed, their pictures still shown
+    async markOffline(list, ul) {
+        const native = FolderCache.native();
+        const recs = list.filter(r => r.kind !== 'photo' && r.path);
+        if (!native || typeof native.exists !== 'function' || !recs.length) return;
+        const there = await this.within_(Promise.resolve(native.exists(recs.map(r => r.path))), 3000, null);
+        if (!Array.isArray(there)) return;
+        recs.forEach((r, i) => {
+            const li = ul.querySelector(`li[data-id="${CSS.escape(r.id)}"]`);
+            if (li) li.classList.toggle('offline', !there[i] || (this._offline && this._offline.has(r.id)));
+        });
+    },
+
     async render() {
         const box = this.el('recents');
         if (!box) return;
@@ -524,6 +629,7 @@ const Recents = {
             const photo = rec.kind === 'photo';
             const li = document.createElement('li');
             li.className = photo ? 'single' : 'stack';
+            li.dataset.id = rec.id;
             const open = document.createElement('button');
             open.className = 'recent-open';
             open.title = `Open ${rec.name}`;
@@ -545,6 +651,13 @@ const Recents = {
                     print.appendChild(img);
                     pile.appendChild(print);
                 }
+            } else if (rec.empty && !photo) {
+                // An empty folder: a plain folder picture, never a blank
+                li.classList.add('ghosted', 'empty-folder');
+                const print = document.createElement('span');
+                print.className = 'recent-print ghost folder';
+                print.innerHTML = '<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/></svg>';
+                pile.appendChild(print);
             } else {
                 // No pictures kept (not made yet, or the cache was cleared):
                 // ghost prints, a stack like any other; the name is under it
@@ -589,9 +702,12 @@ const Recents = {
         box.classList.toggle('hidden', !list.length);
         const empty = this.el('home-empty');
         if (empty) empty.classList.toggle('hidden', !!list.length);
-        // (the apps: ghost stacks with pictures kept on disk get them back)
-        const bare = list.filter(r => r.kind !== 'photo' && r.path && !(r.thumbs && r.thumbs.length));
-        if (bare.length && FolderCache.native()) this.thumbsBack(bare).catch(() => { });
+        // Ghost stacks get their pictures: kept on disk (the apps), else
+        // made from the folder; a folder that can't be reached (a drive not
+        // plugged in) shows what it had, dimmed
+        const bare = list.filter(r => r.kind !== 'photo' && !r.empty && !(r.thumbs && r.thumbs.length));
+        if (bare.length) this.thumbsBack(bare).catch(() => { });
+        this.markOffline(list, ul).catch(() => { });
     },
 
     // A step, in the apps' log (and the debug log): a click that goes

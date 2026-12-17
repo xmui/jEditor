@@ -620,7 +620,15 @@ sealed class MainForm : Form
                 // Photos dragged out of jEditor as files (folders.js: dragOut)
                 var paths = (msg["paths"] as JsonArray ?? []).Select(p => (string?)p ?? "")
                     .Where(p => Path.IsPathFullyQualified(p) && File.Exists(p)).ToArray();
-                if (paths.Length > 0) BeginInvoke(() => DragOut(paths));
+                // Its picture: the stack of their thumbnails, with how many (the page draws it)
+                Bitmap? image = null;
+                var icon = Str(msg, "icon");
+                if (icon is not null && icon.StartsWith("data:image/png;base64,", StringComparison.Ordinal))
+                {
+                    try { image = new Bitmap(new MemoryStream(Convert.FromBase64String(icon[(icon.IndexOf(',') + 1)..]))); }
+                    catch (Exception) { image = null; }
+                }
+                if (paths.Length > 0) BeginInvoke(() => DragOut(paths, image));
                 else Post(new { type = "photoDragEnd" });
                 break;
             }
@@ -632,10 +640,11 @@ sealed class MainForm : Form
     // first, and that it's over). Copies only: dropped in Explorer, they're
     // never taken out of the project. Only while the button is still held,
     // as the page asked when the drag began
-    void DragOut(string[] paths)
+    void DragOut(string[] paths, Bitmap? image = null)
     {
         if ((Control.MouseButtons & MouseButtons.Left) == 0)
         {
+            image?.Dispose();
             Post(new { type = "photoDragEnd" });
             return;
         }
@@ -644,7 +653,10 @@ sealed class MainForm : Form
         {
             var data = new DataObject();
             data.SetData(DataFormats.FileDrop, paths);
-            web.DoDragDrop(data, DragDropEffects.Copy);
+            // With the stack as its picture, under the pointer (the shell's
+            // own plain icon without one)
+            if (image is not null) web.DoDragDrop(data, DragDropEffects.Copy, image, new Point(image.Width / 2, image.Height / 2), false);
+            else web.DoDragDrop(data, DragDropEffects.Copy);
         }
         catch (Exception ex)
         {
@@ -652,6 +664,7 @@ sealed class MainForm : Form
         }
         finally
         {
+            image?.Dispose();
             AppWindows.PostAll(new { type = "photoDragEnd" });
         }
     }

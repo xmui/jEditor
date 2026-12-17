@@ -1170,11 +1170,13 @@ const Places = {
         const root = this.current();
         if (root && this.within(dest, root)) {
             const rel = dest.replace(/[\\/]+$/, '').slice(root.replace(/[\\/]+$/, '').length).replace(/^[\\/]+/, '').split(/[\\/]/).filter(Boolean).join('/');
-            if (!Folders.map.has(rel) || (move && files.every(f => Folders.dirOf(f) === rel))) {
-                app.showToast(`${files.length === 1 ? 'It\'s' : 'They\'re'} already in ${this.placeName(dest)}`, 3000);
+            // Dropped where they all are already: nothing, and nothing said
+            if (files.every(f => Folders.dirOf(f) === rel)) return;
+            if (!Folders.map.has(rel)) {
+                app.showToast(`jEditor can't find ${this.placeName(dest)} in this project`, 3000);
                 return;
             }
-            await Folders.relocate(files, rel, { copy: !move });
+            await Folders.relocate(files, rel, { copy: !move, drop: true });
             return;
         }
         const paths = files.map(f => Windows.pathOf(f)).filter(Boolean);

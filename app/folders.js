@@ -852,14 +852,16 @@ const Folders = {
 
     // Move (or copy) photos into the folder `dest`. Returns the undo entry,
     // or null when nothing changed.
-    async relocate(files, dest, { copy = false, created = [] } = {}) {
+    // drop: dropped there (a drag): those already in it are left out,
+    // copied or not, and with none left nothing's said
+    async relocate(files, dest, { copy = false, created = [], drop = false } = {}) {
         const app = this.app;
         if (!this.canEdit()) return null;
         let list = [...new Set(files.filter(Boolean))];
         const total = list.length;
-        if (!copy) list = list.filter(f => this.dirOf(f) !== dest);
+        if (!copy || drop) list = list.filter(f => this.dirOf(f) !== dest);
         if (!list.length) {
-            if (total) app.showToast(total === 1 ? `It's already in ${this.nameOf(dest)}` : `They're already in ${this.nameOf(dest)}`);
+            if (total && !drop) app.showToast(total === 1 ? `It's already in ${this.nameOf(dest)}` : `They're already in ${this.nameOf(dest)}`);
             return null;
         }
         let destDir;
@@ -1813,6 +1815,13 @@ const Folders = {
 
     dragStart(e, file) {
         const app = this.app;
+        // (text picked in the name being edited on the tile, not the photo:
+        // a drag of it went on to the system's drag of the file, and the
+        // window stopped drawing till it ended, blank under the glass)
+        if (e.target && e.target.closest && e.target.closest('.rename-inline, input, textarea')) {
+            e.preventDefault();
+            return;
+        }
         if (!this.enabled() || app.fixedFiles) {
             e.preventDefault();
             return;
@@ -1829,8 +1838,15 @@ const Folders = {
         e.dataTransfer.effectAllowed = 'copyMove';
         e.dataTransfer.setData(this.DRAG_TYPE, String(this.dragging.length));
         if (typeof Windows !== 'undefined') Windows.addDragData(e, this.dragging); // for a drop in another window
+        // The stack: up to three of their thumbnails fanned out, with how many
         const ghost = this.makeGhost(this.dragging, file);
-        e.dataTransfer.setDragImage(ghost, 40, 40);
+        const stack = this.stackCanvas(this.dragging, file);
+        if (stack) {
+            ghost.textContent = '';
+            ghost.className = 'drag-ghost drag-stack';
+            ghost.appendChild(stack);
+            e.dataTransfer.setDragImage(ghost, stack.width / 2, stack.height / 2);
+        } else e.dataTransfer.setDragImage(ghost, 40, 40);
         document.body.classList.add('dragging-photos');
     },
 
@@ -1845,18 +1861,12 @@ const Folders = {
         e.preventDefault();
         this.handed = { names: this.dragging.map(f => f.name), at: Date.now() };
         document.body.classList.add('dragging-photos');
-        // Its picture: the photo's thumbnail, as the system shows it under the pointer
+        // Its picture: the stack of their thumbnails with how many, as in the
+        // window (the system's own drag showed its plain file icon instead)
         let icon = null;
         try {
-            const img = e.target.closest && e.target.closest('[draggable]') && e.target.closest('[draggable]').querySelector('img');
-            if (img && img.complete && img.naturalWidth) {
-                const k = 96 / Math.max(img.naturalWidth, img.naturalHeight);
-                const c = document.createElement('canvas');
-                c.width = Math.max(1, Math.round(img.naturalWidth * k));
-                c.height = Math.max(1, Math.round(img.naturalHeight * k));
-                c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
-                icon = c.toDataURL('image/png');
-            }
+            const c = this.stackCanvas(this.dragging, lead);
+            if (c) icon = c.toDataURL('image/png');
         } catch (err) { /* a thumbnail it can't read: the app's own picture */ }
         // Over when it's dropped here, the app says so, or the pointer's
         // back with no button held (Electron doesn't say when it's over)
@@ -1889,6 +1899,66 @@ const Folders = {
         if (g) g.remove();
     },
 
+    // The dragged photos' picture: up to three thumbnails (those already
+    // drawn: a drag can't wait), the first on top, the others fanned out
+    // behind it, with the count on a badge when there's more than one.
+    // A canvas, so the system's own drag can carry it too → null if none
+    STACK: 112,
+    stackCanvas(files, lead) {
+        const app = this.app;
+        const ready = (f) => {
+            for (const holder of [f._gridEl, f._stripEl]) {
+                const img = holder && holder.querySelector('img');
+                if (img && img.complete && img.naturalWidth && img.src !== app.BLANK_THUMB) return img;
+            }
+            return null;
+        };
+        const shown = [lead, ...files.filter(f => f !== lead)].map(f => [f, ready(f)]).filter(([, img]) => img).slice(0, 3);
+        if (!shown.length) return null;
+        const S = this.STACK, dpr = Math.min(2, window.devicePixelRatio || 1);
+        const c = document.createElement('canvas');
+        c.width = c.height = Math.round(S * dpr);
+        c.style.width = c.style.height = S + 'px';
+        const g = c.getContext('2d');
+        g.scale(dpr, dpr);
+        const box = S * 0.68;
+        // Back to front: the lead last, on top
+        shown.slice().reverse().forEach(([f, img], i, all) => {
+            const depth = all.length - 1 - i;
+            const turn = (app.getDisplayRotation(f, 'thumb') || 0) * Math.PI / 180;
+            const tilt = depth * -7 * Math.PI / 180;
+            const k = box / Math.max(img.naturalWidth, img.naturalHeight);
+            const w = img.naturalWidth * k, h = img.naturalHeight * k;
+            g.save();
+            g.translate(S / 2 - depth * 4, S / 2 + depth * 2);
+            g.rotate(tilt + turn);
+            g.shadowColor = 'rgba(0,0,0,0.35)';
+            g.shadowBlur = 6;
+            g.shadowOffsetY = 2;
+            g.fillStyle = '#fff';
+            g.fillRect(-w / 2 - 3, -h / 2 - 3, w + 6, h + 6);
+            g.shadowColor = 'transparent';
+            g.drawImage(img, -w / 2, -h / 2, w, h);
+            g.restore();
+        });
+        if (files.length > 1) {
+            const text = files.length > 999 ? '999+' : String(files.length);
+            g.font = `600 ${Math.round(S * 0.12)}px system-ui, sans-serif`;
+            const r = Math.max(S * 0.11, g.measureText(text).width / 2 + 6);
+            const x = S - r - 4, y = r + 4;
+            // (the accent, as the badge on the window's own drag was)
+            g.fillStyle = getComputedStyle(document.body).getPropertyValue('--accent').trim() || '#2563eb';
+            g.beginPath();
+            g.arc(x, y, r, 0, Math.PI * 2);
+            g.fill();
+            g.fillStyle = '#fff';
+            g.textAlign = 'center';
+            g.textBaseline = 'middle';
+            g.fillText(text, x, y + 1);
+        }
+        return c;
+    },
+
     makeGhost(files, lead) {
         let g = this.el('drag-ghost');
         if (g) g.remove();
@@ -1913,10 +1983,13 @@ const Folders = {
         return g;
     },
 
+    // Dropped where they all are already: nothing, copied or moved (no
+    // "keep both" copies of a photo beside itself, no message: the drag
+    // just ends). Copy to… still copies into the same folder, asked for
     canDropOn(path, copy) {
         if (path === undefined || !this.dragging) return false;
         if (!this.map.has(path)) return false;
-        return copy || this.dragging.some(f => this.dirOf(f) !== path);
+        return this.dragging.some(f => this.dirOf(f) !== path);
     },
 
     setDropTarget(el, copy = false) {
@@ -2015,7 +2088,7 @@ const Folders = {
             e.preventDefault();
             e.stopPropagation();
             this.dragEnd();
-            if (ok) this.relocate(files, path, { copy });
+            if (ok) this.relocate(files, path, { copy, drop: true });
         }, true);
         document.addEventListener('dragend', () => { if (this.dragging) this.dragEnd(); });
         // The app's drag of them is over (the Windows app says so)
