@@ -8398,6 +8398,22 @@ html.backdrop .drop-zone:not(.hidden) ~ .interface {
     object-fit: cover;
 }
 
+/* An empty folder: a plain folder picture; a stack whose folder isn't
+   there now (a drive not plugged in): what it had, dimmed */
+.recent-print.ghost.folder {
+    color: var(--text-3);
+}
+
+.recent-print.ghost.folder .i {
+    width: 40%;
+    height: 40%;
+}
+
+.recent-list li.offline .recent-pile {
+    opacity: 0.5;
+    filter: grayscale(0.5);
+}
+
 /* Ghost prints: where a stack will lie, or a stack whose pictures
    aren't kept (not made yet, or the cache was cleared) */
 .recent-print.ghost {
@@ -8951,6 +8967,11 @@ body.drag-over #main-interface:not(.hidden)::after {
     border: 2px solid #fff;
     background: var(--tile-bg);
     box-shadow: var(--shadow-3);
+}
+
+.drag-ghost.drag-stack {
+    width: auto;
+    height: auto;
 }
 
 .drag-count {

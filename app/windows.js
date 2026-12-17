@@ -183,6 +183,12 @@ const Windows = {
     async send(paths, root, folder, copy, projectName) {
         const app = this.app;
         const dest = this.join(root, folder);
+        // (those already in that folder: left where they are, never a copy
+        // of a photo beside itself; none left, nothing happens or is said)
+        const key = (p) => String(p).replace(/[\\/]+$/, '').toLowerCase().replace(/\//g, '\\');
+        const dir = (p) => String(p).replace(/[\\/][^\\/]*$/, '');
+        paths = paths.filter(p => key(dir(p)) !== key(dest));
+        if (!paths.length) return [];
         let items;
         try {
             items = await this.native().transfer(paths, dest, copy);

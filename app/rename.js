@@ -405,6 +405,9 @@ const InlineRename = {
         } else if (where === 'tile') {
             host.appendChild(wrap);
             host.classList.add('renaming');
+            // (picking the name's text mustn't drag the photo off)
+            host.dataset.wasDraggable = String(host.draggable);
+            host.draggable = false;
         } else {
             host.classList.add('renaming');
             host.appendChild(wrap);
@@ -478,6 +481,10 @@ const InlineRename = {
         a.wrap.remove();
         if (a.where === 'pill') a.host.classList.remove('hidden');
         else a.host.classList.remove('renaming');
+        if (a.where === 'tile' && a.host.dataset.wasDraggable !== undefined) {
+            a.host.draggable = a.host.dataset.wasDraggable === 'true';
+            delete a.host.dataset.wasDraggable;
+        }
         // Info, held still while its name was edited: filled in now
         if (a.where !== 'pill' && a.where !== 'tile' && this.app._infoOpen) this.app.fillInfoPanel(a.file);
         // Back to the grid or the viewer's keys, not left on nothing

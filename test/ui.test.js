@@ -3853,6 +3853,103 @@ const PHOTO_SCENES = fs.readFileSync(path.join(__dirname, 'scenes.js'), 'utf8');
         await page.close();
     }
 
+    // ---- 7i6. After a rename the window still draws; drops where they are do nothing; the drag's stack ----
+    console.log('rename, then the window still draws; drag and drop in place');
+    {
+        const { page, issues } = await newPage(browser, `${baseUrl}/index.html`);
+        await page.setViewportSize({ width: 1200, height: 800 });
+        const r = await page.evaluate(async () => {
+            const out = {};
+            const sleep = (ms) => new Promise(res => setTimeout(res, ms));
+            const frames = () => new Promise(res => requestAnimationFrame(() => requestAnimationFrame(res)));
+            const opfs = await navigator.storage.getDirectory();
+            try { await opfs.removeEntry('drawsorder', { recursive: true }); } catch (e) { /* fresh */ }
+            const dir = await opfs.getDirectoryHandle('drawsorder', { create: true });
+            const sub = await dir.getDirectoryHandle('Ceremony', { create: true });
+            for (let i = 0; i < 6; i++) {
+                const bytes = await makeRealJpeg(200, 140, { color: `hsl(${i * 50},60%,50%)` });
+                const w = await (await (i < 4 ? dir : sub).getFileHandle(`d${i}.jpg`, { create: true })).createWritable();
+                await w.write(new Blob([bytes], { type: 'image/jpeg' }));
+                await w.close();
+            }
+            window.showDirectoryPicker = async () => dir;
+            await app.browseFolder();
+            app.setView('grid');
+            for (let i = 0; i < 100 && !app.files.every(f => f.thumbnailUrl); i++) await sleep(50);
+            const key = (k, target) => target.dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true }));
+            const field = () => document.querySelector('.rename-inline input');
+            // Drawn: the window's parts there, nothing over them all
+            const draws = () => {
+                const vis = (el) => !!el && el.getClientRects().length > 0 && getComputedStyle(el).visibility !== 'hidden' && +getComputedStyle(el).opacity > 0;
+                const over = [...document.querySelectorAll('.dialog-overlay')].filter(vis).map(e => e.id);
+                const mid = document.elementFromPoint(innerWidth / 2, innerHeight / 2);
+                const ok = vis(app.elements.mainInterface) && !over.length && !!mid && app.elements.mainInterface.contains(mid);
+                if (app.viewMode === 'grid') return ok && vis(app.elements.gridView) && [...app.elements.gridView.querySelectorAll('.grid-item > img')].filter(i => i.naturalWidth && i.src !== app.BLANK_THUMB).length >= 4;
+                return ok && vis(app.elements.currentImage) && app.elements.currentImage.naturalWidth > 0;
+            };
+            // The top bar, in the viewer
+            app.openSingle(app.files[1]);
+            await sleep(300);
+            app.elements.fileNameBtn.click();
+            await frames();
+            field().value = 'top bar renamed';
+            key('Enter', field());
+            for (let i = 0; i < 100 && !app.files.some(f => f.name === 'top bar renamed.jpg'); i++) await sleep(20);
+            await sleep(300);
+            out.viewerDraws = draws();
+            app.setView('grid');
+            await sleep(300);
+            out.gridAfterViewer = draws();
+            // The grid: F2 on a tile; picking its text doesn't drag the photo
+            const f = app.files.find(x => x.name === 'd0.jpg');
+            app.goTo(f);
+            await frames();
+            key('F2', document.body);
+            await frames();
+            out.tileUndraggable = f._gridEl.draggable === false;
+            const ds = new DragEvent('dragstart', { bubbles: true, cancelable: true, dataTransfer: new DataTransfer() });
+            field().dispatchEvent(ds);
+            out.noDragFromField = ds.defaultPrevented && !Folders.dragging;
+            field().value = 'grid renamed';
+            key('Enter', field());
+            for (let i = 0; i < 100 && f.name !== 'grid renamed.jpg'; i++) await sleep(20);
+            await sleep(300);
+            out.gridDraws = draws();
+            out.tileDraggable = f._gridEl.draggable === true;
+            app.openSingle(f);
+            await sleep(300);
+            out.viewerAfterGrid = draws();
+            app.setView('grid');
+            await sleep(200);
+
+            // Dropped where they are: nothing, copied or moved, nothing said
+            const top = app.files.filter(x => !x.relPath.includes('/')).slice(0, 2);
+            Folders.dragging = top;
+            out.cantDropHome = !Folders.canDropOn('', false) && !Folders.canDropOn('', true) && Folders.canDropOn('Ceremony', true);
+            Folders.dragging = null;
+            const toasts = () => [...document.querySelectorAll('.toast')].map(t => t.textContent).join(' | ');
+            const before = toasts();
+            const n0 = app.files.length;
+            const done = await Folders.relocate(top, '', { copy: true, drop: true });
+            await sleep(200);
+            const onDisk = []; for await (const [k] of dir.entries()) onDisk.push(k);
+            out.dropNothing = done === null && app.files.length === n0 && !onDisk.some(k => / \(\d+\)\./.test(k)) && toasts() === before;
+
+            // The drag's picture: the stack of them, with how many
+            const c = Folders.stackCanvas(app.files.slice(0, 3), app.files[0]);
+            out.stack = !!c && c.width >= 100;
+            const one = Folders.stackCanvas([app.files[0]], app.files[0]);
+            out.stackOne = !!one;
+            return out;
+        });
+        check('after renaming from the top bar, the viewer and the grid still draw', r.viewerDraws && r.gridAfterViewer, JSON.stringify(r));
+        check('renaming on a tile: its text can\'t drag the photo off; after, the grid and the viewer still draw, the tile draggable again', r.tileUndraggable && r.noDragFromField && r.gridDraws && r.tileDraggable && r.viewerAfterGrid, JSON.stringify(r));
+        check('photos dropped in the folder they\'re in: nothing happens (no copy, no message), copied or moved', r.cantDropHome && r.dropNothing, JSON.stringify(r));
+        check('the drag\'s picture: their thumbnails stacked, with the count', r.stack && r.stackOne, JSON.stringify(r));
+        check('rename and drop suite: no JS errors', issues.errors.length === 0, issues.errors.join('; '));
+        await page.close();
+    }
+
     // ---- 7j. The .jeditor folder: trash, shared thumbnail + duplicate cache, clean up ----
     console.log('.jeditor folder cache');
     {

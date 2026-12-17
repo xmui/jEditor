@@ -19,6 +19,10 @@ const CHANGELOG = [
         // { big } a big upgrade, { polish } polish or a fix
         version: '2.1.0', date: '2026-12-15',
         items: [
+            { polish: 'Every project on Home has a picture: one whose photos are only in its folders shows those, one whose pictures were never kept (or were lost) gets them made from the folder, an empty folder shows a folder, and a project on a drive that isn\'t plugged in shows what it had, dimmed.' },
+            { polish: 'Photos dropped in the folder they\'re already in stay as they are: nothing is moved or copied, no "keep both" copies and no message, in the sidebar, the grid and the other windows.' },
+            { polish: 'Dragging photos shows them as a little stack of their thumbnails with how many, in jEditor and dragged out to Explorer, Finder or another app too, instead of a plain file icon.' },
+            { polish: 'Renaming a photo on its tile no longer blanks the window: picking the name\'s text with the mouse started a drag of the photo itself, and the window stopped drawing until it ended.' },
             { polish: 'Paint\'s brushes all have the same keys as Adjust\'s, heal, clone, dodge and the rest included: [ and ] size them, Shift+[ and Shift+] soften and harden them, Alt + the wheel over the photo sizes them (Option + scroll on a Mac), and Alt + right-drag (Ctrl+Option + drag on a Mac) sizes them sideways and sets the hardness up and down, shown as they\'ll paint. The plain wheel zooms, as with any tool. The tooltips and the shortcuts list say so.' },
             { polish: 'Rename several…, under a photo\'s name while you rename it in the top bar, is a small pill of its own, as is what\'s wrong with a name, instead of bare underlined words on the photo: clear over any photo, in light and dark.' },
             { card: 'USB sticks and memory cards stay out of Recent and Home: what\'s opened from one isn\'t kept there, as the stick comes and goes. Right-click the drive in the sidebar and tick Show in Recents and Home to keep that one\'s (remembered for the stick, whatever letter it gets). Hard drives, inside or plugged in, are as before.' },
