@@ -1,20 +1,24 @@
-// What's new in 2.0: seven cards, one at a time, over the app (the owner's
-// pick A, mockup version 3). The six areas of 2.0 that are whole new, each
-// with a picture of the real app and three lines, biggest first; then the
-// rest in two rows, with See all for the whole list (the changelog's).
+// What's new: a few cards, one at a time, over the app (the owner's pick A,
+// mockup version 3, for 2.0). The areas of a release that are whole new,
+// each with a picture of the real app and three lines, biggest first; then
+// the rest in two rows, with See all for the whole list (the changelog's).
+// One set of cards for each release that has them (SETS, newest first).
 //
-// Shown once, the first time a 2.x version opens after 1.x (script.js,
-// checkForUpdateNotice), in place of the "Updated to" message. Never on a
-// first run, which has the tour, and never in a theme, which gets the list
-// as before. Help → What's new, the toolbar's What's new, Find anything and
-// the home page's What's new open it again.
+// Shown once, the first time a version with cards opens after the one
+// before (script.js, checkForUpdateNotice), in place of the "Updated to"
+// message: 2.1's after 2.0.x, 2.0's after 1.x. Never on a first run, which
+// has the tour, and never in a theme, which gets the list as before. Help →
+// What's new, the toolbar's What's new, Find anything and the home page's
+// What's new open the newest set again.
 //
 // Show me lights up where a card's things are, as one stop of the tour
 // (Tour.spot), once a folder is open; the last card before And more offers
 // the whole tour. ←, → and the dots move between cards; Esc closes.
 //
-// Every platform. The Photos library line is the Mac's, and the fonts line
-// is where the computer's fonts can be listed (Host.has).
+// Every platform: a line or a card about what only the apps have is where
+// it's there (Host.has): in 2.0 the Photos library line (the Mac's) and the
+// fonts line; in 2.1 the sidebar's drives and places, dragging photos out,
+// scanning and discs.
 
 const Highlights = {
     i: 0,
@@ -24,7 +28,44 @@ const Highlights = {
     // Find anything, wherever the sidebar or the floating row has them
     MODE: (m) => [`#mode-seg [data-mode="${m}"]`, '#mode-chip-bar', '#mode-chip-float'],
 
-    CARDS: [
+    // 2.1's cards (the owner's picks through the Wrangler, 15 December)
+    CARDS_21: [
+        { kicker: 'New in 2.1', art: 'drag', title: 'Drag photos where they go', lines: () => [
+            Host.has('places') ? 'Drop photos on a drive, a card or a folder in the sidebar' : 'Drop photos on a folder in the sidebar',
+            'Moved on the same drive, copied onto another; {key:edit.undo} undoes it',
+            Host.has('dragOut') ? `Drag them out into ${Host.platform() === 'mac' ? 'Finder' : 'Explorer'} or an email, as files`
+                : Host.platform() === 'mac' ? 'Hold Option to copy, ⌘ to move' : 'Hold Ctrl to copy, Shift to move']
+        },
+        { kicker: 'Export', art: 'drive', title: 'Export to a drive, where you want', needs: 'places', lines: () => [
+            'Choose the folder on the drive, or make a new one',
+            'Selected photos go as they are; a folder goes in whole',
+            Host.has('flashDrives') ? 'USB sticks and cards stay out of Recent, unless ticked' : 'Eject the drive when it’s done'],
+          spot: { view: 'grid', target: ['#sb-places .sb-usb', '#sb-places'], side: 'right', title: 'Export to a drive',
+              text: () => 'Right-click a USB drive or card here to export the project, or the photos you’ve selected, to it, and choose where on it they go.' } },
+        { kicker: 'Projects', art: 'projects', title: 'Tidier projects', lines: () => [
+            'Rename a photo where its name is: {key:edit.rename}, or click it',
+            'A folder inside a project opens as part of it',
+            'jEditor’s own folders never open as a project'],
+          spot: { view: 'single', target: ['#file-name', 'header .file-info'], side: 'below', title: 'Rename in place',
+              text: () => 'Click the photo’s name, or press {key:edit.rename}, and type. Enter renames it, Esc leaves it. With several photos selected, the Rename tool numbers them.' } },
+        { kicker: 'Viewing', art: 'viewer', title: 'Sharp sooner, and a steadier slideshow', lines: () => [
+            'The photo you’re on comes first: sharp in half the time',
+            'The film strip keeps up, 8 times quicker on a slow computer',
+            'The slideshow shows each photo sharp, never blurry first'],
+          spot: { view: 'single', target: ['#thumbnail-strip'], side: 'above', title: 'Sharp sooner',
+              text: () => 'Hold → or ←: the photo you stop on is made first, and the film strip keeps up. Right-click a photo for Start slideshow.' } },
+        { kicker: 'Discs and scanning', art: 'burn', title: 'Burn to disc, scan the same prints again', needs: 'burn', lines: () => [
+            'Burn a project to CD or DVD, across discs when it’s big',
+            'A bar that moves, the time left, and a check of each disc',
+            Host.has('scan') ? 'Keep this area: scan the same prints, no new preview' : 'A disc in the drive shows in the sidebar, with its room'],
+          spot: { view: 'grid', target: ['#sb-places .sb-cd', '#sb-places'], side: 'right', title: 'Burn to disc',
+              text: () => 'Put a blank CD or DVD in and it shows here, under This PC. Right-click it to burn the project to it, or choose Export → CD or DVD.' } },
+        { kicker: 'And more', title: 'Everything else in 2.1', more: [
+            ['Big upgrades', 'Dust and scratches made over, Smart click, Show on thumbnails', 'big'],
+            ['Polish and fixes', 'Level labels, turned thumbnails that turn, the grid keeps its place', 'polish']] }
+    ],
+
+    CARDS_20: [
         { kicker: 'The new look', art: 'fan', title: 'Welcome to jEditor 2.0', lines: () => [
             'A new look: glass and pills, and the photo never under them',
             'One top bar in every mode, and a docked sidebar',
@@ -59,10 +100,34 @@ const Highlights = {
             ['Polish and fixes', 'Plain words, calmer motion, smoother scrolling, sharper zoom', 'polish']] }
     ],
 
-    // 2.0's lines in the changelog (changelog.js: each says what it is), of
-    // one kind ('big', 'polish', 'card'), or all of them
+    // Each release with cards, newest first
+    get SETS() {
+        return [{ version: '2.1', cards: this.CARDS_21 }, { version: '2.0', cards: this.CARDS_20 }];
+    },
+    set: null, // the set showing (open)
+
+    // The set showing, without the cards this computer can't do (needs)
+    get CARDS() {
+        const set = this.set || this.newest();
+        return set.cards.filter(c => !c.needs || [].concat(c.needs).some(n => Host.has(n)));
+    },
+
+    // A version, as a number to compare: 2.1.3 → 2001003
+    num(v) {
+        const [a = 0, b = 0, c = 0] = String(v || '').split('.').map(x => parseInt(x, 10) || 0);
+        return a * 1e6 + b * 1e3 + c;
+    },
+
+    // The newest set this version has (2.0's in 2.0.x)
+    newest(now = APP_VERSION) {
+        return this.SETS.find(s => this.num(now) >= this.num(s.version)) || this.SETS[this.SETS.length - 1];
+    },
+
+    // The set's release's lines in the changelog (changelog.js: each says
+    // what it is), of one kind ('big', 'polish', 'card'), or all of them
     count(kind = null) {
-        const entry = (typeof CHANGELOG !== 'undefined' ? CHANGELOG : []).find(e => e.kinds && e.kinds.some(Boolean));
+        const v = (this.set || this.newest()).version;
+        const entry = (typeof CHANGELOG !== 'undefined' ? CHANGELOG : []).find(e => (e.version === v || e.version.startsWith(v + '.')) && e.kinds && e.kinds.some(Boolean));
         if (!entry) return 0;
         return kind ? entry.kinds.filter(k => k === kind).length : entry.items.length;
     },
@@ -72,14 +137,20 @@ const Highlights = {
     // A folder's open: Show me has something to light up
     canShow() { return !!(app.files && app.files.length) && !Tour.home(); },
 
-    // The update to 2.x: once, after 1.x, not over the tour or in a theme
+    // The set to show by itself after an update from `seen`, once: the
+    // newest one `seen` came before (2.1's after 2.0.x, 2.0's after 1.x;
+    // 2.0's from 1.x to 2.1 too, where it all is new). Its version, or null;
+    // never over the tour or in a theme
     firstTime(seen, now = APP_VERSION) {
-        const major = (v) => parseInt(String(v), 10) || 0;
-        return !!seen && major(now) >= 2 && major(seen) < 2 && !this.skin() && !Tour.running;
+        if (!seen || this.skin() || Tour.running) return null;
+        const sets = this.SETS.filter(s => this.num(now) >= this.num(s.version) && this.num(seen) < this.num(s.version));
+        return sets.length ? sets[sets.length - 1].version : null;
     },
 
-    open(at = 0) {
+    // version: the set (the newest, to start with)
+    open(at = 0, version = null) {
         if (this.skin()) { app.toggleWhatsNew(true); return; }
+        this.set = this.SETS.find(s => s.version === version) || this.newest();
         if (!this.el) this.build();
         if (!this.isOpen()) this._back = document.activeElement;
         this.el.classList.remove('hidden');
@@ -168,9 +239,10 @@ const Highlights = {
     show(s) {
         if (!s) return;
         this.close();
+        // (2.0's: a mode's button, or Find anything; 2.1's say where)
         Tour.spot({
-            id: 'whatsnew', view: 'here', side: s.find ? 'below' : 'right', title: s.title, text: s.text,
-            target: s.find ? ['#mode-row-find', ...this.MODE('photos')] : this.MODE(s.mode)
+            id: 'whatsnew', view: s.view || 'here', side: s.side || (s.find ? 'below' : 'right'), title: s.title, text: s.text,
+            target: s.target || (s.find ? ['#mode-row-find', ...this.MODE('photos')] : this.MODE(s.mode))
         });
     }
 };
