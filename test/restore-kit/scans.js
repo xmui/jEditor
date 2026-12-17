@@ -163,4 +163,91 @@ const PORTRAITS = {
     'family/face': ['family', faces([[312, 192, 74, 94, SKIN.warm]])]
 };
 
-module.exports = { WIRES, PORTRAITS, line, span, ellipse };
+// ---- A motel sign (the owner's scan, made again) ----
+//
+// What a film scan of a roadside sign has that isn't dust: a big leafy
+// bush (texture everywhere), a marquee of black letters, a logo drawn in
+// lines, a wooden pole and power lines, a road and grass. The specks are
+// only on the sky, where dust shows most; nothing else may be marked.
+
+// Letters, 5 × 7, as rows of bits
+const FONT = {
+    M: [17, 27, 21, 21, 17, 17, 17], O: [14, 17, 17, 17, 17, 17, 14], T: [31, 4, 4, 4, 4, 4, 4], E: [31, 16, 16, 30, 16, 16, 31],
+    L: [16, 16, 16, 16, 16, 16, 31], V: [17, 17, 17, 17, 17, 10, 4], A: [14, 17, 17, 31, 17, 17, 17], C: [14, 17, 16, 16, 16, 17, 14],
+    N: [17, 25, 21, 19, 17, 17, 17], Y: [17, 17, 10, 4, 4, 4, 4], S: [15, 16, 16, 14, 1, 1, 30], P: [30, 17, 17, 30, 16, 16, 16],
+    I: [14, 4, 4, 4, 4, 4, 14], R: [30, 17, 17, 30, 20, 18, 17], H: [17, 17, 17, 31, 17, 17, 17], B: [30, 17, 17, 30, 17, 17, 30],
+    D: [30, 17, 17, 17, 17, 17, 30], ' ': [0, 0, 0, 0, 0, 0, 0]
+};
+function text(rgb, W, H, str, x0, y0, px, colour) {
+    let x = x0;
+    for (const ch of str) {
+        const rows = FONT[ch] || FONT[' '];
+        rows.forEach((bits, r) => {
+            for (let c = 0; c < 5; c++) if (bits & (16 >> c)) {
+                for (let yy = 0; yy < px; yy++) for (let xx = 0; xx < px; xx++) put(rgb, W, H, Math.round(x + c * px + xx), Math.round(y0 + r * px + yy), colour, 0.95);
+            }
+        });
+        x += 6 * px;
+    }
+}
+
+function motel(rgb, W, H) {
+    let seed = 4242;
+    const rnd = () => ((seed = (seed * 1664525 + 1013904223) >>> 0) / 4294967296);
+    // the sky, deep blue to pale at the horizon, over everything first
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+        const t = Math.min(1, y / (H * 0.62)), i = (y * W + x) * 3;
+        rgb[i] = 70 + 110 * t; rgb[i + 1] = 120 + 90 * t; rgb[i + 2] = 200 + 40 * t;
+    }
+    // grass, then the road, each with its own texture (blades, gravel)
+    for (let y = Math.round(H * 0.7); y < H; y++) for (let x = 0; x < W; x++) {
+        const i = (y * W + x) * 3, road = y > H * 0.8;
+        const n = (rnd() - 0.5) * (road ? 50 : 70);
+        const base = road ? [104, 102, 98] : [74, 112, 50];
+        for (let c = 0; c < 3; c++) rgb[i + c] = base[c] + n * (road ? 1 : 0.8 + 0.2 * c);
+    }
+    for (let k = 0; k < 900; k++) {      // grass blades and stones
+        const x = rnd() * W, y = H * 0.7 + rnd() * H * 0.3, road = y > H * 0.8;
+        if (road) ellipse(rgb, W, H, x, y, 1 + rnd() * 3, 1 + rnd() * 2, rnd() < 0.5 ? [60, 58, 56] : [160, 156, 150]);
+        else line(rgb, W, H, [[x, y], [x + (rnd() - 0.5) * 4, y - 4 - rnd() * 8]], 1.2, rnd() < 0.5 ? [40, 80, 30] : [120, 160, 80], 0.8);
+    }
+    // the bush: hundreds of leaves, light and dark, over a dark middle
+    const bx = 150, by = 400, brx = 150, bry = 120;
+    ellipse(rgb, W, H, bx, by, brx, bry, [34, 62, 30]);
+    for (let k = 0; k < 2600; k++) {
+        const a = rnd() * Math.PI * 2, t = Math.sqrt(rnd());
+        const x = bx + Math.cos(a) * brx * t, y = by + Math.sin(a) * bry * t;
+        const g = rnd();
+        const col = g < 0.3 ? [18, 34, 16] : g < 0.7 ? [56, 100, 44] : g < 0.92 ? [96, 148, 70] : [170, 200, 120];
+        ellipse(rgb, W, H, x, y, 2 + rnd() * 5, 1.5 + rnd() * 3, col, { ang: rnd() * Math.PI, shade: 0.2 });
+    }
+    // the pole, and the sign on it: a white marquee of black letters, a logo
+    line(rgb, W, H, [[560, 60], [560, H]], 14, [92, 70, 52], 1);
+    for (let y = 70; y < H; y += 3) line(rgb, W, H, [[555 + rnd() * 10, y], [555 + rnd() * 10, y + 3]], 1, [70, 52, 40], 0.5);   // its grain
+    const sx = 430, sy = 150, sw = 300, sh = 150;
+    for (let y = sy; y < sy + sh; y++) for (let x = sx; x < sx + sw; x++) put(rgb, W, H, x, y, [236, 232, 220], 1);
+    line(rgb, W, H, [[sx, sy], [sx + sw, sy], [sx + sw, sy + sh], [sx, sy + sh], [sx, sy]], 5, [170, 40, 36], 1);
+    text(rgb, W, H, 'MOTEL', sx + 20, sy + 16, 7, [20, 20, 22]);
+    text(rgb, W, H, 'VACANCY', sx + 22, sy + 86, 3, [20, 20, 22]);
+    text(rgb, W, H, 'NO PETS', sx + 22, sy + 114, 3, [20, 20, 22]);
+    // the logo: a little palm drawn in lines, in a circle
+    ellipse(rgb, W, H, sx + 250, sy + 104, 28, 28, [20, 20, 22], { alpha: 0.9 });
+    ellipse(rgb, W, H, sx + 250, sy + 104, 25, 25, [236, 232, 220]);
+    line(rgb, W, H, [[sx + 250, sy + 126], [sx + 248, sy + 96]], 2.5, [20, 20, 22]);
+    for (const a of [-2.4, -1.9, -1.2, -0.7]) line(rgb, W, H, [[sx + 248, sy + 96], [sx + 248 + Math.cos(a) * 18, sy + 96 + Math.sin(a) * 12 + 6]], 2, [20, 20, 22]);
+    ellipse(rgb, W, H, sx + 238, sy + 100, 2.5, 2.5, [20, 20, 22]);
+    // power lines, from the pole's crossbar both ways, and its crossbar
+    line(rgb, W, H, [[520, 78], [600, 78]], 6, [92, 70, 52], 1);
+    const wires = [];
+    for (const [x1, y1, sag] of [[-4, 40, 30], [-4, 62, 34], [W + 4, 110, 26], [W + 4, 132, 30]]) {
+        const xa = x1 < 0 ? 526 : 594;
+        wires.push({ pts: span([xa, 76], [x1, y1], sag), width: 1.7 });
+    }
+    for (const w of wires) line(rgb, W, H, w.pts, w.width, [30, 30, 34]);
+    // the dust goes only on the open sky (left of the pole, above the bush)
+    return { wires, dustIn: { x0: 40, y0: 90, x1: 400, y1: 250 }, avoid: wires.flatMap(w => w.pts.map(([x, y]) => ({ x, y, r: 4 }))) };
+}
+
+const SIGN = { 'street/motel sign': ['street', motel] };
+
+module.exports = { WIRES, PORTRAITS, SIGN, line, span, ellipse };

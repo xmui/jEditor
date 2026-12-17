@@ -709,7 +709,7 @@ const Retouch = {
     // pixels a step, centred again across it each step, over short gaps
     // (where it crosses something as light as itself); then kept if it's
     // long, thin and a ridge.
-    findScratches(img, { sensitivity = 50, widest = 0.006, shortest = 0.04, max = 60, keep = [] } = {}) {
+    findScratches(img, { sensitivity = 30, widest = 0.006, shortest = 0.04, max = 30, keep = [], faces = true } = {}) {
         const W = img.width, H = img.height, n = W * H;
         const Y = this.luma(img);
         const maxW = Math.max(5, widest * H), minLen = Math.max(24, shortest * H);
@@ -718,14 +718,33 @@ const Retouch = {
         const D = new Float32Array(n);
         for (let i = 0; i < n; i++) D[i] = Y[i] - B[i];
         const sens = Math.min(100, Math.max(0, sensitivity)) / 100;
-        const thr = 0.09 - 0.06 * sens;
+        // (how faint a line it traces stays as it was at 50 below that: a
+        // low Sensitivity is strict about what's round a line, below)
+        const thr = 0.09 - 0.06 * Math.max(sens, 0.5);
+        // The film's grain (as the dust finder measures it), as D sees it
+        const S1 = this.blur(Y, W, H, 1, 1), S2 = this.blur(S1, W, H, 2, 1), E = new Float32Array(n);
+        for (let i = 0; i < n; i++) E[i] = S1[i] - S2[i];
+        const grain = this.noiseMap(E, W, H).low;
+        // and how busy each part of the picture is (texture: leaves, gravel,
+        // letters), as the same measure: the mean of |E| round it
+        const absE = new Float32Array(n);
+        for (let i = 0; i < n; i++) absE[i] = Math.abs(E[i]);
+        const busyMap = this.blur(absE, W, H, 2, 2);
+        const plainBar = Math.max(Math.max(grain, 0.004) * 0.8 * (1.6 + 2 * sens * sens), 0.02);
+        const plainAt = (x, y) => {
+            const ix = Math.round(x - 0.5), iy = Math.round(y - 0.5);
+            return ix < 0 || iy < 0 || ix >= W || iy >= H || busyMap[iy * W + ix] <= plainBar;
+        };
         const at = (x, y) => {
             const ix = Math.round(x - 0.5), iy = Math.round(y - 0.5);
             return ix < 0 || iy < 0 || ix >= W || iy >= H ? 0 : D[iy * W + ix];
         };
         const used = new Uint8Array(n);
         const seeds = [];
-        for (let i = 0; i < n; i++) if (Math.abs(D[i]) > thr * 1.5) seeds.push(i);
+        // (each step of a line, and where one starts, clear of the grain
+        // too: on a grainy film its clumps are as strong as a faint line)
+        const stepBar = Math.max(thr * 0.6, grain * 3.5), seedBar = Math.max(thr * 1.5, grain * 6);
+        for (let i = 0; i < n; i++) if (Math.abs(D[i]) > seedBar) seeds.push(i);
         seeds.sort((p, q) => Math.abs(D[q]) - Math.abs(D[p]));
         const step = 3, look = Math.max(2, Math.ceil(maxW / 2)), gaps = 4;
         // The ridge's direction at (x, y): the long way of the like pixels round it
@@ -764,7 +783,7 @@ const Retouch = {
                         const v = at(nx - uy * o, ny + ux * o) * sign;
                         if (v > best || (v === best && Math.abs(o) < Math.abs(bo))) { best = v; bo = o; }
                     }
-                    if (best > thr * 0.6) {
+                    if (best > stepBar) {
                         const cx = nx - uy * bo, cy = ny + ux * bo;
                         // the direction follows a gentle bend
                         const dx = cx - x, dy = cy - y, l = Math.hypot(dx, dy) || 1;
@@ -797,8 +816,8 @@ const Retouch = {
             if (len < minLen) continue;
             // How wide (the like pixels either side of its middle), and a
             // ridge, not an edge: either side of it is as the ground is
-            const widths = [];
-            let mid = 0, sideA = 0, sideB = 0, m = 0;
+            const widths = [], sides = [], mids = [];
+            let mid = 0, sideA = 0, sideB = 0, m = 0, chroma = 0;
             for (let k = 1; k < path.length; k++) {
                 if (!path[k][2]) continue;
                 const [x, y] = path[k], [px, py] = path[k - 1];
@@ -811,6 +830,14 @@ const Retouch = {
                 widths.push(hi - lo + 1);
                 const o = (hi - lo + 1) / 2 + 2.5;
                 mid += at(x, y); sideA += at(x + uy * o, y - ux * o); sideB += at(x - uy * o, y + ux * o); m++;
+                mids.push(at(x, y) * sign);
+                {
+                    const ix = Math.min(W - 1, Math.max(0, Math.round(x - 0.5))), iy = Math.min(H - 1, Math.max(0, Math.round(y - 0.5))), j = (iy * W + ix) * 4, dd = img.data;
+                    chroma += Math.max(dd[j], dd[j + 1], dd[j + 2]) - Math.min(dd[j], dd[j + 1], dd[j + 2]);
+                }
+                // what's either side, a little way out: plain, for a scratch
+                const q = o + 6;
+                sides.push(plainAt(x + uy * q, y - ux * q) && plainAt(x - uy * q, y + ux * q) ? 1 : 0);
             }
             if (m < 3) continue;
             widths.sort((p, q) => p - q);
@@ -819,12 +846,51 @@ const Retouch = {
             mid /= m; sideA /= m; sideB /= m;
             if (mid * sign < thr) continue;
             if (sideA * sign < -0.35 * Math.abs(mid) || sideB * sign < -0.35 * Math.abs(mid)) continue;
-            found.push({ pts: this.simplify(path.map(([x, y]) => [x, y]), 0.75, this.LINE_POINTS), half: width / 2 + 1, score: Math.abs(mid) * len });
+            // Across smooth ground: along most of it, what's either side is
+            // as plain as the film's grain (not leaves, gravel or letters;
+            // it may cross an edge or two of the photo's own)
+            if (sides.reduce((a, v) => a + v, 0) < sides.length * (0.7 - 0.2 * sens)) continue;
+            // fairly straight end to end: a scratch or a crease may bend,
+            // but doesn't wander (as a trace along grain or texture does)
+            if (Math.hypot(path[path.length - 1][0] - path[0][0], path[path.length - 1][1] - path[0][1]) < len * 0.6) continue;
+            const pts = this.simplify(path.map(([x, y]) => [x, y]), 0.75, this.LINE_POINTS);
+            // and never turns a corner (a trace that ran from a wire onto a
+            // sign's edge does): its heading, every 12 px or so, changes slowly
+            const way = this.along(pts, 12), heads = [];
+            for (let k = 1; k < way.length; k++) heads.push(Math.atan2(way[k][1] - way[k - 1][1], way[k][0] - way[k - 1][0]));
+            let corner = false;
+            for (let k = 2; k < heads.length; k++) {
+                const t = Math.abs(Math.atan2(Math.sin(heads[k] - heads[k - 2]), Math.cos(heads[k] - heads[k - 2])));
+                if (t > 0.8) { corner = true; break; }
+            }
+            if (corner) continue;
+            // grey, as a scratch is (the film's dyes gone, or dirt in it): a
+            // strongly coloured line is something's edge (a sign's border)
+            if (chroma / m > 70) continue;
+            // a short one is as strong along all of it (not two specks
+            // joined across the grain between them)
+            const ms = mids.slice().sort((p, q) => p - q);
+            if (len < H * 0.15 && ms[Math.floor(ms.length * 0.2)] < 0.3 * ms[Math.floor(ms.length * 0.8)]) continue;
+            found.push({ pts, half: width / 2 + 1, score: Math.abs(mid) * len, sign, len, mid: Math.abs(mid), mids });
+        }
+        // Wires and poles are the scene's, not the film's; and a line on a
+        // face is the face's (lips, lids, a nose's shadow)
+        const wires = this.wires(found, Y, W, H);
+        const F = faces && W >= 64 && H >= 64 ? this.findFaces(img) : [];
+        const inFace = (x, y) => F.some(f => {
+            const c = Math.cos(f.ang), s2 = Math.sin(f.ang), dx = (x / W - f.x) * W / H, dy = y / H - f.y;
+            const u = dx * c + dy * s2, v = -dx * s2 + dy * c;
+            return (u / (f.rx * 1.15)) ** 2 + (v / (f.ry * 1.15)) ** 2 < 1;
+        });
+        for (const f of found) {
+            const way = this.along(f.pts, 6);
+            if (F.length && way.filter(([x, y]) => inFace(x, y)).length > way.length * 0.5) wires.add(f);
         }
         found.sort((p, q) => q.score - p.score);
         const out = [];
         for (const f of found) {
             if (out.length >= max) break;
+            if (wires.has(f)) continue;
             const rr = Math.min(this.MAX_R, Math.max(this.MIN_R, f.half / H));
             const p = f.pts.flatMap(([x, y]) => [x / W, y / H]);
             // Mostly on a line already there (a stronger one, or one kept): left
@@ -844,6 +910,55 @@ const Retouch = {
             };
             if (keep.some(onLine) || out.some(onLine)) continue;
             out.push({ t: 'line', x: p[0], y: p[1], sx: p[0], sy: p[1], r: rr, f: 0.3, o: 1, d: 1, pts: p });
+        }
+        return out;
+    },
+
+    // Which of the lines found (from findScratches) are wires, a pole's
+    // edge or another line of the scene's own, not a scratch: dark, on
+    // plain bright ground (a sky), long and even, and one or more of:
+    // sagging (a wire hangs down between its poles, a scratch never
+    // bows the same way), alongside another like it (wires run in twos
+    // and threes), reaching the frame's edge at both ends. → a Set
+    wires(found, Y, W, H) {
+        const out = new Set();
+        const dark = found.filter(f => f.sign < 0 && f.len > Math.min(W, H) * 0.25);
+        const angle = (f) => { const a = f.pts[0], b = f.pts[f.pts.length - 1]; return Math.atan2(b[1] - a[1], b[0] - a[0]); };
+        for (const f of dark) {
+            const P = f.pts, a = P[0], b = P[P.length - 1];
+            const cl = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
+            // even: its contrast hardly changes along it (a scratch's does)
+            const v = f.mids.slice().sort((p, q) => p - q);
+            const even = v[Math.floor(v.length * 0.2)] > 0.5 * v[Math.floor(v.length * 0.8)];
+            // on bright ground
+            let bright = 0, m = 0;
+            for (const [x, y] of this.along(P, 8)) {
+                for (const side of [-6, 6]) {
+                    const nx = -(b[1] - a[1]) / cl, ny = (b[0] - a[0]) / cl;
+                    const ix = Math.round(x + nx * side), iy = Math.round(y + ny * side);
+                    if (ix < 0 || iy < 0 || ix >= W || iy >= H) continue;
+                    bright += Y[iy * W + ix]; m++;
+                }
+            }
+            if (!m || bright / m < 0.35 || !even) continue;
+            // sagging: its middle below the line between its ends, by a little
+            let sag = 0;
+            const horiz = Math.abs(b[0] - a[0]) > Math.abs(b[1] - a[1]) * 0.6;
+            if (horiz) {
+                const mp = P[P.length >> 1], t = (mp[0] - a[0]) / ((b[0] - a[0]) || 1);
+                sag = (mp[1] - (a[1] + (b[1] - a[1]) * t)) / cl;
+            }
+            const sags = sag > 0.004 && sag < 0.2;
+            const bows = sag < -0.004;
+            const edge = (p) => p[0] < 6 || p[1] < 6 || p[0] > W - 7 || p[1] > H - 7;
+            const ends = edge(a) || edge(b);
+            const twin = dark.some(g => g !== f && Math.abs(Math.sin(angle(g) - angle(f))) < 0.12
+                && Math.abs(this.nearLine(g.pts.flatMap(([x, y]) => [x / W, y / H]), P[P.length >> 1][0] / W, P[P.length >> 1][1] / H, W, H)) < Math.min(W, H) * 0.2);
+            // (one traced across a pole, from one span to the next, bows
+            // up: that counts against it only when it's alone)
+            const points = (sags ? 1 : 0) + (twin ? 1 : 0) + (ends ? 1 : 0) - (bows && !twin && !ends ? 2 : 0);
+            if (points >= 1 && horiz) out.add(f);
+            else if (points >= 2) out.add(f);
         }
         return out;
     },
@@ -1111,7 +1226,12 @@ const Retouch = {
             }
             map[ty * TW + tx] = Math.max(raw[ty * TW + tx], m * 0.6);
         }
-        return (x, y) => map[Math.min(TH - 1, (y / T) | 0) * TW + Math.min(TW - 1, (x / T) | 0)];
+        const at = (x, y) => map[Math.min(TH - 1, (y / T) | 0) * TW + Math.min(TW - 1, (x / T) | 0)];
+        // The film's own grain: about the same all over a frame, so the
+        // quietest parts of it say what it is (texture only adds to it)
+        const sorted = Array.from(raw).sort((a, b) => a - b);
+        at.low = sorted[Math.floor(sorted.length * 0.2)] || 0;
+        return at;
     },
 
     // Specks and hairs on a picture (ImageData of the whole photo, any
@@ -1125,7 +1245,7 @@ const Retouch = {
     // the grain, for its size). A hair is a thin, curled mark on a smooth
     // part, standing out the same way, that isn't the edge of anything
     // (what's either side of it is alike).
-    findDust(img, { sensitivity = 50, maxSize = 0.016, max = 300, keep = [] } = {}) {
+    findDust(img, { sensitivity = 30, maxSize = 0.016, max = 100, keep = [], faces = true } = {}) {
         const W = img.width, H = img.height, n = W * H;
         const Y = this.luma(img);
         // What's round each pixel, a little bigger than the biggest speck
@@ -1141,7 +1261,7 @@ const Retouch = {
         const S2 = this.blur(S, W, H, 2, 1), E = new Float32Array(n);
         for (let i = 0; i < n; i++) E[i] = S[i] - S2[i];
         // (as D sees it: the grain spreads 1.8 times as far there)
-        const sigE = this.noiseMap(E, W, H), sigma = (x, y) => sigE(x, y) * 1.8;
+        const sigE = this.noiseMap(E, W, H), sigma = (x, y) => sigE(x, y) * 1.8, grain = sigE.low * 1.8;
         const sens = Math.min(100, Math.max(0, sensitivity)) / 100;
         // Measured on the dust kit (test/dust.test.js)
         const thr = 0.08 - 0.05 * sens;      // how much darker or lighter, at least
@@ -1210,7 +1330,31 @@ const Retouch = {
                 // A hair: long and thin, on a smooth part (not an edge)
                 if (big < maxPx * 1.2 || big > longest || grad > thr * 1.2 || g > thr * 0.6) continue;
                 const hair = this.hairLine(pixels, W, H);
-                if (hair) found.push({ hair, score: sum * 2 });
+                if (!hair) continue;
+                // alone on plain ground, as a speck is, and not carrying on
+                // past its ends (a wire, a pole's edge, a letter's stroke)
+                const P = hair.pts, contrast = sum / area;
+                const lone = this.alone(D, mark, W, H, cx, cy, big / 2 + 2, big / 2 + 2 + Math.max(4, big * 0.4));
+                if (lone.spread > Math.max(grain, 0.006) * (1.3 + 2 * sens * sens)) continue;
+                const sgn = kind === 1 ? -1 : 1;
+                let goes = false;
+                for (const [i0, i1] of [[0, 2], [P.length - 2, P.length - 4]]) {
+                    if (i1 < 0 || i1 >= P.length) continue;
+                    const ex = P[i0] * W, ey = P[i0 + 1] * H, dx = ex - P[i1] * W, dy = ey - P[i1 + 1] * H, dl = Math.hypot(dx, dy) || 1;
+                    let on = 0, all = 0;
+                    for (let t = 3; t <= 3 + big * 0.6; t += 1.5) {
+                        let best = 0;
+                        for (let o = -1.5; o <= 1.5; o += 0.75) {
+                            const x = Math.round(ex + dx / dl * t - dy / dl * o - 0.5), y = Math.round(ey + dy / dl * t + dx / dl * o - 0.5);
+                            if (x >= 0 && y >= 0 && x < W && y < H) best = Math.max(best, D[y * W + x] * sgn);
+                        }
+                        all++;
+                        if (best > contrast * 0.35) on++;
+                    }
+                    if (all && on > all * 0.6) goes = true;
+                }
+                if (goes) continue;
+                found.push({ hair, score: sum * 2, sure: contrast / Math.max(lone.spread, grain, 0.004) });
                 continue;
             }
             if (big > maxPx * 2 || area > maxPx * maxPx * 3) continue;   // a thing, not a speck
@@ -1219,10 +1363,40 @@ const Retouch = {
             // marked is only its darker side, as dark as the ring's dark part
             const ring = this.ringGap(S, W, H, cx, cy, Math.hypot(bw, bh) / 2 + 2, kind === 1 ? -1 : 1, pixels);
             if (ring < Math.max(thr * 0.8, k * 0.6 * g)) continue;
+            // Alone on a smooth part: what's round it is as plain as the
+            // grain (not leaves, gravel or grass), and nothing like it
+            // carries on past it (a letter's strokes, a line, a logo)
+            const R0 = Math.hypot(bw, bh) / 2 + 1.5;
+            const lone = this.alone(D, mark, W, H, cx, cy, R0, R0 + Math.max(4, R0 * 1.5));
+            // (against the film's grain, from its quietest parts: on leaves
+            // or gravel the local measure would take texture for grain).
+            // How plain it must be follows the Sensitivity: strict when low
+            // (a strong speck's own halo widens it a little)
+            const plain = Math.max(grain, 0.006) * (1.1 + 2 * sens * sens) + ring * 0.012;
+            if (lone.spread > plain || lone.busy > 0.005 + 0.06 * sens || ring < 4 * lone.spread) continue;
             const rad = Math.max(1.2, Math.hypot(bw, bh) / 2 * 1.35 + 1);
-            found.push({ x: cx / W, y: cy / H, r: rad / H, score: sum * Math.sqrt(area) });
+            // how sure: its contrast against what's round it
+            found.push({ x: cx / W, y: cy / H, r: rad / H, kind, score: sum * Math.sqrt(area), sure: ring / Math.max(lone.spread, g, 0.004) });
         }
-        found.sort((a, b) => b.score - a.score);
+        // The surest first (against what's round each), so a cap keeps the
+        // best; nothing on a face (eyes, catchlights, freckles are its own)
+        found.sort((a, b) => (b.sure || 0) - (a.sure || 0) || b.score - a.score);
+        const F = faces && W >= 64 && H >= 64 ? this.findFaces(img) : [];
+        const onFace = (x, y) => F.some(f => {
+            const c = Math.cos(f.ang), s2 = Math.sin(f.ang), dx = (x - f.x) * W / H, dy = y - f.y;
+            const u = dx * c + dy * s2, v = -dx * s2 + dy * c;
+            return (u / (f.rx * 1.15)) ** 2 + (v / (f.ry * 1.15)) ** 2 < 1;
+        });
+        // Two specks alike, side by side and close: a face's nostrils or
+        // eyes, even one too small to be found as a face; dust is rarely
+        // so matched
+        const specks = found.filter(f => !f.hair);
+        for (const a of specks) for (const b of specks) {
+            if (a === b || a.pair || b.pair || a.kind !== b.kind) continue;
+            const dx = (b.x - a.x) * W, dy = (b.y - a.y) * H, d = Math.hypot(dx, dy), ra = a.r * H, rb = b.r * H;
+            if (Math.max(ra, rb) > 1.3 * Math.min(ra, rb) || Math.abs(dy) > Math.abs(dx) * 0.2 || d > (ra + rb) * 2.5) continue;
+            a.pair = b.pair = true;
+        }
         const out = [];
         const avoid = keep.slice();
         const covered = (x, y, r) => avoid.some(s => s.t === 'line'
@@ -1233,13 +1407,14 @@ const Retouch = {
             if (f.hair) {
                 const { pts, half } = f.hair;
                 if (covered(pts[0], pts[1], half / H)) continue;
+                if (onFace(pts[0], pts[1]) || onFace(pts[pts.length - 2], pts[pts.length - 1])) continue;
                 const s = { t: 'line', x: pts[0], y: pts[1], sx: pts[0], sy: pts[1], r: Math.max(this.MIN_R, half / H), f: 0.3, o: 1, pts, d: 1 };
                 out.push(s);
                 avoid.push(s);
                 continue;
             }
             // Already covered by a spot there
-            if (covered(f.x, f.y, f.r)) continue;
+            if (covered(f.x, f.y, f.r) || onFace(f.x, f.y) || f.pair) continue;
             const r0 = Math.min(this.MAX_R, Math.max(this.MIN_R, f.r, 1.5 / H));
             const src = this.autoSource(Y, W, H, f.x, f.y, r0, avoid.concat(out).filter(s => s.t !== 'line'));
             const s = { t: 'heal', x: f.x, y: f.y, r: r0, sx: src.sx, sy: src.sy, f: 0.35, o: 1, d: 1 };
@@ -1271,6 +1446,27 @@ const Retouch = {
         ring.sort((a, b) => b - a);
         const top = ring[Math.floor(ring.length * 0.2)];
         return c - top;
+    },
+
+    // The ring round a blob (from R0 to R1, px): how spread its detail is
+    // (D, robustly: the middle half's width, as one standard deviation),
+    // and how much of it is marked as standing out too (busy, 0–1)
+    alone(D, mark, W, H, cx, cy, R0, R1) {
+        const v = [];
+        let busy = 0, all = 0;
+        const x0 = Math.max(0, Math.floor(cx - R1)), x1 = Math.min(W - 1, Math.ceil(cx + R1));
+        const y0 = Math.max(0, Math.floor(cy - R1)), y1 = Math.min(H - 1, Math.ceil(cy + R1));
+        for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
+            const d = Math.hypot(x + 0.5 - cx, y + 0.5 - cy);
+            if (d < R0 || d > R1) continue;
+            const i = y * W + x;
+            v.push(D[i]);
+            all++;
+            if (mark[i]) busy++;
+        }
+        if (v.length < 8) return { spread: 1, busy: 1 };
+        v.sort((a, b) => a - b);
+        return { spread: (v[Math.floor(v.length * 0.75)] - v[Math.floor(v.length * 0.25)]) / 1.35, busy: busy / all };
     },
 
     // A hair's pixels → a line along it ({ pts in 0–1, half its width in

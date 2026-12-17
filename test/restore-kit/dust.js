@@ -11,7 +11,8 @@
 //   paint(rgb, W, H): draws more on the big picture first (power lines,
 //   faces: test/restore-kit/scans.js), before the grain; what it returns
 //   is kept as `painted` (its avoid, if any, is added to avoid, and four
-//   specks for each of its onto, [{ x, y, rx, ry }], are put in it). avoid: [{ x, y, r }] (px) where no dust goes
+//   specks for each of its onto, [{ x, y, rx, ry }], are put in it; with
+//   dustIn, { x0, y0, x1, y1 }, every speck is put in that box). avoid: [{ x, y, r }] (px) where no dust goes
 
 const { enlarge } = require('./halftone');
 
@@ -57,6 +58,9 @@ function dusty(scene, { grain = 0, specks = 0, hairs = 0, seed = 1, scale = 5, l
     for (let k = 0; k < specks; k++) {
         const r = 1 + rnd() * rnd() * 6;
         let x = margin + rnd() * (W - 2 * margin), y = margin + rnd() * (H - 2 * margin);
+        // only where the painting says dust shows (a flat sky)
+        const within = painted && painted.dustIn;
+        if (within) { x = within.x0 + rnd() * (within.x1 - within.x0); y = within.y0 + rnd() * (within.y1 - within.y0); }
         // the first few on what the painting asked for (faces)
         const onto = painted && painted.onto;
         if (onto && k < onto.length * 4) {

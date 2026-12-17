@@ -15,13 +15,17 @@
 //     it, on faces), the marks on a face's eyes and features (none, ever),
 //     the false marks, and how well the dust on faces is healed: ΔE2000
 //     against the clean scan on the dust's pixels (lower is better)
+//   a motel sign (the owner's scan, made again): a leafy bush, black
+//     letters, a logo, a pole and power lines, grass and a road, and a few
+//     specks on the sky. At the app's own Sensitivity only the specks may
+//     be marked: nothing else, ever
 //   node test/dust.test.js           check against the scores
 //   node test/dust.test.js --update  write the new scores
 const fs = require('fs');
 const path = require('path');
 const { scenes } = require('./restore-kit/scenes');
 const { dusty } = require('./restore-kit/dust');
-const { WIRES, PORTRAITS } = require('./restore-kit/scans');
+const { WIRES, PORTRAITS, SIGN } = require('./restore-kit/scans');
 const { lab, de2000 } = require('./restore-kit/deltae');
 
 const src = fs.readFileSync(path.join(__dirname, '..', 'app', 'retouch.js'), 'utf8');
@@ -190,6 +194,17 @@ if (hasFaces) {
     }
 }
 
+// The motel sign, at the app's Sensitivity (Retouch's own, as the app starts)
+const signRows = [];
+for (const [id, [scene, paint]] of Object.entries(SIGN)) {
+    for (const [grainName, grain] of GRAINS) {
+        const img = dusty(scenes[scene](), { grain, specks: 12, seed: seed++, paint });
+        const I = { width: img.w, height: img.h, data: img.px };
+        const dust = Retouch.findDust(I), spots = dust.concat(Retouch.findScratches(I, { keep: dust }));
+        signRows.push({ id: `${id}/${grainName}`, dust: img.dust.length, found: found(img, spots, img.dust), false: falseMarks(img, spots) });
+    }
+}
+
 const tot = (rows, k) => rows.reduce((s, r) => s + r[k], 0);
 console.log('\n  power lines               dust found  wires marked  marks on wires  false');
 for (const r of wireRows) console.log('  ' + r.id.padEnd(30) + `${r.found}/${r.dust}`.padStart(6) + `${r.marked}/${r.wires}`.padStart(12) + String(r.onWire).padStart(14) + String(r.false).padStart(9));
@@ -202,11 +217,14 @@ const F_T = { faces: tot(faceRows, 'faces'), facesFound: hasFaces ? tot(faceRows
 if (hasFaces) F_T.facesFound = faceRows.reduce((s, r) => s + parseInt(r.facesFound, 10), 0);
 console.log('  ' + 'total'.padEnd(26) + `${hasFaces ? F_T.facesFound : '-'}/${F_T.faces}`.padStart(6) + `${F_T.found}/${F_T.dust}`.padStart(13) + `${F_T.faceFound}/${F_T.faceDust}`.padStart(10) + String(F_T.onFeature).padStart(13) + String(F_T.false).padStart(7) + F_T.de.toFixed(2).padStart(10));
 console.log(`  faces found on the ${SCENES.length * GRAINS.length + Object.keys(WIRES).length} scans with none: ${hasFaces ? falseFaces : '-'}`);
+console.log('\n  a motel sign (only the specks on the sky)  specks found  marked elsewhere');
+for (const r of signRows) console.log('  ' + r.id.padEnd(42) + `${r.found}/${r.dust}`.padStart(8) + String(r.false).padStart(15));
+const S_T = { dust: tot(signRows, 'dust'), found: tot(signRows, 'found'), false: tot(signRows, 'false') };
 
 const fails = [];
 const file = path.join(__dirname, 'restore-kit', 'dust-scores.json');
 if (process.argv.includes('--update')) {
-    fs.writeFileSync(file, JSON.stringify({ sensitivity: SENS, ...total, wires: W_T, portraits: { ...F_T, falseFaces } }, null, 2) + '\n');
+    fs.writeFileSync(file, JSON.stringify({ sensitivity: SENS, ...total, wires: W_T, portraits: { ...F_T, falseFaces }, sign: S_T }, null, 2) + '\n');
     console.log('  scores written');
 } else if (fs.existsSync(file)) {
     const kept = JSON.parse(fs.readFileSync(file, 'utf8'));
@@ -215,6 +233,8 @@ if (process.argv.includes('--update')) {
     if (total.false > kept.false + SLACK.false) fails.push(`false spots: ${kept.false} → ${total.false}`);
     if (total.clean > kept.clean + SLACK.false) fails.push(`false spots on clean scans: ${kept.clean} → ${total.clean}`);
     const kw = kept.wires, kp = kept.portraits;
+    if (S_T.false > 0) fails.push(`motel sign: ${S_T.false} marks on the bush, the letters, the lines or the road (none, ever)`);
+    if (kept.sign && S_T.found < kept.sign.found - 1) fails.push(`motel sign, specks found: ${kept.sign.found} → ${S_T.found}`);
     if (!kw || !kp) fails.push('no scores kept for power lines and portraits: run node test/dust.test.js --update');
     else {
         if (W_T.found < kw.found - SLACK.found) fails.push(`power lines, dust found: ${kw.found} → ${W_T.found}`);
