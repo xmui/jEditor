@@ -30,9 +30,14 @@
 // puts a line on each.
 //
 // The dust finder looks for specks on scans: small dots much darker or
-// lighter than what's round them, on smooth parts of the photo (not on
-// edges or texture), and puts a heal spot on each, its source picked from
-// the surroundings that match best.
+// lighter than what's round them, each alone on a plain part of the photo
+// (what's round it no busier than the film's grain, and nothing like it
+// carrying on past it: not leaves, gravel, letters or a wire), never on a
+// face, and puts a heal spot on each, the surest first, its source picked
+// from the surroundings that match best. The scratch finder leaves alone
+// lines with busy ground either side, that wander or turn a corner, that
+// are strongly coloured, and wires (dark lines on a sky that sag, run in
+// twos or reach the frame's edge).
 //
 // Perspective (Adjust's Geometry) is done here too, first of all: the
 // photo is warped, then the spots are done on the warped photo (so their
@@ -1501,9 +1506,9 @@ const Retouch = {
 
     // Faces on a picture (ImageData of the whole photo): [{ x, y, rx, ry,
     // ang, eyes: [{ x, y, r }] }], x, y across and down 0–1, sizes in
-    // heights of the photo, ang the tilt (radians). The dust finder is
-    // careful in them (no marks on eyes, catchlights, brows, nostrils or
-    // lips; a gentler heal from the skin round it).
+    // heights of the photo, ang the tilt (radians). The dust and scratch
+    // finders leave them alone: eyes, catchlights, brows, nostrils, lips
+    // and freckles are the face's own.
     //
     // Found by their eyes: on a smaller copy, skin (by its colour), and in
     // it small dark marks with skin all round; two alike side by side,
