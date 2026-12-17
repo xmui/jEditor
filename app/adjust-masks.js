@@ -58,14 +58,16 @@ const AdjustMasks = {
             rows.appendChild(row);
         }
         // The brush, and a radial's feather
-        const tool = (key, label, min, max, get, set) => {
-            const row = ed.slider(key, label, { range: { min, max, step: 1, def: get() }, get, set });
+        const tool = (key, label, min, max, get, set, title) => {
+            const row = ed.slider(key, label, { range: { min, max, step: 1, def: get() }, get, set, title });
             (ed.extraRows || (ed.extraRows = [])).push(row);
             return row;
         };
         const brushRows = this.el('adj-brush-tools');
-        brushRows.appendChild(tool('brush-size', 'Size', 1, 50, () => this.brush.size, (v) => { this.brush.size = v; }));
-        brushRows.appendChild(tool('brush-feather', 'Feather', 0, 100, () => this.brush.feather, (v) => { this.brush.feather = v; }));
+        brushRows.appendChild(tool('brush-size', 'Size', 1, 50, () => this.brush.size, (v) => { this.brush.size = v; },
+            `The brush's size; ${ed.altName()} + scroll on the photo too. Double-click resets ([ or ])`));
+        brushRows.appendChild(tool('brush-feather', 'Feather', 0, 100, () => this.brush.feather, (v) => { this.brush.feather = v; },
+            'How soft its edge is. Double-click resets (Shift+[ or Shift+])'));
         brushRows.appendChild(tool('brush-flow', 'Flow', 5, 100, () => this.brush.flow, (v) => { this.brush.flow = v; }));
         this.el('adj-radial-tools').appendChild(tool('radial-feather', 'Feather', 0, 100,
             () => { const m = this.current(); return m && m.radial ? Math.round(m.radial[5] * 100) : 50; },
@@ -82,6 +84,24 @@ const AdjustMasks = {
         cv.addEventListener('pointerup', (e) => this.up(e));
         cv.addEventListener('pointercancel', (e) => this.up(e));
         cv.addEventListener('pointerleave', () => { this.hover = null; this.draw(); });
+    },
+
+    // ---- The brush (Adjust's brush keys, adjust.js) ----
+
+    // Out while a mask that's painted is chosen
+    brushOn() {
+        return this.active() && this.paintable(this.current()) && !this.drag;
+    },
+
+    getBrush() {
+        return { size: this.brush.size, soft: this.brush.feather };
+    },
+
+    setBrush({ size, soft }) {
+        if (size != null) this.brush.size = Math.round(Math.min(50, Math.max(1, size)) * 10) / 10;
+        if (soft != null) this.brush.feather = Math.round(Math.min(100, Math.max(0, soft)));
+        this.ed.sync();
+        this.draw();
     },
 
     // Opened on a photo
@@ -447,16 +467,18 @@ const AdjustMasks = {
             ctx.stroke();
         }
         // The brush, where it would paint
-        if (this.paintable(m) && this.hover) {
+        // (while its size is being changed, where that started)
+        const at = this.ringAt || this.hover;
+        if (this.paintable(m) && at) {
             const r = this.brush.size / 100 / 2 * this.heightPx();
             ctx.beginPath();
-            ctx.arc(this.hover.x, this.hover.y, r, 0, Math.PI * 2);
+            ctx.arc(at.x, at.y, r, 0, Math.PI * 2);
             ctx.lineWidth = 1.5;
             ctx.strokeStyle = this.mode === 'erase' ? '#ff6b6b' : '#fff';
             ctx.stroke();
             if (this.brush.feather) {
                 ctx.beginPath();
-                ctx.arc(this.hover.x, this.hover.y, r * (1 - this.brush.feather / 100), 0, Math.PI * 2);
+                ctx.arc(at.x, at.y, r * (1 - this.brush.feather / 100), 0, Math.PI * 2);
                 ctx.setLineDash([3, 3]);
                 ctx.stroke();
                 ctx.setLineDash([]);

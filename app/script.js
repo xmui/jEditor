@@ -5969,6 +5969,10 @@ const app = {
         ['adjust.reset', 'adjust', 'Adjust', 'Reset everything', ['R']],
         ['adjust.clip', 'adjust', 'Adjust', 'Show clipping: lost highlights red, lost shadows blue', ['J']],
         ['adjust.marks', 'adjust', 'Adjust', 'Show or hide the marks of spots, dust and scratches (in Heal and Restore)', ['H']],
+        ['adjust.brushSmaller', 'adjust', 'Adjust', 'Brush smaller: spots, and a mask\'s brush (Alt + the wheel over the photo sizes it too, and Alt + right-drag sideways)', ['[']],
+        ['adjust.brushBigger', 'adjust', 'Adjust', 'Brush bigger: spots, and a mask\'s brush (Alt + the wheel over the photo sizes it too, and Alt + right-drag sideways)', [']']],
+        ['adjust.brushSofter', 'adjust', 'Adjust', 'Brush softer (Alt + right-drag up and down sets the softness too)', ['Shift+[']],
+        ['adjust.brushHarder', 'adjust', 'Adjust', 'Brush harder (Alt + right-drag up and down sets the softness too)', ['Shift+]']],
         ['adjust.copy', 'adjust', 'Adjust', 'Copy the adjustments', ['Ctrl+Shift+C']],
         ['adjust.paste', 'adjust', 'Adjust', 'Paste adjustments', ['Ctrl+Shift+V']],
         ['adjust.sync', 'adjust', 'Adjust', 'Sync: these settings onto the others selected in the strip', ['Ctrl+Shift+S']],
@@ -6003,10 +6007,10 @@ const app = {
         ['paint.picker', 'paint', 'Paint', 'Color picker', ['I']],
         ['paint.hand', 'paint', 'Paint', 'Hand', ['H']],
         ['paint.crop', 'paint', 'Paint', 'Crop: drag past the picture for more canvas', ['C']],
-        ['paint.smaller', 'paint', 'Paint', 'Brush (or line, or text) smaller', ['[']],
-        ['paint.bigger', 'paint', 'Paint', 'Brush (or line, or text) bigger', [']']],
-        ['paint.softer', 'paint', 'Paint', 'Brush softer', ['Shift+[']],
-        ['paint.harder', 'paint', 'Paint', 'Brush harder', ['Shift+]']],
+        ['paint.smaller', 'paint', 'Paint', 'Brush (or line, or text) smaller (Alt + the wheel over the photo sizes a brush too, and Alt + right-drag sideways)', ['[']],
+        ['paint.bigger', 'paint', 'Paint', 'Brush (or line, or text) bigger (Alt + the wheel over the photo sizes a brush too, and Alt + right-drag sideways)', [']']],
+        ['paint.softer', 'paint', 'Paint', 'Brush softer (Alt + right-drag up and down sets the hardness too)', ['Shift+[']],
+        ['paint.harder', 'paint', 'Paint', 'Brush harder (Alt + right-drag up and down sets the hardness too)', ['Shift+]']],
         ['paint.nudgeLeft', 'paint', 'Paint', 'Nudge left: with Move, the layer or what\'s selected; with a select tool, the outline (Shift: 10 px)', ['ArrowLeft']],
         ['paint.nudgeRight', 'paint', 'Paint', 'Nudge right', ['ArrowRight']],
         ['paint.nudgeUp', 'paint', 'Paint', 'Nudge up', ['ArrowUp']],
@@ -6219,6 +6223,10 @@ const app = {
             'adjust.cancel': () => (Adjust.picking ? Adjust.pickWhite(false) : Adjust.ready ? Modes.go('photos') : this.cancelAdjust()),
             'adjust.before': (e) => Adjust.beforeKey(e),
             'adjust.marks': () => (AdjustSpots.active() ? AdjustSpots.toggleShow() : false),
+            'adjust.brushSmaller': () => Adjust.brushBy(1 / 1.2),
+            'adjust.brushBigger': () => Adjust.brushBy(1.2),
+            'adjust.brushSofter': () => Adjust.brushSoftBy(1),
+            'adjust.brushHarder': () => Adjust.brushSoftBy(-1),
             'adjust.auto': () => Adjust.auto(),
             'adjust.autoColor': () => Adjust.auto({ color: true }),
             'adjust.whiteBalance': () => Adjust.pickWhite(Adjust.picking !== 'wb'),
@@ -6872,6 +6880,13 @@ const app = {
         return (cut > 0 ? bare.slice(0, cut) : bare).trim() || label;
     },
 
+    // A brush's mouse ways, in this system's words: on a Mac, Option +
+    // scroll and Ctrl+Option + drag (paint-editor.js sizeTip)
+    mouseWords(label) {
+        if (!Host.mac()) return label;
+        return label.replace(/Alt \+ the wheel/g, 'Option + scroll').replace(/Alt \+ right-drag/g, 'Ctrl+Option + drag');
+    },
+
     renderShortcutsPanel() {
         const list = document.getElementById('shortcuts-list');
         const filter = (document.getElementById('shortcuts-filter').value || '').trim().toLowerCase();
@@ -6895,6 +6910,7 @@ const app = {
             h.textContent = group;
             section.appendChild(h);
             actions.forEach(([id, , , label]) => {
+                label = this.mouseWords(label);
                 const defaults = profileDefaults[id];
                 const row = document.createElement('div');
                 row.className = 'sc-row';

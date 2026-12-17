@@ -893,14 +893,51 @@ body[data-view="grid"] #main-interface :is(#thumbnail-strip, #strip-resize) {
     border-radius: var(--r-pill);
 }
 
-/* Under the field, on the glass: Rename several… or what's wrong */
+/* Under the field: Rename several… or what's wrong, each a small pill
+   of its own (the owner: it looked wrong as bare underlined words on the
+   photo), in the hints' thicker glass (.tip), so its words stay clear over
+   any photo. Its words start where the field's do */
 .rename-inline.on-pill .rename-inline-note,
 .rename-inline.on-pill .rename-inline-several {
     position: absolute;
-    left: var(--sp-3);
-    top: calc(100% + var(--sp-2));
+    left: 0;
+    top: calc(100% + var(--sp-3));
+    display: inline-flex;
+    align-items: center;
+    height: var(--ctl-sm);
+    padding: 0 var(--sp-3);
+    border-radius: var(--r-pill);
+    background: color-mix(in srgb, var(--bg-raised) 90%, transparent);
+    border: 1px solid var(--border-subtle);
+    box-shadow: var(--shadow-2), var(--glass-rim);
+    backdrop-filter: blur(20px) saturate(160%);
+    -webkit-backdrop-filter: blur(20px) saturate(160%);
+    font-size: var(--fs-small);
+    font-weight: var(--fw-medium);
     white-space: nowrap;
+    animation: fade-in var(--dur-fast) var(--ease-out);
 }
+
+:root[data-theme="light"] .rename-inline.on-pill :is(.rename-inline-note, .rename-inline-several) {
+    background: color-mix(in srgb, var(--bg-surface) 92%, transparent);
+}
+
+.rename-inline.on-pill .rename-inline-several {
+    color: var(--text-1);
+    text-decoration: none;
+    cursor: pointer;
+    transition: background-color var(--dur-fast) var(--ease-out);
+}
+
+.rename-inline.on-pill .rename-inline-several:hover {
+    background: color-mix(in srgb, var(--bg-raised) 90%, var(--text-1) 10%);
+}
+
+.rename-inline.on-pill .rename-inline-several:focus-visible {
+    outline: 2px solid var(--accent-text);
+    outline-offset: 2px;
+}
+
 
 .rename-inline.on-pill .rename-inline-note:not(.hidden) + .rename-inline-several {
     display: none;

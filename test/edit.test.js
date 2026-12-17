@@ -522,6 +522,92 @@ const PROJECT = `
         await page.close();
     }
 
+    // ---- Adjust's brushes: the same keys for each (adjust.js) ----
+    if (wanted('brushkeys')) {
+        console.log('Adjust\'s brushes: [ ], Shift+[ ], Alt+wheel, Alt+right-drag, for spots and a mask\'s brush (adjust.js)');
+        const { page, issues } = await open();
+        await page.evaluate(async () => {
+            await openProject('brushkeys', { 'a.jpg': await canvasBlob(scene(640, 480), 'image/jpeg', 0.95) });
+            app.openSingle(app.files[0]);
+            pressKey('e');
+            await until(() => Adjust.ready);
+            Adjust.showPane('heal');
+            document.getElementById('adj-spots-sec').open = true;
+            AdjustSpots.size = 2; AdjustSpots.feather = 40; AdjustSpots.sync(); Adjust.sync();
+            await sleep(50);
+        });
+        const c = await page.evaluate(() => { const r = Adjust.canvas.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; });
+        await page.mouse.move(c.x, c.y);
+        const spot = () => page.evaluate(() => ({
+            size: AdjustSpots.size, soft: AdjustSpots.feather, slider: +document.getElementById('adj-spot-size').value,
+            spots: (Adjust.a.spots || []).length, view: JSON.stringify([Adjust.fitted, Adjust.view]), ring: !!AdjustSpots.ringAt, menu: !!document.getElementById('context-menu')
+        }));
+        const s0 = await spot();
+        await page.keyboard.press('BracketRight');
+        const s1 = await spot();
+        await page.keyboard.press('BracketLeft');
+        await page.keyboard.press('BracketLeft');
+        const s2 = await spot();
+        check('brush keys: ] and [ make the spot brush bigger and smaller, a fifth at a time, the Size slider with it', s1.size === 2.4 && s1.slider === 2.4 && s2.size < 2 && s2.size > 1.5, JSON.stringify([s0, s1, s2]));
+        await page.keyboard.press('Shift+BracketLeft');
+        const s3 = await spot();
+        await page.keyboard.press('Shift+BracketRight');
+        await page.keyboard.press('Shift+BracketRight');
+        const s4 = await spot();
+        check('brush keys: Shift+[ softer, Shift+] harder (its Feather)', s3.soft > 40 && s4.soft < s3.soft && s4.soft < 40, JSON.stringify([s3, s4]));
+        // Alt + wheel sizes it, and the photo stays put; the wheel alone doesn't
+        await page.keyboard.down('Alt');
+        for (let i = 0; i < 3; i++) await page.mouse.wheel(0, -100);
+        await page.keyboard.up('Alt');
+        await page.waitForTimeout(80);
+        const s5 = await spot();
+        await page.mouse.wheel(0, -100);
+        await page.waitForTimeout(80);
+        const s6 = await spot();
+        check('brush keys: Alt+wheel sizes the brush under the pointer, nothing moves or zooms; the wheel alone leaves it', s5.size > s4.size * 1.3 && s5.view === s4.view && s6.size === s5.size, JSON.stringify([s4, s5, s6]));
+        // Alt + right-drag: right for bigger, down for softer, the ring
+        // showing as it goes; no spot, no menu
+        await page.keyboard.down('Alt');
+        await page.mouse.down({ button: 'right' });
+        await page.mouse.move(c.x + 60, c.y + 40, { steps: 5 });
+        const mid = await spot();
+        await page.mouse.up({ button: 'right' });
+        await page.keyboard.up('Alt');
+        await page.waitForTimeout(80);
+        const s7 = await spot();
+        check('brush keys: Alt+right-drag sizes it (sideways) and softens it (down), the ring showing where it started', s7.size > s6.size * 1.3 && s7.soft > s6.soft && mid.ring && !s7.ring, JSON.stringify([s6, mid, s7]));
+        check('brush keys: the drag makes no spot and opens no menu', s7.spots === s0.spots && !s7.menu, JSON.stringify(s7));
+        // A mask's brush: the same keys
+        const mask = () => page.evaluate(() => ({ size: AdjustMasks.brush.size, soft: AdjustMasks.brush.feather, slider: +document.getElementById('adj-brush-size').value }));
+        await page.evaluate(async () => {
+            document.getElementById('adj-spots-sec').open = false;
+            Adjust.showPane('masks');
+            document.getElementById('adj-masks-sec').open = true;
+            await sleep(30);
+            document.querySelector('[data-add-mask="brush"]').click();
+            await sleep(30);
+        });
+        await page.mouse.move(c.x + 5, c.y + 5);
+        const m0 = await mask();
+        await page.keyboard.press('BracketRight');
+        await page.keyboard.press('Shift+BracketRight');
+        const m1 = await mask();
+        await page.keyboard.down('Alt');
+        await page.mouse.wheel(0, 100);
+        await page.keyboard.up('Alt');
+        await page.waitForTimeout(80);
+        const m2 = await mask();
+        check('brush keys: a mask\'s brush has the same keys: ] bigger, Shift+] harder, Alt+wheel smaller', Math.abs(m1.size - m0.size * 1.2) < 0.11 && m1.soft < m0.soft && m2.size < m1.size, JSON.stringify([m0, m1, m2]));
+        // Listed: the shortcuts, and the Size slider's hint
+        const listed = await page.evaluate(() => [
+            ['adjust.brushSmaller', 'adjust.brushBigger', 'adjust.brushSofter', 'adjust.brushHarder'].map(id => (app.keyBindings[id] || []).join()).join(' '),
+            /\(\[ or \]\)$/.test(document.querySelector('label[for="adj-spot-size"]').title), /Alt \+ scroll/.test(document.querySelector('label[for="adj-brush-size"]').title)
+        ]);
+        check('brush keys: in the shortcuts list, and the Size sliders\' hints say them', listed[0] === '[ ] Shift+[ Shift+]' && listed[1] && listed[2], JSON.stringify(listed));
+        check('brush keys: no JS errors', issues.errors.length === 0, issues.errors.join('; '));
+        await page.close();
+    }
+
     // ---- Sync: one photo's settings onto the rest (adjust-sync.js) ----
     // ---- Zoom in Adjust ----
     if (wanted('zoom')) {
@@ -2133,15 +2219,16 @@ const PROJECT = `
                 sizeIn.dispatchEvent(new Event('input'));
                 sizeIn.dispatchEvent(new Event('change'));
                 out.slider = [P.opts.size, sizeNum.textContent];
-                // The wheel sizes the brush, shown on the photo as it changes;
-                // Ctrl+wheel zooms; ] is bigger
+                // Alt + the wheel sizes the brush, shown on the photo as it
+                // changes; Ctrl+wheel zooms; ] is bigger
                 step = 'wheel';
                 P.opts.size = 20;
                 P.optRows.size._sync();
                 pe('pointermove', 200, 150);
                 const wheel = (o = {}) => st.dispatchEvent(new WheelEvent('wheel', { ...at(200, 150), deltaY: -100, bubbles: true, cancelable: true, ...o }));
                 const z0 = P.view.z;
-                wheel();
+                wheel({ altKey: true });
+                window.dispatchEvent(new KeyboardEvent('keyup', { key: 'Alt', bubbles: true }));
                 out.wheel = [P.opts.size > 22 && P.opts.size < 26, sizeNum.textContent === P.sizeLabel(P.opts.size), performance.now() < P._sizeUntil, P.view.z === z0];
                 const s1 = P.opts.size;
                 wheel({ ctrlKey: true });
@@ -2583,7 +2670,7 @@ const PROJECT = `
         check('paint: a stroke at 50% opacity covers half, however it overlaps itself', r.half >= 120 && r.half <= 135, JSON.stringify(r));
         check('paint: a stroke shows as it\'s drawn exactly as it goes on (redone only where it reached), and the eraser too', String(r.previewOff) === '0,0', String(r.previewOff));
         check('paint: sizes are the photo\'s own pixels, the same part of each photo (small on a small photo); the size slider spreads small sizes out', JSON.stringify(r.sizes) === '[10,400,200]' && JSON.stringify(r.slider) === '[5,"5"]', JSON.stringify([r.sizes, r.slider]));
-        check('paint: the wheel sizes the brush (shown on the photo as it changes), Ctrl+wheel zooms, ] is bigger', String(r.wheel) === 'true,true,true,true' && String(r.ctrlWheel) === 'true,true' && r.bracket, JSON.stringify([r.wheel, r.ctrlWheel, r.bracket]));
+        check('paint: Alt + the wheel sizes the brush (shown on the photo as it changes), Ctrl+wheel zooms, ] is bigger', String(r.wheel) === 'true,true,true,true' && String(r.ctrlWheel) === 'true,true' && r.bracket, JSON.stringify([r.wheel, r.ctrlWheel, r.bracket]));
         check('paint: Shift-click paints straight on from where the last stroke ended', String(r.shiftLine) === '0,255,0', String(r.shiftLine));
         check('paint: QuickShape: a stroke held at its end snaps to a straight line, its end following the pointer while held', JSON.stringify(r.quickLine) === '["Line",255,0,255]', JSON.stringify(r.quickLine));
         check('paint: QuickShape: a rough circle becomes a circle; off in ⋯, a held stroke stays as drawn', JSON.stringify(r.quickCircle) === '["Circle",true,true,0]' && r.quickOff, JSON.stringify([r.quickCircle, r.quickOff]));
@@ -3015,6 +3102,55 @@ const PROJECT = `
                 const h1 = P.opts.hardness;
                 pressKey('}', { shiftKey: true, code: 'BracketRight' });
                 out.hard = [h1, P.opts.hardness];
+                // Every brush has the same keys (heal, clone, dodge…), as in
+                // Adjust: [ ] and Shift+[ ], Alt + the wheel sizes it, the
+                // plain wheel zooms, Alt + right-drag sizes it and sets its
+                // hardness (Ctrl+Option + drag on a Mac)
+                step = 'brush keys';
+                const st2 = document.getElementById('paint-stage');
+                const cr = () => P.canvas.getBoundingClientRect();
+                const at = (dx = 0, dy = 0) => ({ clientX: cr().left + cr().width / 2 + dx, clientY: cr().top + cr().height / 2 + dy });
+                const wheel = (o) => st2.dispatchEvent(new WheelEvent('wheel', { ...at(), deltaY: -100, bubbles: true, cancelable: true, ...o }));
+                const ptr = (type, o) => st2.dispatchEvent(new PointerEvent(type, { pointerId: 7, pointerType: 'mouse', bubbles: true, cancelable: true, ...o }));
+                out.brushKeys = {};
+                for (const t of ['heal', 'spot-heal', 'clone', 'dodge', 'smudge', 'eraser']) {
+                    P.setTool(t);
+                    P.opts.size = 40;
+                    P.opts.hardness = 50;
+                    const z = P.view.z;
+                    wheel({});
+                    const plain = [P.opts.size, P.view.z > z];
+                    wheel({ altKey: true });
+                    const alt = Math.round(P.opts.size);
+                    const notPicking = !P.picking();
+                    window.dispatchEvent(new KeyboardEvent('keyup', { key: 'Alt', bubbles: true }));
+                    pressKey(']', { code: 'BracketRight' });
+                    const bigger = Math.round(P.opts.size);
+                    pressKey('{', { shiftKey: true, code: 'BracketLeft' });
+                    const softer = P.opts.hardness;
+                    // Alt + right-drag: right for bigger, up for harder
+                    P.opts.size = 40; P.opts.hardness = 50;
+                    ptr('pointerdown', { ...at(), button: 2, buttons: 2, altKey: true });
+                    ptr('pointermove', { ...at(60, -40), button: -1, buttons: 2, altKey: true });
+                    const dragged = [Math.round(P.opts.size), P.opts.hardness, P.drag && P.drag.kind];
+                    ptr('pointerup', { ...at(60, -40), button: 2, buttons: 0, altKey: true });
+                    out.brushKeys[t] = { plain, alt, notPicking, bigger, softer, dragged, left: P.drag };
+                }
+                // On a Mac: Ctrl+Option + drag (the left button)
+                const realMac = Host.mac;
+                Host.mac = () => true;
+                P.setTool('heal');
+                P.opts.size = 40; P.opts.hardness = 50;
+                ptr('pointerdown', { ...at(), button: 0, buttons: 1, altKey: true, ctrlKey: true });
+                ptr('pointermove', { ...at(-60, 40), button: -1, buttons: 1, altKey: true, ctrlKey: true });
+                out.macDrag = [Math.round(P.opts.size), P.opts.hardness, P.layers.length];
+                ptr('pointerup', { ...at(-60, 40), button: 0, buttons: 0, altKey: true, ctrlKey: true });
+                P.buildOptions();
+                out.macTips = [P.optRows.size.title, P.optRows.hardness.title, app.mouseWords('Brush softer (Alt + right-drag up and down sets the hardness too)')];
+                Host.mac = realMac;
+                P.buildOptions();
+                out.tips = [P.optRows.size.title, P.optRows.hardness.title];
+                out.list = app.KEY_ACTIONS.filter(a => /^paint\.(smaller|bigger|softer|harder)$/.test(a[0])).map(a => a[3]).join(' | ');
                 // With Move, arrows nudge the layer's pixels: one step to undo
                 step = 'nudge';
                 P.cur = 0;
@@ -3050,6 +3186,14 @@ const PROJECT = `
         check('paint: arrows nudge what\'s floating (Shift: 10 px)', r.floatNudge === 11, JSON.stringify(r));
         check('paint: Alt+[ / Alt+] the layer below / above; Ctrl+[ / Ctrl+] move it', r.below === 0 && r.above === 1 && r.movedDown && r.movedDown[0] === 'b,Layer 1' && r.movedDown[1] === 0 && r.movedUp === 'Layer 1,b', JSON.stringify(r));
         check('paint: Shift+[ / Shift+] softer / harder by a quarter', JSON.stringify(r.hard) === '[50,75]', JSON.stringify(r));
+        const bk = r.brushKeys || {};
+        check('paint: every brush (heal, clone, dodge, smudge, eraser…): the plain wheel zooms, Alt + the wheel sizes it, and isn\'t the picker', Object.keys(bk).length === 6 && Object.values(bk).every(k => k.plain[0] === 40 && k.plain[1] && k.alt > 40 && k.notPicking), JSON.stringify(bk));
+        check('paint: every brush: ] bigger in a step that grows with it, Shift+[ softer', Object.values(bk).every(k => k.bigger > k.alt && k.bigger - k.alt >= Math.round(k.alt * 0.15) && k.softer === 25), JSON.stringify(bk));
+        check('paint: every brush: Alt + right-drag sideways sizes it, up hardens it, shown live', Object.values(bk).every(k => k.dragged[0] > 40 && k.dragged[1] > 50 && k.dragged[2] === 'size' && !k.left), JSON.stringify(bk));
+        check('paint: on a Mac, Ctrl+Option + drag does it (left smaller, down softer)', r.macDrag && r.macDrag[0] < 40 && r.macDrag[1] < 50, JSON.stringify(r.macDrag));
+        check('paint: the Size and Hardness tooltips and the shortcuts list say the keys, in each system\'s words', r.tips && /\[ and \].*Alt \+ the wheel.*Alt \+ right-drag/.test(r.tips[0]) && /Shift\+\[.*Alt \+ right-drag/.test(r.tips[1])
+            && /Option \+ scroll.*Ctrl\+Option \+ drag/.test(r.macTips[0]) && /Ctrl\+Option \+ drag/.test(r.macTips[1]) && r.macTips[2] === 'Brush softer (Ctrl+Option + drag up and down sets the hardness too)'
+            && /Alt \+ the wheel/.test(r.list) && /Alt \+ right-drag/.test(r.list), JSON.stringify([r.tips, r.macTips, r.list]));
         check('paint: with Move, arrows nudge the layer (Shift: 10 px), one step to undo', JSON.stringify(r.moved) === '[0,255,255,1]' && JSON.stringify(r.undone) === '[255,0]', JSON.stringify(r));
         check('paint: with a select tool, arrows move the outline, not the pixels', JSON.stringify(r.outline) === '[10,20,255]', JSON.stringify(r));
         check('paint: with nothing to nudge, the arrows are left alone', r.leftAlone === true, JSON.stringify(r));
