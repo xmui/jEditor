@@ -568,8 +568,11 @@ async function newPage(context, baseUrl, host = null) {
             const st = await store();
             out.onDisk = !!st && await has(st, 'cache', 'home', '0.jpg') && await has(st, 'cache', 'home', '3.jpg');
             // The page's storage loses them (cleared, or Recent back from
-            // recent.json): Home gets them back from disk
-            await Recents.tx('readwrite', s => s.put({ ...x, thumbs: [] }));
+            // recent.json): Home gets them back from disk (another project
+            // open: the open one's are made again as it's open)
+            await openOrder(await makeOrder('Other', 1));
+            const kept = await rec();
+            await Recents.tx('readwrite', s => s.put({ ...kept, thumbs: [] }));
             Recents._lookedFor = null;
             await Recents.render();
             await wait(async () => { const y = await rec(); return y && y.thumbs && y.thumbs.length === 4; }, 10000);
@@ -580,6 +583,51 @@ async function newPage(context, baseUrl, host = null) {
         check('Home: a project\'s stack keeps its four pictures, in the app\'s storage too', r.kept && r.onDisk, JSON.stringify(r));
         check('Home: pictures the page lost come back from disk', r.back, JSON.stringify(r));
         check('Home stacks suite: no JS errors', errors.length === 0, errors.join('; '));
+        await context.close();
+    }
+
+    console.log('native: Home\'s stacks always have a picture (photos in folders, no cache, empty)');
+    {
+        const context = await browser.newContext();
+        const { page, errors } = await newPage(context, baseUrl);
+        const r = await page.evaluate(async () => {
+            const out = {};
+            const disk = await opfs('disk');
+            // Its photos only in a folder inside it
+            const nested = await disk.getDirectoryHandle('Nested', { create: true });
+            const day = await nested.getDirectoryHandle('Day 1', { create: true });
+            await write(day, 'n1.jpg', await jpeg('#c53', 'nested 1'));
+            await write(day, 'n2.jpg', await jpeg('#35c', 'nested 2'));
+            const rec = async (name) => (await Recents.list()).find(x => x.name === name);
+            const li = (name) => [...document.querySelectorAll('#recent-list li')].find(l => (l.querySelector('.recent-name') || {}).textContent === name);
+            await openOrder(nested);
+            await wait(async () => { const x = await rec('Nested'); return x && x.thumbs && x.thumbs.length === 2; }, 20000);
+            out.subfolderOpen = ((await rec('Nested')).thumbs || []).length === 2;
+            // Another project open, and no cache anywhere: made from the folder
+            await openOrder(await makeOrder('Elsewhere', 1));
+            const x = await rec('Nested');
+            await Recents.tx('readwrite', s => s.put({ ...x, thumbs: [] }));
+            const st = (await stores(await opfs('appdata'))).find(n => n.startsWith('Nested-'));
+            if (st) { const sd = await (await opfs('appdata')).getDirectoryHandle(st); await sd.removeEntry('cache', { recursive: true }).catch(() => { }); }
+            Recents._lookedFor = null;
+            await Recents.render();
+            await wait(async () => { const y = await rec('Nested'); return y && y.thumbs && y.thumbs.length === 2; }, 15000);
+            await wait(() => li('Nested') && li('Nested').querySelectorAll('.recent-print img').length === 2, 5000);
+            out.cacheMissing = ((await rec('Nested')).thumbs || []).length === 2 && !!li('Nested') && !li('Nested').classList.contains('ghosted');
+            // An empty folder: a folder picture, never a blank
+            const blank = await disk.getDirectoryHandle('Blank', { create: true });
+            await openOrder(blank).catch(() => { });
+            await wait(async () => !!(await rec('Blank')), 5000);
+            await openOrder(await makeOrder('Elsewhere', 1));
+            Recents._lookedFor = null;
+            await Recents.render();
+            await wait(() => li('Blank') && li('Blank').querySelector('.recent-print.folder'), 8000);
+            out.emptyFolder = !!(li('Blank') && li('Blank').querySelector('.recent-print.folder svg'));
+            return out;
+        });
+        check('Home: photos only in a folder inside it: the stack has them (open, and made again with no cache)', r.subfolderOpen && r.cacheMissing, JSON.stringify(r));
+        check('Home: an empty folder shows a folder picture, not a blank', r.emptyFolder, JSON.stringify(r));
+        check('Home pictures suite: no JS errors', errors.length === 0, errors.join('; '));
         await context.close();
     }
 

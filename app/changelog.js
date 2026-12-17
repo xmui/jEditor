@@ -17,6 +17,7 @@ const CHANGELOG = [
         // Each fix that lands on beta adds its line here.
         version: '2.0.1', date: '2026-11-29',
         items: [
+            'Every project on Home has a picture: one whose photos are only in its folders shows those, one whose pictures were never kept (or were lost) gets them made from the folder, an empty folder shows a folder, and a project on a drive that isn\'t plugged in shows what it had, dimmed.',
             'Photos dropped in the folder they\'re already in stay as they are: nothing is moved or copied, no "keep both" copies and no message, in the sidebar, the grid and the other windows.',
             'Dragging photos shows them as a little stack of their thumbnails with how many, in jEditor and dragged out to Explorer, Finder or another app too, instead of a plain file icon.',
             'Renaming a photo on its tile no longer blanks the window: picking the name\'s text with the mouse started a drag of the photo itself, and the window stopped drawing until it ended.',
