@@ -6749,16 +6749,18 @@ const app = {
         } catch (e) { return; /* private mode: no way to show it only once */ }
         if (!seen || this.compareVersions(APP_VERSION, seen) <= 0) return;
         this._newSince = seen;
-        // The first 2.x after 1.x: What's new's cards (highlights.js), once
-        if (typeof Highlights !== 'undefined' && Highlights.firstTime(seen)) {
-            setTimeout(() => { if (!Tour.running) Highlights.open(); }, 900);
+        // A release with cards after the one before (2.1 after 2.0.x, 2.0
+        // after 1.x): What's new's cards (highlights.js), once
+        const cards = typeof Highlights !== 'undefined' && Highlights.firstTime(seen);
+        if (cards) {
+            setTimeout(() => { if (!Tour.running) Highlights.open(0, cards); }, 900);
             return;
         }
         setTimeout(() => this.showToast(`Updated to ${APP_VERSION}`, 10000, 'whatsnew',
             { label: 'What\'s new', run: () => this.toggleWhatsNew(true) }), 600);
     },
 
-    // What's new: the 2.0 cards (highlights.js), or the list in a theme
+    // What's new: the newest release's cards (highlights.js), or the list in a theme
     openWhatsNew() {
         if (typeof Highlights !== 'undefined') Highlights.open();
         else this.toggleWhatsNew(true);

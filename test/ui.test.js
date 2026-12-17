@@ -212,30 +212,61 @@ const PHOTO_SCENES = fs.readFileSync(path.join(__dirname, 'scenes.js'), 'utf8');
             const out = {};
             out.startLink = document.getElementById('btn-whatsnew-start').textContent;
             document.getElementById('btn-whatsnew-start').click();
-            // 2.0's cards first (highlights.js): seven, the keys move along, See all is the list
+            // The newest set, 2.1's (highlights.js): on the web, without the
+            // cards about what only the apps have (drives, discs); the keys
+            // move along, See all is the list
             const sheet = document.querySelector('#highlights .hl-sheet');
             const key = (k) => sheet.dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true }));
-            out.cards = Highlights.isOpen() && document.querySelectorAll('#highlights .hl-dots button').length === 7 && !app.isWhatsNewOpen();
+            const dots = () => document.querySelectorAll('#highlights .hl-dots button');
+            const acts = () => [...document.querySelectorAll('#highlights .hl-acts button')].map(x => x.textContent).join('|');
+            out.set21 = Highlights.isOpen() && Highlights.set.version === '2.1' && !app.isWhatsNewOpen();
+            out.web21 = Highlights.CARDS.map(c => c.art || 'more').join();
+            out.cards21 = dots().length;
+            const has = Host.has;
+            Host.has = () => true;
+            out.apps21 = Highlights.CARDS.map(c => c.art || 'more').join();
+            // ...and each line there says what the apps do (Explorer or Finder, the drive)
+            Highlights.go(0);
+            out.appsDrag = sheet.textContent.includes('as files');
+            Host.has = has;
+            Highlights.go(0);
+            out.webDrag = !sheet.textContent.includes('as files') && sheet.textContent.includes('to copy');
             key('ArrowRight'); key('ArrowRight');
-            out.moved = Highlights.i === 2 && document.querySelector('#highlights .hl-dots [aria-selected="true"]') === document.querySelectorAll('#highlights .hl-dots button')[2];
+            out.moved = Highlights.i === 2 && document.querySelector('#highlights .hl-dots [aria-selected="true"]') === dots()[2];
             key('ArrowLeft');
             out.back = Highlights.i === 1;
-            // No folder open: nothing for Show me to light up; the tour's card offers the tour
+            // No folder open: nothing for Show me to light up
             out.noShow = !document.querySelector('#highlights [data-hl="show"]');
+            // Show me's places are there to light up (the last that's always in the page)
+            out.spots = Highlights.CARDS_21.filter(c => c.spot).map(c => !!document.querySelector(c.spot.target[c.spot.target.length - 1]) && typeof c.spot.text() === 'string');
+            Highlights.go(1);
+            out.keysShown = document.querySelectorAll('#highlights .hl-body kbd').length > 0 && !sheet.textContent.includes('{key');
+            Highlights.go(Highlights.CARDS.length - 1);
+            out.lastBtns = acts();
+            // The last card's numbers are counted from the changelog's 2.1
+            // lines, each of which says what it is (a line added later too)
+            const counted = (v) => {
+                const e = CHANGELOG.find(x => x.version === v);
+                const n = (k) => e.kinds.filter(x => x === k).length;
+                return [[...document.querySelectorAll('#highlights .hl-more li i')].map(x => +x.textContent).join(), [n('big'), n('polish')].join(),
+                    e.kinds.every(k => ['card', 'big', 'polish'].includes(k)), e.items.every(t => typeof t === 'string'), e.items.length, n('big') + n('polish') + n('card')];
+            };
+            out.counts = counted('2.1.0');
+            // 2.0's seven, as they were: the tour's card offers the tour
+            Highlights.open(0, '2.0');
+            out.cards20 = Highlights.set.version === '2.0' && dots().length === 7;
             Highlights.go(5);
             out.tourBtn = !!document.querySelector('#highlights [data-hl="tour"]');
-            out.keysShown = document.querySelectorAll('#highlights .hl-body kbd').length > 0 && !sheet.textContent.includes('{key');
+            out.keysShown20 = document.querySelectorAll('#highlights .hl-body kbd').length > 0 && !sheet.textContent.includes('{key');
             Highlights.go(6);
-            out.lastBtns = [...document.querySelectorAll('#highlights .hl-acts button')].map(x => x.textContent).join('|');
-            // Its numbers are counted from the changelog's 2.0 lines, each of which says what it is
-            const e20 = CHANGELOG.find(e => e.kinds && e.kinds.some(Boolean));
-            const n = (k) => e20.kinds.filter(x => x === k).length;
-            out.counts = [[...document.querySelectorAll('#highlights .hl-more li i')].map(x => +x.textContent).join(), [n('big'), n('polish')].join(),
-                e20.kinds.every(k => ['card', 'big', 'polish'].includes(k)), e20.items.every(t => typeof t === 'string'), e20.items.length, n('big') + n('polish') + n('card')];
+            out.lastBtns20 = acts();
+            out.counts20 = counted('2.0.0');
             key('Escape');
             out.escCloses = !Highlights.isOpen();
+            // Opened again, it's the newest
             app.openWhatsNew();
-            Highlights.go(6);
+            out.newestAgain = Highlights.set.version === '2.1';
+            Highlights.go(Highlights.CARDS.length - 1);
             document.querySelector('#highlights [data-hl="all"]').click();
             out.open = app.isWhatsNewOpen() && !Highlights.isOpen();
             const secs = [...document.querySelectorAll('#whatsnew-list section')];
@@ -246,8 +277,9 @@ const PHOTO_SCENES = fs.readFileSync(path.join(__dirname, 'scenes.js'), 'utf8');
             window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
             out.closed = !app.isWhatsNewOpen();
             out.inMore = app.uiPrefs.placement.whatsnew === 'more' && !!app.headerButton('whatsnew');
-            // Shown by itself only on the first 2.x after 1.x
-            out.first = [Highlights.firstTime('1.51.0', '2.0.0'), Highlights.firstTime('2.0.0', '2.1.0'), Highlights.firstTime(null, '2.0.0'), Highlights.firstTime('1.50.1', '1.51.0'), Highlights.firstTime('2.0.0', '2.0.1'), Highlights.firstTime('1.51.0', '2.0.1')].join();
+            // Shown by itself once: 2.1's after 2.0.x, 2.0's after 1.x (and from 1.x straight to 2.1)
+            out.first = [['1.51.0', '2.0.0'], ['2.0.0', '2.1.0'], [null, '2.0.0'], ['1.50.1', '1.51.0'], ['2.0.0', '2.0.1'], ['1.51.0', '2.0.1'],
+                ['2.0.1', '2.1.0'], ['2.1.0', '2.1.1'], ['1.51.0', '2.1.0'], ['2.1.0', '2.2.0']].map(([a, b]) => Highlights.firstTime(a, b) || '-').join();
             // In a theme: the list, as before
             document.documentElement.dataset.skin = 'test';
             app.openWhatsNew();
@@ -279,7 +311,17 @@ const PHOTO_SCENES = fs.readFileSync(path.join(__dirname, 'scenes.js'), 'utf8');
         const fromOne = await page.evaluate(async () => {
             const toast = await new Promise(res => setTimeout(() => res(document.querySelector('#toast-stack [data-key="whatsnew"]')), 900));
             for (let t = 0; t < 20 && !Highlights.isOpen(); t++) await new Promise(res => setTimeout(res, 50));
-            const cards = Highlights.isOpen();
+            const cards = Highlights.isOpen() && Highlights.set.version === '2.0';
+            window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+            return cards && !toast;
+        });
+        // From 2.0.x to 2.1: 2.1's cards, by themselves
+        await page.evaluate(() => localStorage.setItem('jeditor.seenVersion', '2.0.1'));
+        await page.reload({ waitUntil: 'networkidle' });
+        const fromTwo = await page.evaluate(async () => {
+            const toast = await new Promise(res => setTimeout(() => res(document.querySelector('#toast-stack [data-key="whatsnew"]')), 900));
+            for (let t = 0; t < 20 && !Highlights.isOpen(); t++) await new Promise(res => setTimeout(res, 50));
+            const cards = Highlights.isOpen() && Highlights.set.version === '2.1';
             window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
             return cards && !toast;
         });
@@ -308,16 +350,22 @@ const PHOTO_SCENES = fs.readFileSync(path.join(__dirname, 'scenes.js'), 'utf8');
         const windowTitle = await page.title();
 
         check('start screen links to What\'s New', r.startLink.includes(require(path.join(ROOT, 'package.json')).version), r.startLink);
-        check("What's new opens 2.0's seven cards; the arrows move along, Esc closes, See all opens the list", r.cards && r.moved && r.back && r.escCloses && /^See all \d+ changes\|Start$/.test(r.lastBtns), JSON.stringify(r));
-        check("What's new's last card counts the changelog's 2.0 lines by kind (big, polish), every line has a kind, and See all gives the total",
-            !!r.counts && r.counts[0] === r.counts[1] && r.counts[2] && r.counts[3] && r.counts[4] === r.counts[5] && r.lastBtns.startsWith(`See all ${r.counts[4]} changes`), JSON.stringify([r.counts, r.lastBtns]));
-        check("What's new's cards: keys as key caps; Show me only with a folder open; the start card offers the tour", r.keysShown && r.noShow && r.tourBtn, JSON.stringify(r));
-        check("What's new's cards come by themselves only on the first 2.x after 1.x (not again for a patch, 2.0.1; yes from 1.x straight to it)", r.first === 'true,false,false,false,false,true', r.first);
+        check("What's new opens 2.1's cards; the arrows move along, Esc closes, See all opens the list", r.set21 && r.moved && r.back && r.escCloses && r.newestAgain && /^See all \d+ changes\|Start$/.test(r.lastBtns), JSON.stringify(r));
+        check("2.1's cards: five and And more in the apps; on the web, none about drives or discs, and no dragging out",
+            r.apps21 === 'drag,drive,projects,viewer,burn,more' && r.web21 === 'drag,projects,viewer,more' && r.cards21 === 4 && r.appsDrag && r.webDrag, JSON.stringify(r));
+        const countsOk = (c, btns) => !!c && c[0] === c[1] && c[2] && c[3] && c[4] === c[5] && btns.startsWith(`See all ${c[4]} changes`);
+        check("What's new's last card counts its release's changelog lines by kind (big, polish), every 2.1 and 2.0 line has a kind, and See all gives the total",
+            countsOk(r.counts, r.lastBtns) && countsOk(r.counts20, r.lastBtns20), JSON.stringify([r.counts, r.lastBtns, r.counts20, r.lastBtns20]));
+        check("2.0's seven cards are still there: keys as key caps, the start card offers the tour", r.cards20 && r.keysShown20 && r.tourBtn, JSON.stringify(r));
+        check("What's new's cards: keys as key caps; Show me only with a folder open, and each of 2.1's has a place to light up", r.keysShown && r.noShow && r.spots.length === 4 && r.spots.every(Boolean), JSON.stringify(r));
+        check("cards come by themselves once: 2.1's after 2.0.x, 2.0's after 1.x (and from 1.x straight to 2.1), never for a patch",
+            r.first === '2.0,2.1,-,-,-,2.0,2.1,-,2.0,-', r.first);
         check("in a theme What's new is the list; Show me is one stop of the tour, with Done", r.themeList && r.spot && r.spotEnds, JSON.stringify(r));
         check("What's New lists every version, this one marked", r.open && r.sections === log.length && r.firstIsCurrent, JSON.stringify(r));
         check("What's New shows `keys` as key caps", r.keys > 0 && r.noRawBackticks);
         check("Esc closes What's New; control sits in More", r.closed && r.inMore);
         check("from 1.x, the 2.0 cards come by themselves, with no notice", fromOne, String(fromOne));
+        check("from 2.0.x, 2.1's cards come by themselves, with no notice", fromTwo, String(fromTwo));
         check('no update notice on a first visit', firstVisit === null, String(firstVisit));
         check('update notice once after an update, links to What\'s New', afterUpdate && afterUpdate.includes('Updated to') && marked.open && nextVisit === null,
             `${afterUpdate} / ${nextVisit}`);
