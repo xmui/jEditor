@@ -470,7 +470,7 @@ const Places = {
             }
             html += await this.tree(d.path, d.name, 0, {
                 icon: this.icons[d.kind] || this.icons.disk, count: false,
-                row: { act: 'toggle', cls: usb ? 'sb-usb' : '', extra, sub, drive: true, title: `${d.name}${d.total ? ` — ${fmt(d.free)} free of ${fmt(d.total)}` : ''}` }
+                row: { act: 'toggle', cls: usb ? 'sb-usb' : disc ? 'sb-cd' : '', extra, sub, drive: true, title: `${d.name}${d.total ? ` — ${fmt(d.free)} free of ${fmt(d.total)}` : ''}` }
             });
         }
         return html;

@@ -5969,6 +5969,10 @@ const app = {
         ['adjust.reset', 'adjust', 'Adjust', 'Reset everything', ['R']],
         ['adjust.clip', 'adjust', 'Adjust', 'Show clipping: lost highlights red, lost shadows blue', ['J']],
         ['adjust.marks', 'adjust', 'Adjust', 'Show or hide the marks of spots, dust and scratches (in Heal and Restore)', ['H']],
+        ['adjust.brushSmaller', 'adjust', 'Adjust', 'Brush smaller: spots, and a mask\'s brush (Alt + the wheel over the photo sizes it too, and Alt + right-drag sideways)', ['[']],
+        ['adjust.brushBigger', 'adjust', 'Adjust', 'Brush bigger: spots, and a mask\'s brush (Alt + the wheel over the photo sizes it too, and Alt + right-drag sideways)', [']']],
+        ['adjust.brushSofter', 'adjust', 'Adjust', 'Brush softer (Alt + right-drag up and down sets the softness too)', ['Shift+[']],
+        ['adjust.brushHarder', 'adjust', 'Adjust', 'Brush harder (Alt + right-drag up and down sets the softness too)', ['Shift+]']],
         ['adjust.copy', 'adjust', 'Adjust', 'Copy the adjustments', ['Ctrl+Shift+C']],
         ['adjust.paste', 'adjust', 'Adjust', 'Paste adjustments', ['Ctrl+Shift+V']],
         ['adjust.sync', 'adjust', 'Adjust', 'Sync: these settings onto the others selected in the strip', ['Ctrl+Shift+S']],
@@ -6219,6 +6223,10 @@ const app = {
             'adjust.cancel': () => (Adjust.picking ? Adjust.pickWhite(false) : Adjust.ready ? Modes.go('photos') : this.cancelAdjust()),
             'adjust.before': (e) => Adjust.beforeKey(e),
             'adjust.marks': () => (AdjustSpots.active() ? AdjustSpots.toggleShow() : false),
+            'adjust.brushSmaller': () => Adjust.brushBy(1 / 1.2),
+            'adjust.brushBigger': () => Adjust.brushBy(1.2),
+            'adjust.brushSofter': () => Adjust.brushSoftBy(1),
+            'adjust.brushHarder': () => Adjust.brushSoftBy(-1),
             'adjust.auto': () => Adjust.auto(),
             'adjust.autoColor': () => Adjust.auto({ color: true }),
             'adjust.whiteBalance': () => Adjust.pickWhite(Adjust.picking !== 'wb'),
@@ -6749,16 +6757,18 @@ const app = {
         } catch (e) { return; /* private mode: no way to show it only once */ }
         if (!seen || this.compareVersions(APP_VERSION, seen) <= 0) return;
         this._newSince = seen;
-        // The first 2.x after 1.x: What's new's cards (highlights.js), once
-        if (typeof Highlights !== 'undefined' && Highlights.firstTime(seen)) {
-            setTimeout(() => { if (!Tour.running) Highlights.open(); }, 900);
+        // A release with cards after the one before (2.1 after 2.0.x, 2.0
+        // after 1.x): What's new's cards (highlights.js), once
+        const cards = typeof Highlights !== 'undefined' && Highlights.firstTime(seen);
+        if (cards) {
+            setTimeout(() => { if (!Tour.running) Highlights.open(0, cards); }, 900);
             return;
         }
         setTimeout(() => this.showToast(`Updated to ${APP_VERSION}`, 10000, 'whatsnew',
             { label: 'What\'s new', run: () => this.toggleWhatsNew(true) }), 600);
     },
 
-    // What's new: the 2.0 cards (highlights.js), or the list in a theme
+    // What's new: the newest release's cards (highlights.js), or the list in a theme
     openWhatsNew() {
         if (typeof Highlights !== 'undefined') Highlights.open();
         else this.toggleWhatsNew(true);
