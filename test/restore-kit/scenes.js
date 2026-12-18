@@ -104,6 +104,18 @@ const scenes = {
         g.vgrad(70, 120, [120, 62, 78], [70, 36, 48]); // the sea
         g.rect(0, 84, 160, 120, [48, 24, 22]); // the shore, in silhouette
         g.blob(36, 70, 10, 26, [40, 20, 20], 0.05); // a person on it
+    }),
+    // A studio's backdrop, for portraits (the dust kit draws the faces)
+    studio: () => picture(79, g => {
+        g.vgrad(0, 120, [128, 140, 152], [84, 92, 102]);
+    }),
+    // A street: a big sky over roofs (the dust kit draws the wires)
+    street: () => picture(83, g => {
+        g.vgrad(0, 80, [112, 160, 214], [196, 214, 230]);
+        g.rect(0, 80, 160, 120, [150, 140, 128]);
+        g.rect(10, 66, 60, 80, [120, 60, 50]); // a roof
+        g.rect(96, 70, 150, 80, [90, 70, 60]); // another
+        g.rect(0, 108, 160, 120, [80, 80, 84]); // the road
     })
 };
 

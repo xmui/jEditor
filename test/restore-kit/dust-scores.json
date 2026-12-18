@@ -1,9 +1,34 @@
 {
   "sensitivity": 50,
   "dust": 450,
-  "found": 390,
+  "found": 295,
   "hairsDrawn": 60,
-  "hairs": 29,
-  "false": 4,
-  "clean": 3
+  "hairs": 21,
+  "false": 0,
+  "clean": 0,
+  "wires": {
+    "dust": 240,
+    "found": 154,
+    "wires": 22,
+    "marked": 1,
+    "onWire": 1,
+    "false": 0
+  },
+  "portraits": {
+    "faces": 16,
+    "facesFound": 13,
+    "dust": 288,
+    "found": 145,
+    "faceDust": 78,
+    "faceFound": 1,
+    "onFeature": 0,
+    "false": 0,
+    "de": 22.193,
+    "falseFaces": 0
+  },
+  "sign": {
+    "dust": 36,
+    "found": 35,
+    "false": 0
+  }
 }

@@ -30,7 +30,7 @@ const AdjustSpots = {
     size: 2,          // % of the photo's height (the diameter)
     feather: 40,
     opacity: 100,
-    dust: 50,         // the finder's sensitivity
+    dust: 30,         // the finder's sensitivity: low, so it marks only what it's sure of
     show: true,
 
     el(id) { return document.getElementById(id); },
@@ -44,7 +44,9 @@ const AdjustSpots = {
             if (kept && typeof kept === 'object') {
                 if (kept.tool === 'clone') this.tool = 'clone';
                 if (kept.restore === 'eye') this.restoreTool = 'eye';
-                for (const k of ['size', 'feather', 'opacity', 'dust']) if (typeof kept[k] === 'number') this[k] = kept[k];
+                for (const k of ['size', 'feather', 'opacity']) if (typeof kept[k] === 'number') this[k] = kept[k];
+                // (sens: the finder's, since it was made stricter; an older dust isn't kept)
+                if (typeof kept.sens === 'number') this.dust = kept.sens;
             }
         } catch (e) { /* private mode */ }
         const tool = (key, label, min, max, step, get, set, title) => {
@@ -73,7 +75,6 @@ const AdjustSpots = {
             spot(s => { s.o = v / 100; });
             this.remember();
         }));
-        this.el('adj-dust-tools').appendChild(tool('dust-sens', 'Sensitivity', 0, 100, 1, () => this.dust, (v) => { this.dust = v; this.remember(); }));
 
         // Red-eye is the spot tool in Restore (usePane); Heal has Heal and Clone
         this.el('adj-eye-tools').appendChild(tool('eye-size', 'Size', 0.2, 20, 0.1, () => this.size, (v) => {
@@ -81,6 +82,11 @@ const AdjustSpots = {
             spot(s => { s.r = v / 200; });
             this.remember();
         }, sizeTip));
+        // Beside it, how sure Find dust and scratches must be: low to start
+        // with, as it's better to miss a speck than mark the photo's own
+        this.sensRow = tool('dust-sens', 'Sensitivity', 0, 100, 1, () => this.dust, (v) => { this.dust = v; this.remember(); },
+            'How faint a speck or scratch Find dust and scratches takes: low marks only what it\'s sure of. Double-click resets');
+        this.el('adj-eye-tools').appendChild(this.sensRow);
         for (const t of ['heal', 'clone']) {
             this.el(`adj-spot-${t}`).addEventListener('click', (e) => {
                 e.currentTarget.blur();
@@ -186,7 +192,7 @@ const AdjustSpots = {
 
     remember() {
         const tool = this.pane === 'restore' ? (this.healTool || 'heal') : this.tool;
-        try { localStorage.setItem('jeditor.spotTool', JSON.stringify({ tool, restore: this.restoreTool, size: this.size, feather: this.feather, opacity: this.opacity, dust: this.dust })); } catch (e) { /* private mode */ }
+        try { localStorage.setItem('jeditor.spotTool', JSON.stringify({ tool, restore: this.restoreTool, size: this.size, feather: this.feather, opacity: this.opacity, sens: this.dust })); } catch (e) { /* private mode */ }
     },
 
     // The marks on the photo shown or hidden (H, Show marks), to see the
@@ -320,7 +326,7 @@ const AdjustSpots = {
             const keep = this.spots().filter(s => !s.d);
             const dust = Retouch.findDust(img, { sensitivity: this.dust, keep });
             const room = Retouch.MAX_SPOTS - keep.length - dust.length;
-            const lines = room > 0 ? Retouch.findScratches(img, { sensitivity: this.dust, keep: keep.concat(dust), max: Math.min(60, room) }) : [];
+            const lines = room > 0 ? Retouch.findScratches(img, { sensitivity: this.dust, keep: keep.concat(dust), max: Math.min(30, room) }) : [];
             if (!ed.ready) return;
             const found = dust.concat(lines);
             const had = this.spots().length - keep.length;
@@ -361,7 +367,7 @@ const AdjustSpots = {
         const img = base.getContext('2d', { willReadFrequently: true }).getImageData(x0, y0, x1 - x0, y1 - y0);
         const w = img.width, h = img.height;
         // (its sizes are in heights of the piece: the photo's, scaled)
-        const found = Retouch.findDust(img, { sensitivity: Math.max(this.dust, 70), maxSize: 0.016 * H / h, max: 40 });
+        const found = Retouch.findDust(img, { sensitivity: Math.max(this.dust, 70), maxSize: 0.016 * H / h, max: 40, faces: false });
         const reach = Math.max(6, H * 0.006);
         let best = null, bestD = Infinity;
         for (const f of found) {
@@ -464,6 +470,7 @@ const AdjustSpots = {
         this.el('adj-spot-hint').textContent = n > 1 ? `${n} chosen: Delete takes them off. Shift-click adds or leaves one out`
             : s ? 'Drag the spot, its source (dashed) or its edge; right-click or Delete takes it off. Shift-click chooses more'
                 : 'Click a speck to heal it, or drag from it to where to copy from';
+        if (this.sensRow) this.sensRow.classList.toggle('hidden', this.restoreTool === 'eye');
         this.el('adj-restore-hint').textContent = n > 1 ? `${n} chosen: Delete takes them off. Shift-click adds or leaves one out`
             : this.restoreTool === 'eye' ? 'Click an eye that\'s red from a flash. Drag along a scratch to take it off'
                 : s ? 'Drag it to move it; right-click or Delete takes it off. Shift-click chooses more'

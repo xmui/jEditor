@@ -6605,13 +6605,6 @@ body:has(#loading-indicator:not(.hidden)) #toast-stack {
     font-size: var(--fs-caption);
 }
 
-.adj-more-opts > summary {
-    cursor: pointer;
-    color: var(--text-2);
-    font-size: var(--fs-caption);
-    margin: var(--sp-1) 0;
-}
-
 /* Picking white balance: the click is on the photo, whatever's over it */
 .adj-picking #adj-stage,
 .adj-picking #adj-stage * {

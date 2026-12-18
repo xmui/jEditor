@@ -5,14 +5,21 @@
 // thin, curled fibres). All made here, the same on every machine.
 //
 //   dusty(scene, { grain, specks, hairs, seed, scale })
-//     → { w, h, px, clean, dust: [{ x, y, r }] , hairs: [{ pts, width }] }
+//     → { w, h, px, clean, dust: [{ x, y, r }] , hairs: [{ pts, width }], painted }
 //   grain: the film grain's strength (0–255 levels, about one standard
 //   deviation), in clumps a pixel or two across, as film's is
+//   paint(rgb, W, H): draws more on the big picture first (power lines,
+//   faces: test/restore-kit/scans.js), before the grain; what it returns
+//   is kept as `painted` (its avoid, if any, is added to avoid, and four
+//   specks for each of its onto, [{ x, y, rx, ry }], are put in it; with
+//   dustIn, { x0, y0, x1, y1 }, every speck is put in that box). avoid: [{ x, y, r }] (px) where no dust goes
 
 const { enlarge } = require('./halftone');
 
-function dusty(scene, { grain = 0, specks = 0, hairs = 0, seed = 1, scale = 5, light = 0.3 } = {}) {
+function dusty(scene, { grain = 0, specks = 0, hairs = 0, seed = 1, scale = 5, light = 0.3, paint: draw = null, avoid = [] } = {}) {
     const { W, H, rgb } = enlarge(scene, scale);
+    const painted = draw ? draw(rgb, W, H) : null;
+    if (painted && painted.avoid) avoid = avoid.concat(painted.avoid);
     let s = seed >>> 0 || 1;
     const rnd = () => ((s = (s * 1664525 + 1013904223) >>> 0) / 4294967296);
     const gauss = () => Math.sqrt(-2 * Math.log(1 - rnd())) * Math.cos(2 * Math.PI * rnd());
@@ -50,8 +57,17 @@ function dusty(scene, { grain = 0, specks = 0, hairs = 0, seed = 1, scale = 5, l
     const dust = [];
     for (let k = 0; k < specks; k++) {
         const r = 1 + rnd() * rnd() * 6;
-        const x = margin + rnd() * (W - 2 * margin), y = margin + rnd() * (H - 2 * margin);
-        if (dust.some(d => Math.hypot(d.x - x, d.y - y) < d.r + r + 8)) { k--; continue; }
+        let x = margin + rnd() * (W - 2 * margin), y = margin + rnd() * (H - 2 * margin);
+        // only where the painting says dust shows (a flat sky)
+        const within = painted && painted.dustIn;
+        if (within) { x = within.x0 + rnd() * (within.x1 - within.x0); y = within.y0 + rnd() * (within.y1 - within.y0); }
+        // the first few on what the painting asked for (faces)
+        const onto = painted && painted.onto;
+        if (onto && k < onto.length * 4) {
+            const o = onto[k % onto.length], a = rnd() * Math.PI * 2, t = Math.sqrt(rnd()) * 0.85;
+            x = o.x + Math.cos(a) * o.rx * t; y = o.y + Math.sin(a) * o.ry * t;
+        }
+        if (dust.some(d => Math.hypot(d.x - x, d.y - y) < d.r + r + 8) || avoid.some(a => Math.hypot(a.x - x, a.y - y) < a.r + r + 3)) { k--; continue; }
         const base = lum(Math.round(y) * W + Math.round(x));
         // dark dust: much darker than what's there; light: much lighter.
         // Always plain to see (60 levels or more): dust that can't be seen
@@ -77,7 +93,7 @@ function dusty(scene, { grain = 0, specks = 0, hairs = 0, seed = 1, scale = 5, l
         let ang = rnd() * Math.PI * 2, x = x0, y = y0;
         const bend = (rnd() - 0.5) * 0.25, pts = [[x, y]];
         for (let t = 0; t < len; t += 2) { ang += bend; x += Math.cos(ang) * 2; y += Math.sin(ang) * 2; pts.push([x, y]); }
-        if (dust.some(d => pts.some(([px_, py]) => Math.hypot(d.x - px_, d.y - py) < d.r + 8))) { k--; continue; }
+        if (dust.some(d => pts.some(([px_, py]) => Math.hypot(d.x - px_, d.y - py) < d.r + 8)) || avoid.some(a => pts.some(([px_, py]) => Math.hypot(a.x - px_, a.y - py) < a.r + 3))) { k--; continue; }
         const width = 0.8 + rnd() * 0.8, base = lum(Math.round(y0) * W + Math.round(x0));
         const isLight = base < 75 || (base <= 185 && rnd() < light);
         const v = isLight ? Math.min(255, base + 100) : Math.max(0, Math.min(base - 60, base * 0.2)), colour = [v, v, v];
@@ -93,7 +109,7 @@ function dusty(scene, { grain = 0, specks = 0, hairs = 0, seed = 1, scale = 5, l
         }
         hairList.push({ pts, width });
     }
-    return { w: W, h: H, px, clean, dust, hairs: hairList };
+    return { w: W, h: H, px, clean, dust, hairs: hairList, painted };
 }
 
 module.exports = { dusty };
