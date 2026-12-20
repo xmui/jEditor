@@ -53,6 +53,7 @@ sealed class Smoke
             "cropped" => Cropped(msg),
             "fed" => Fed(msg),
             "tethered" => Tethered(msg),
+            "dragOut" => DragOutData(),
             "windows" => AppWindows.All.Count >= 2 ? (true, null) : (false, $"{AppWindows.All.Count} window(s) open"),
             "moved" when path is not null => File.Exists(path) ? (true, null) : (false, $"{name} isn't there"),
             "back" when path is not null => File.Exists(path) && !File.Exists(Path.Combine(dir, "Moved", Path.GetFileName(path))) ? (true, null) : (false, $"{name} didn't come back"),
@@ -64,6 +65,26 @@ sealed class Smoke
         };
         Log.Write($"Smoke check {step}{(name is null ? "" : " " + name)}: {(result.Item1 ? "ok" : result.Item2)}");
         return result;
+    }
+
+    // A drag out's data (MainForm.DragOut) holds the folder's photos as
+    // files, as Explorer takes them, and nothing else (the drag itself needs
+    // a real pointer held down: it can't run here)
+    (bool, string?) DragOutData()
+    {
+        var paths = Photos(dir).ToArray();
+        if (paths.Length == 0) return (false, "no photos to drag");
+        try
+        {
+            var data = MainForm.DragOutData(paths);
+            if (!data.GetDataPresent(DataFormats.FileDrop)) return (false, "no FileDrop (CF_HDROP)");
+            if (data.GetData(DataFormats.FileDrop) is not string[] got || !got.SequenceEqual(paths)) return (false, "FileDrop doesn't hold the photos' paths");
+            if (data.GetFileDropList().Count != paths.Length) return (false, "the file drop list is short");
+            var extra = data.GetFormats(false).Where(f => f != DataFormats.FileDrop).ToArray();
+            if (extra.Length > 0) return (false, "it carries more than the files: " + string.Join(", ", extra));
+            return (true, null);
+        }
+        catch (Exception e) { return (false, e.Message); }
     }
 
     // The flag went to jEditor's storage, in a folder whose order.json

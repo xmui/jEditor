@@ -456,9 +456,10 @@
         // Photos (paths) dragged out as files: the app starts the system's
         // drag of them, while the button is still held (Folders.dragOut).
         // Copies only: a drop in Explorer never takes them out of the project
-        // icon: the stack of their thumbnails (a PNG data URL), as its picture
-        dragOut(paths, icon) {
-            post({ type: 'dragOut', paths, icon: typeof icon === 'string' && icon.startsWith('data:image/png;base64,') ? icon : null });
+        // (the shell's own picture of them: a picture of the app's own, the
+        // stack, broke the drop in 2.1.0-beta.1, so the icon isn't sent)
+        dragOut(paths) {
+            post({ type: 'dragOut', paths });
         },
         // A whole folder (a path) copied into another, under a free name
         // there; progress(done, total) in bytes as it goes → { to } or
@@ -716,6 +717,7 @@
             Flags.apply('star', [file]);
             await Flags.save();
             await check('stored');
+            await check('dragOut');
             const victim = a.files.find(f => f !== file);
             if (victim) {
                 const name = victim.relPath || victim.name;
