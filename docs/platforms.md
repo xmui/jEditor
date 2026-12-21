@@ -29,7 +29,7 @@ Checked by `test/parity.test.js`: each ✓ must match the app's `features` list,
 | `recycle` | Deleted photos go to the system's bin, and Ctrl+Z brings them back | ✓ | | | | not yet on Mac and Linux; browser |
 | `scan` | Scanning into the project (TWAIN, WIA) | ✓ | | | | not yet on Mac and Linux; browser |
 | `camera` | Tethered shooting | ✓ | | | | not yet on Mac and Linux; browser |
-| `popout` | Scan and Camera pop out of the dock into a small window that stays on top and snaps to the screen's edges, to keep going with jEditor minimized | ✓ | | | | not yet on Mac and Linux (they have no scanning or camera yet); browser |
+| `popout` | Scan and Camera pop out of the dock into a window that stays on top and snaps to the screen's edges, to keep going with jEditor minimized | ✓ | | | | not yet on Mac and Linux (they have no scanning or camera yet); browser |
 | `log` | The app's log, in Settings | ✓ | | | | not yet on Mac and Linux; browser |
 | `burn` | Burning a project onto a CD or DVD | ✓ | | | | not yet on Mac and Linux; browser |
 | `themes` | Themes in Settings → Appearance, with their own title bar (paused: an experiment, off to start with) | ✓ | ✓ | ✓ | | browser (by choice: the web keeps today's look) |

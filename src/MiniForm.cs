@@ -4,10 +4,10 @@ using Microsoft.Web.WebView2.WinForms;
 
 namespace JEditor;
 
-// Scan or Camera popped out (app/devdock.js): a small window of its own that
+// Scan or Camera popped out (app/devdock.js): a window of its own that
 // stays on top of every app, isn't in the taskbar, and snaps to the screen's
-// edges, so a scan or a shoot can go on with jEditor minimized. The page in
-// it (app/mini.html) is filled by the jEditor page that opened it
+// edges, and resizes by its own, so a scan or a shoot can go on with jEditor minimized. The page in
+// it (app/mini.html) has the panel moved into it by the jEditor page that opened it
 // (window.open keeps them together), so there's still one scan and one
 // camera. Closing it docks them again: the page hears it go (pagehide).
 sealed class MiniForm : Form
@@ -16,7 +16,10 @@ sealed class MiniForm : Form
     const int SnapAt = 16;
 
     static readonly List<MiniForm> open = [];
-    // Where each was last put (its name: jeditor-mini-scan or -cam), while jEditor runs
+    // Its smallest (at 96 dpi)
+    static readonly Size Smallest = new(320, 320);
+    // Where it was last put (by its name), while jEditor runs. Its size is
+    // the page's to remember
     static readonly Dictionary<string, Point> places = new();
 
     readonly WebView2 web = new() { Dock = DockStyle.Fill };
@@ -25,8 +28,8 @@ sealed class MiniForm : Form
     MiniForm(MainForm opener, string name, Size size, Color background)
     {
         Opener = opener;
-        Text = name.EndsWith("-cam", StringComparison.Ordinal) ? "Camera" : "Scan";
-        FormBorderStyle = FormBorderStyle.FixedToolWindow;
+        Text = "Scan"; // the page says which (DocumentTitleChanged)
+        FormBorderStyle = FormBorderStyle.SizableToolWindow;
         MaximizeBox = false;
         MinimizeBox = false;
         ShowInTaskbar = false;
@@ -38,7 +41,7 @@ sealed class MiniForm : Form
         Controls.Add(web);
         open.Add(this);
         FormClosed += (_, _) => open.Remove(this);
-        Move += (_, _) => { if (WindowState == FormWindowState.Normal) places[name] = Location; };
+        Move += (_, _) => { if (Visible && WindowState == FormWindowState.Normal) places[name] = Location; };
     }
 
     // From MainForm's NewWindowRequested, for window.open(mini.html, 'jeditor-mini-…')
@@ -49,10 +52,12 @@ sealed class MiniForm : Form
         {
             float scale = opener.DeviceDpi / 96f;
             var f = e.WindowFeatures;
-            var css = new Size(f.HasSize ? (int)f.Width : 260, f.HasSize ? (int)f.Height : 340);
+            var css = new Size(f.HasSize ? (int)f.Width : 400, f.HasSize ? (int)f.Height : 560);
             var form = new MiniForm(opener, e.Name, new Size((int)(css.Width * scale), (int)(css.Height * scale)), background);
-            form.Location = places.TryGetValue(e.Name, out var at) && Screen.AllScreens.Any(s => s.WorkingArea.Contains(at))
-                ? at : form.FirstPlace(opener);
+            form.MinimumSize = new Size((int)(Smallest.Width * scale), (int)(Smallest.Height * scale));
+            if (places.TryGetValue(e.Name, out var at) && Screen.AllScreens.Any(s => s.WorkingArea.Contains(at))) form.Location = at;
+            else form.Location = form.FirstPlace(opener);
+            form.KeepOnScreen();
             form.Show();
             form.DarkCaption(background.GetBrightness() < 0.5f);
             await form.web.EnsureCoreWebView2Async(env);
@@ -80,13 +85,37 @@ sealed class MiniForm : Form
         foreach (var f in open.Where(f => f.Opener == opener).ToList()) f.Close();
     }
 
-    // At the right edge of the screen jEditor is on, near the top; the
-    // camera's below the scanner's
+    // As big as what it shows needs (the page's px): the glass preview and
+    // the live view are bigger. An edge at the screen's edge stays there
+    public static void SizeFor(MainForm opener, int width, int height)
+    {
+        if (width <= 0 || height <= 0) return;
+        foreach (var f in open.Where(f => f.Opener == opener))
+        {
+            float scale = f.DeviceDpi / 96f;
+            var area = Screen.FromControl(f).WorkingArea;
+            int right = f.Right, bottom = f.Bottom;
+            bool atRight = Math.Abs(right - area.Right) <= 1, atBottom = Math.Abs(bottom - area.Bottom) <= 1;
+            f.ClientSize = new Size((int)(width * scale), (int)(height * scale));
+            f.Location = new Point(atRight ? area.Right - f.Width : f.Left, atBottom ? area.Bottom - f.Height : f.Top);
+            f.KeepOnScreen();
+        }
+    }
+
+    // All of it on its screen, no bigger than that
+    void KeepOnScreen()
+    {
+        var area = Screen.FromControl(this).WorkingArea;
+        int w = Math.Min(Width, area.Width), h = Math.Min(Height, area.Height);
+        Bounds = new Rectangle(Math.Clamp(Left, area.Left, area.Right - w), Math.Clamp(Top, area.Top, area.Bottom - h), w, h);
+    }
+
+    // At the right edge of the screen jEditor is on, near the top
     Point FirstPlace(MainForm opener)
     {
         var area = Screen.FromControl(opener).WorkingArea;
         int gap = (int)(SnapAt * DeviceDpi / 96f);
-        int y = area.Top + 4 * gap + (Text == "Camera" ? Height + gap : 0);
+        int y = area.Top + 4 * gap;
         return new Point(area.Right - Width, Math.Min(y, area.Bottom - Height));
     }
 

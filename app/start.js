@@ -260,12 +260,7 @@ const Start = {
         const app = this.app;
         if (this.card) { Import.open(this.card); return; }
         const scan = Host.has('scan'), cam = Host.has('camera');
-        const go = (mode) => {
-            if (app.dirHandle && !app.fixedFiles) return mode === 'scan' ? Scan.open() : Camera.open();
-            if (typeof OpenCard !== 'undefined' && OpenCard.available()) return OpenCard.open({ then: mode });
-            app._afterOpen = { mode, at: Date.now() };
-            app.browseFolder();
-        };
+        const go = (mode) => this.captureInto(mode);
         if (scan && cam) {
             const r = btn.getBoundingClientRect();
             app.openContextMenu([
@@ -274,6 +269,16 @@ const Start = {
             ], r.left, r.top - 6, { above: true });
         } else if (scan) go('scan');
         else if (cam) go('camera');
+    },
+
+    // Scan ('scan') or Camera ('camera') in the open project, or in one
+    // picked first
+    captureInto(mode) {
+        const app = this.app;
+        if (app.dirHandle && !app.fixedFiles) return mode === 'scan' ? Scan.open() : Camera.open();
+        if (typeof OpenCard !== 'undefined' && OpenCard.available()) return OpenCard.open({ then: mode });
+        app._afterOpen = { mode, at: Date.now() };
+        app.browseFolder();
     },
 
     // Adjust a photo (or Paint's Open a file): one photo, opened on its

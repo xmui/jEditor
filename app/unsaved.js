@@ -246,19 +246,25 @@ const Unsaved = {
 
     // Save over originals · Export… · Show these photos
     menu(btn) {
+        const items = this.menuItems();
+        if (!items.length) return;
+        const r = btn.getBoundingClientRect();
+        this.app.openContextMenu(items, r.left, r.top - 6, { above: true });
+    },
+
+    menuItems() {
         const app = this.app;
         const files = this.files();
-        if (!files.length) return;
+        if (!files.length) return [];
         const n = files.length, these = n === 1 ? 'this photo' : `these ${n.toLocaleString()} photos`;
-        const r = btn.getBoundingClientRect();
         const exported = app.files.filter(f => this.wasExported(f)).length;
-        app.openContextMenu([
+        return [
             [n === 1 ? 'Save over the original' : 'Save over originals', () => Edits.saveAll({ list: this.files() })],
             ['Export…', () => Export.open({ files: this.files() })],
             ['—'],
             [`Show ${these}`, () => this.show()],
             ...(exported ? [[`Show exported photos (${exported.toLocaleString()})`, () => this.show('exported')]] : [])
-        ], r.left, r.top - 6, { above: true });
+        ];
     },
 
     // The grid, filtered to them (Flags' filter: the chip takes it off)

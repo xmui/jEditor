@@ -634,6 +634,9 @@ sealed class MainForm : Form
             case "showWindow":
                 MiniForm.Restore(this);
                 break;
+            case "popSize":
+                MiniForm.SizeFor(this, msg["w"]?.GetValue<int>() ?? 0, msg["h"]?.GetValue<int>() ?? 0);
+                break;
             case "tetherShoot":
                 tether?.Shoot();
                 break;
