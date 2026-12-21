@@ -684,6 +684,8 @@ sealed class MainForm : Form
     // their thumbnails (a PNG data URL: DragOut.cs), inside jEditor too, as
     // the page's own drag is called off. No picture, or one the shell won't
     // have: the plain drag, so there's always a drag that drops
+    internal bool? Dragged; // how the last one ended (the smoke test asks)
+
     void DragPhotos(string[] paths, string? icon)
     {
         if ((Control.MouseButtons & MouseButtons.Left) == 0)
@@ -694,8 +696,10 @@ sealed class MainForm : Form
         AppWindows.PostAll(new { type = "photoDrag", paths });
         try
         {
-            if (WithPicture(paths, icon) is { } data) DragOut.Run(data);
-            else web.DoDragDrop(DragOutData(paths), DragDropEffects.Copy);
+            var data = WithPicture(paths, icon);
+            var took = data is not null ? DragOut.Run(data) : web.DoDragDrop(DragOutData(paths), DragDropEffects.Copy) != DragDropEffects.None;
+            Log.Write($"Dragged {paths.Length} photo(s) out{(data is null ? ", without their picture" : "")}: {(took ? "taken where they were dropped" : "not taken")}");
+            Dragged = took;
         }
         catch (Exception ex)
         {

@@ -116,14 +116,19 @@ sealed partial class Smoke
             }
             if (wrong is not null) return (false, wrong);
 
-            var folder = DropFolder("Dropped in Explorer");
-            var explorer = await OpenExplorer(folder, place);
+            // (a name of its own, and only a window that wasn't there before: the
+            // last run's, still closing, was once taken for this one's)
+            var folder = DropFolder("Dropped in Explorer " + Environment.ProcessId);
+            var explorer = await OpenExplorer(folder, place, [.. ExplorerWindows()]);
             if (explorer == IntPtr.Zero) return (false, "no Explorer window opened");
             try
             {
+                form.Dragged = null;
                 await Task.Run(() => Drag(from, to));
-                var lost = Arrived(folder, paths);
-                return lost is null ? (true, null) : (false, "dropped in Explorer: " + lost);
+                for (int i = 0; i < 20 && form.Dragged is null; i++) await Task.Delay(100);
+                if (form.Dragged is null) return (false, "no drag into Explorer began");
+                if (form.Dragged == false) return (false, "Explorer didn't take the drop");
+                return Arrived(folder, paths) is string lost ? (false, "Explorer took the drop, but " + lost) : (true, null);
             }
             finally { PostMessage(explorer, 0x10, IntPtr.Zero, IntPtr.Zero); } // (WM_CLOSE)
         }
@@ -174,13 +179,20 @@ sealed partial class Smoke
         finally { mouse_event(4, 0, 0, 0, IntPtr.Zero); Thread.Sleep(200); }
     }
 
-    static async Task<IntPtr> OpenExplorer(string folder, Rectangle place)
+    static IEnumerable<IntPtr> ExplorerWindows()
+    {
+        for (var w = FindWindowEx(IntPtr.Zero, IntPtr.Zero, "CabinetWClass", null); w != IntPtr.Zero; w = FindWindowEx(IntPtr.Zero, w, "CabinetWClass", null)) yield return w;
+    }
+
+    // An Explorer window on the folder, there → its handle. before: the ones
+    // there already, which aren't it
+    static async Task<IntPtr> OpenExplorer(string folder, Rectangle place, IntPtr[] before)
     {
         Process.Start(new ProcessStartInfo("explorer.exe", $"\"{folder}\"") { UseShellExecute = true })?.Dispose();
         for (int i = 0; i < 100; i++)
         {
             await Task.Delay(200);
-            for (var w = FindWindowEx(IntPtr.Zero, IntPtr.Zero, "CabinetWClass", null); w != IntPtr.Zero; w = FindWindowEx(IntPtr.Zero, w, "CabinetWClass", null))
+            foreach (var w in ExplorerWindows().Except(before))
             {
                 var title = new char[300];
                 if (!new string(title, 0, GetWindowText(w, title, title.Length)).Contains(Path.GetFileName(folder))) continue;
