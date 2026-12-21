@@ -237,6 +237,28 @@ const DevDock = {
         if (b && !b.disabled) b.click();
     },
 
+    // For Find anything (palette.js): [id, name, other words, run]. Opening
+    // either also goes to it from the other; what the open one does now,
+    // and popping it out or in, are there in every mode, as its rail is
+    commands(opens) {
+        const out = [], k = this.open();
+        if (opens && Host.has('scan')) out.push(['dock.scan', 'Scan…', 'scanner scanning switch to the scanner', () => Scan.open()]);
+        if (opens && Host.has('camera')) out.push(['dock.camera', 'Camera…', 'tether capture shoot switch to the camera', () => Camera.open()]);
+        if (!k) return out;
+        const b = this.primary(k);
+        if (b && !b.disabled) {
+            const [id, name] = k === 'scan' ? (this.stops(k) ? ['dock.stop', 'Stop scanning'] : ['dock.go', 'Start scanning'])
+                : b.id === 'cam-take' ? ['dock.shoot', 'Take photo']
+                    : this.stops(k) ? ['dock.stop', 'Disconnect the camera'] : ['dock.go', 'Connect the camera'];
+            out.push([id, name, 'scan capture shoot camera tether', () => this.go(k)]);
+        }
+        if (Host.has('popout')) {
+            if (this.win) out.push(['dock.popin', 'Pop in Scan and Camera', 'dock back into jeditor', () => this.popIn()]);
+            else out.push(['dock.popout', 'Pop out Scan and Camera', 'window on top', () => this.popOut()]);
+        }
+        return out;
+    },
+
     // What the big button says (Stop, Scan more, Take photo…)
     goText(k) {
         const b = this.primary(k);

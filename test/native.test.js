@@ -1647,11 +1647,20 @@ async function newPage(context, baseUrl, host = null) {
             $('btn-scan').click();
             await wait(() => !$('scan-device').disabled);
             out.third = shown();
+            // Find anything has what the panel does, as it is now
+            const cmds = () => { Palette.ctx = 'photos'; return Palette.collect().filter(c => /^cmd:dock/.test(c.id)); };
+            out.find = cmds().map(c => c.name).join();
+            cmds().find(c => c.action === 'dock.camera').run();
+            await wait(() => !$('cam-device').disabled);
+            out.findCam = shown() + cmds().map(c => c.name).join();
+            $('btn-scan').click();
+            await wait(() => !$('scan-device').disabled);
             // While one works, the other waits
             window.__scanHang = true;
             Scan.run({ device: 'EPSON FF-680W', driver: 'twain', folder: '', source: 'feeder', dpi: 300 });
             await wait(() => $('scan-panel').dataset.state === 'scanning');
             await new Promise(r => setTimeout(r, 20));
+            out.findStop = cmds().some(c => c.name === 'Stop scanning');
             out.waits = document.querySelector('input[name="dock-tab"][value="cam"]').disabled;
             $('btn-camera').click();
             await new Promise(r => setTimeout(r, 20));
@@ -1764,6 +1773,7 @@ async function newPage(context, baseUrl, host = null) {
             return docked;
         });
         check('one panel: the switch and the toolbar buttons go between the scanner and the camera, never both', r.first === 'scan:scantrue' && r.second === 'cam:cam' && r.third === 'scan:scan' && r.room, JSON.stringify(r));
+        check('Find anything has Scan, Camera, what the panel does now, and Pop out', r.find === 'Scan…,Camera…,Start scanning,Pop out Scan and Camera' && r.findCam === 'cam:camScan…,Camera…,Connect the camera,Pop out Scan and Camera' && r.findStop, JSON.stringify([r.find, r.findCam, r.findStop]));
         check('... while the scanner works, the camera waits', r.waits && r.stays === 'scan:scan', JSON.stringify([r.waits, r.stays]));
         check('folded: a rail with its button, and the photos take the room back', r.rail && r.unfolded, JSON.stringify([r.rail, r.unfolded]));
         check('in Adjust, Paint or Crop it\'s the rail, beside the mode\'s screen', r.modeRail && r.modeBack, JSON.stringify([r.modeRail, r.modeBack]));
