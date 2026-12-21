@@ -244,6 +244,8 @@ const FAKE_NATIVE = `
         tetherLive(on) { window.__tetherCalls.push('live ' + on); window.__tetherLiveSet(on); },
         tetherAck() { window.__tetherAck && window.__tetherAck(); },
         tetherStop() { window.__tetherEnd(null); },
+        popSize(w, h) { window.__popSize = [w, h]; },
+        showWindow() { window.__shown = (window.__shown || 0) + 1; },
         tetherSet(o) { window.__tetherCalls.push('set ' + JSON.stringify(o)); },
         // The scanner's own settings window: saved per scanner
         async scannerSettings(device, act) {
@@ -1635,18 +1637,45 @@ async function newPage(context, baseUrl, host = null) {
             await openOrder(await makeOrder('Dock', 3));
             $('btn-scan').click();
             await wait(() => !$('scan-device').disabled);
-            $('btn-camera').click();
+            const shown = () => ['scan', 'cam'].filter(k => !$(k + '-panel').classList.contains('hidden')).join() + ':' + document.querySelector('input[name="dock-tab"]:checked').value;
+            // One panel: its switch goes between the scanner and the camera
+            out.first = shown() + !$('dock-tabs').classList.contains('hidden');
+            document.querySelector('input[name="dock-tab"][value="cam"]').click();
             await wait(() => !$('cam-device').disabled);
-            // Both open: a switch between them, the last opened shown
-            out.tabs = !$('dock-tabs').classList.contains('hidden') && $('scan-panel').classList.contains('dock-away') && !$('cam-panel').classList.contains('dock-away');
-            document.querySelector('input[name="dock-tab"][value="scan"]').click();
-            out.switched = !$('scan-panel').classList.contains('dock-away') && $('cam-panel').classList.contains('dock-away');
+            out.second = shown();
+            // ... as their toolbar buttons do
+            $('btn-scan').click();
+            await wait(() => !$('scan-device').disabled);
+            out.third = shown();
+            // Find anything has what the panel does, as it is now
+            const cmds = () => { Palette.ctx = 'photos'; return Palette.collect().filter(c => /^cmd:dock/.test(c.id)); };
+            out.find = cmds().map(c => c.name).join();
+            cmds().find(c => c.action === 'dock.camera').run();
+            await wait(() => !$('cam-device').disabled);
+            out.findCam = shown() + cmds().map(c => c.name).join();
+            $('btn-scan').click();
+            await wait(() => !$('scan-device').disabled);
+            // While one works, the other waits
+            window.__scanHang = true;
+            Scan.run({ device: 'EPSON FF-680W', driver: 'twain', folder: '', source: 'feeder', dpi: 300 });
+            await wait(() => $('scan-panel').dataset.state === 'scanning');
+            await new Promise(r => setTimeout(r, 20));
+            out.findStop = cmds().some(c => c.name === 'Stop scanning');
+            out.waits = document.querySelector('input[name="dock-tab"][value="cam"]').disabled;
+            $('btn-camera').click();
+            await new Promise(r => setTimeout(r, 20));
+            out.stays = shown();
+            $('scan-stop').click();
+            await wait(() => !Scan.running);
+            window.__scanHang = false;
+            await wait(() => $('scan-panel').dataset.state === 'done');
+            Scan.setState('setup');
             out.room = Math.round($('app').getBoundingClientRect().width) === innerWidth - 340;
-            // Folded: a rail of each one's status, button and count
+            // Folded: a rail of its status, button and count
             $('scan-min').click();
             await new Promise(r => setTimeout(r, 50));
             const rows = [...document.querySelectorAll('.dock-rail-dev')].filter(d => !d.hidden).map(d => d.dataset.kind + ':' + d.querySelector('[data-go]').title);
-            out.rail = root.classList.contains('dock-folded') && rows.join() === 'scan:Scan,cam:Connect' && Math.round($('app').getBoundingClientRect().width) === innerWidth - 56;
+            out.rail = root.classList.contains('dock-folded') && rows.join() === 'scan:Scan' && Math.round($('app').getBoundingClientRect().width) === innerWidth - 56;
             $('dock-open').click();
             out.unfolded = !root.classList.contains('dock-folded');
             // Adjust, Paint or Crop open: the rail, beside the mode's screen
@@ -1658,30 +1687,74 @@ async function newPage(context, baseUrl, host = null) {
             out.modeBack = !root.classList.contains('dock-folded');
             return out;
         });
-        // Pop out: a small window of its own, filled from here
-        const [mini] = await Promise.all([page.waitForEvent('popup'), page.evaluate(() => document.getElementById('scan-pop').click())]);
-        await mini.waitForSelector('.mini-go');
-        const popped = await page.evaluate(async () => {
-            const $ = (id) => document.getElementById(id);
-            await new Promise(r => setTimeout(r, 50));
-            return { away: $('scan-panel').classList.contains('dock-away'), dot: $('btn-scan').classList.contains('dock-elsewhere'), camShown: !$('cam-panel').classList.contains('dock-away'), tabs: $('dock-tabs').classList.contains('hidden') };
+        // The switch's halves are all there to click; the buttons float, with no bar
+        const look = await page.evaluate(() => {
+            const w = (e) => e.getBoundingClientRect().width;
+            const seg = document.getElementById('dock-tabs');
+            const foot = getComputedStyle(document.querySelector('#scan-panel .scan-dock-foot'));
+            const stop = getComputedStyle(document.getElementById('scan-cancel'));
+            return { halves: [...seg.querySelectorAll('label > span')].every(s => w(s) > w(seg) / 2 - 4), bar: foot.backgroundColor + foot.borderTopWidth, glass: stop.backdropFilter !== 'none' };
         });
-        const m1 = await mini.evaluate(() => ({ name: document.querySelector('.mini-name').textContent, go: document.querySelector('.mini-go').textContent, dest: document.querySelector('.mini-dest').textContent, show: document.querySelector('.mini-show input').checked }));
-        // Its switch is the dock's Show each new photo
-        await mini.click('.mini-show');
-        const showOff = await page.evaluate(() => !document.getElementById('scan-show-live').checked && JSON.parse(localStorage.getItem('jeditor.scan')).show === false);
-        // Its button scans; the count and the last scan follow
-        await mini.click('.mini-go');
-        await page.evaluate(async () => { await wait(() => document.getElementById('scan-panel').dataset.state === 'done'); });
-        await mini.waitForFunction(() => document.querySelector('.mini-count').textContent === '2 in');
-        const m2 = await mini.evaluate(() => ({ go: document.querySelector('.mini-go').textContent, state: document.querySelector('.mini-state').textContent }));
-        // ⧈: back into the dock
-        await Promise.all([mini.waitForEvent('close'), mini.click('.mini-in')]);
+        // Its edge drags to resize it: 280px to half the window, the photos
+        // following; remembered; double-click for its own width again
+        const widths = () => page.evaluate(() => [document.getElementById('dev-dock').offsetWidth, innerWidth - Math.round(document.getElementById('app').getBoundingClientRect().width), JSON.parse(localStorage.getItem('jeditor.devDock') || '{}').width]);
+        const drag = async (to) => {
+            const g = await page.locator('#dock-grip').boundingBox();
+            await page.mouse.move(g.x + g.width / 2, 400);
+            await page.mouse.down();
+            await page.mouse.move(to, 400, { steps: 3 });
+            const live = await widths();
+            await page.mouse.up();
+            return [live, await widths()];
+        };
+        const sized = await drag(840), narrowest = await drag(1270), widest = await drag(100);
+        const keptPop = await page.evaluate(() => { DevDock.setPopOnMin(true); return DevDock.prefs().width; });
+        await page.locator('#dock-grip').dblclick();
+        const own = await widths();
+        check('the dock\'s switch: each half fills its side', look.halves);
+        check('the dock\'s buttons float as glass, with no bar behind them', look.bar === 'rgba(0, 0, 0, 0)0px' && look.glass, JSON.stringify(look));
+        check('dragging the dock\'s edge resizes it, the photos following as it moves, and it\'s remembered', Math.abs(sized[0][0] - 440) < 5 && sized[0][0] === sized[0][1] && sized[1][2] === sized[1][0], JSON.stringify(sized));
+        check('... no narrower than 280px, no wider than half the window', narrowest[1][0] === 280 && widest[1][0] === 640 && keptPop === 640, JSON.stringify([narrowest, widest, keptPop]));
+        check('... double-click: its own width again', own[0] === 340 && own[1] === 340 && own[2] === undefined, JSON.stringify(own));
+        // Pop out: the panel itself, its switch too, in a window of its own
+        const wide = await page.evaluate(() => { DevDock.setWidth('width', 420); return document.getElementById('dev-dock').offsetWidth; });
+        const [mini] = await Promise.all([page.waitForEvent('popup'), page.evaluate(() => document.getElementById('scan-pop').click())]);
+        await mini.waitForSelector('#scan-go');
+        const popped = await page.evaluate(async () => {
+            await new Promise(r => setTimeout(r, 50));
+            const root = document.documentElement.classList;
+            return { gone: !document.getElementById('dev-dock'), full: Math.round(document.getElementById('app').getBoundingClientRect().width) === innerWidth, rail: root.contains('dock-on') || root.contains('dock-folded'), dot: document.getElementById('btn-scan').classList.contains('dock-elsewhere') };
+        });
+        const vis = (id) => mini.evaluate(i => !!document.getElementById(i) && document.getElementById(i).getClientRects().length > 0, id);
+        const m1 = { tabs: await vis('dock-tabs'), device: await vis('scan-device'), folder: await vis('scan-folder'), go: await vis('scan-go'), min: await vis('scan-min'), rail: await vis('dock-rail'), title: await mini.title() };
+        // Its switch, to the camera and back, there
+        await mini.click('#dock-tabs label:nth-child(2)');
+        await mini.waitForFunction(() => !document.getElementById('cam-device').disabled);
+        const m1b = [await vis('cam-go'), await vis('scan-go'), await mini.title()];
+        // The live view: a bigger window, as the old one was
+        await mini.click('#cam-go');
+        await mini.waitForFunction(() => document.getElementById('cam-panel').dataset.state === 'live');
+        const live = await page.evaluate(async () => { await wait(() => window.__popSize); const s = window.__popSize; window.__tetherEnd(null); await wait(() => !Camera.session); return s.join(); });
+        await mini.click('#dock-tabs label:nth-child(1)');
+        await mini.waitForFunction(() => !document.getElementById('scan-device').disabled);
+        // Show each new photo is remembered; its button scans
+        await mini.click('#scan-panel .scan-live-show');
+        const showOff = await page.evaluate(() => JSON.parse(localStorage.getItem('jeditor.scan')).show === false);
+        await mini.click('#scan-go');
+        await mini.waitForFunction(() => document.getElementById('scan-panel').dataset.state === 'done');
+        const m2 = await mini.evaluate(() => [document.getElementById('scan-go').textContent, document.querySelectorAll('#scan-strip figure').length]);
+        // Back into the dock, as wide as it was
+        await Promise.all([mini.waitForEvent('close'), mini.click('#scan-pop')]);
         const back = await page.evaluate(async () => {
             await new Promise(r => setTimeout(r, 50));
-            const $ = (id) => document.getElementById(id);
-            return !$('scan-panel').classList.contains('dock-away') && !$('btn-scan').classList.contains('dock-elsewhere') && !Object.keys(DevDock.popped).length;
+            const d = document.getElementById('dev-dock');
+            return !!d && !d.classList.contains('popped') && !DevDock.win && document.documentElement.classList.contains('dock-on') && !document.getElementById('btn-scan').classList.contains('dock-elsewhere') && d.offsetWidth;
         });
+        // Its own close button docks it too
+        const [shut] = await Promise.all([page.waitForEvent('popup'), page.evaluate(() => DevDock.popOut())]);
+        await shut.waitForSelector('#scan-go');
+        await shut.close();
+        const shutBack = await page.evaluate(async () => { await wait(() => !DevDock.win); return !!document.getElementById('scan-go'); });
         // Minimized while it scans: it pops out by itself, and back in after
         await page.evaluate(async () => {
             window.__scanHang = true;
@@ -1689,25 +1762,29 @@ async function newPage(context, baseUrl, host = null) {
             await wait(() => document.getElementById('scan-panel').dataset.state === 'scanning');
         });
         const [auto] = await Promise.all([page.waitForEvent('popup'), page.evaluate(() => dispatchEvent(new CustomEvent('jeditor-minimized', { detail: { minimized: true } })))]);
-        await auto.waitForSelector('.mini-go');
-        const autoGo = await auto.evaluate(() => document.querySelector('.mini-go').textContent);
+        await auto.waitForSelector('#scan-stop');
+        const autoGo = await auto.evaluate(() => document.getElementById('scan-stop').getClientRects().length > 0);
         await Promise.all([auto.waitForEvent('close'), page.evaluate(() => dispatchEvent(new CustomEvent('jeditor-minimized', { detail: { minimized: false } })))]);
         const autoBack = await page.evaluate(async () => {
-            const docked = !Object.keys(DevDock.popped).length && !document.getElementById('scan-panel').classList.contains('dock-away');
+            const docked = !DevDock.win && !!document.getElementById('scan-stop');
             document.getElementById('scan-stop').click();
             await wait(() => !Scan.running);
             window.__scanHang = false;
             return docked;
         });
-        check('both open: a switch between the scanner and the camera, and the photos make room', r.tabs && r.switched && r.room, JSON.stringify([r.tabs, r.switched, r.room]));
-        check('folded: a rail with each one\'s button, and the photos take the room back', r.rail && r.unfolded, JSON.stringify([r.rail, r.unfolded]));
+        check('one panel: the switch and the toolbar buttons go between the scanner and the camera, never both', r.first === 'scan:scantrue' && r.second === 'cam:cam' && r.third === 'scan:scan' && r.room, JSON.stringify(r));
+        check('Find anything has Scan, Camera, what the panel does now, and Pop out', r.find === 'Scan…,Camera…,Start scanning,Pop out Scan and Camera' && r.findCam === 'cam:camScan…,Camera…,Connect the camera,Pop out Scan and Camera' && r.findStop, JSON.stringify([r.find, r.findCam, r.findStop]));
+        check('... while the scanner works, the camera waits', r.waits && r.stays === 'scan:scan', JSON.stringify([r.waits, r.stays]));
+        check('folded: a rail with its button, and the photos take the room back', r.rail && r.unfolded, JSON.stringify([r.rail, r.unfolded]));
         check('in Adjust, Paint or Crop it\'s the rail, beside the mode\'s screen', r.modeRail && r.modeBack, JSON.stringify([r.modeRail, r.modeBack]));
-        check('Pop out: out of the dock (the camera keeps it), with a dot on its toolbar button', popped.away && popped.dot && popped.camShown && popped.tabs, JSON.stringify(popped));
-        check('... the window says the scanner, where the photos go and its button', m1.name === 'EPSON FF-680W' && m1.go === 'Scan' && m1.dest === 'Into Dock' && m1.show, JSON.stringify(m1));
-        check('... its Show each new photo is the dock\'s, remembered', showOff);
-        check('... its button scans, and the count follows', m2.go === 'Scan more' && m2.state === 'Done', JSON.stringify(m2));
-        check('... ⧈ docks it again', back);
-        check('minimized while scanning: it pops out by itself (with Stop), and back in after', autoGo === 'Stop' && autoBack, JSON.stringify([autoGo, autoBack]));
+        check('Pop out: the dock and its rail go, the photos take the full width, and its toolbar button has a dot', popped.gone && popped.full && !popped.rail && popped.dot, JSON.stringify(popped));
+        check('... the window has the whole panel, its switch included', m1.tabs && m1.device && m1.folder && m1.go && !m1.min && !m1.rail && m1.title === 'Scan', JSON.stringify(m1));
+        check('... the switch goes to the camera there', m1b[0] && !m1b[1] && m1b[2] === 'Camera', JSON.stringify(m1b));
+        check('... and it asks for a bigger window for the live view', live === '620,740', live);
+        check('... Show each new photo is remembered there', showOff);
+        check('... it scans there', m2[0] === 'Scan more' && m2[1] === 2, JSON.stringify(m2));
+        check('... popping in docks it again, as wide as it was; so does closing the window', wide === 420 && back === 420 && shutBack, JSON.stringify([wide, back, shutBack]));
+        check('minimized while scanning: it pops out by itself (with Stop), and back in after', autoGo && autoBack, JSON.stringify([autoGo, autoBack]));
         check('dock suite: no JS errors', errors.length === 0, errors.join('; '));
         await context.close();
     }

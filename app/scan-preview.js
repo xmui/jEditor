@@ -10,7 +10,7 @@
 const ScanPreview = {
     MIN: 0.02, // smallest box (fraction of the glass)
 
-    el(id) { return document.getElementById(id); },
+    el(id) { return DevDock.find(id); }, // docked, or popped out
 
     init(onChange) {
         this.onChange = onChange;
@@ -26,7 +26,6 @@ const ScanPreview = {
                 this.remove(this.sel);
             }
         });
-        new ResizeObserver(() => this.fit()).observe(this.el('scan-pv-stage'));
     },
 
     // A new preview: { image (URL), width, height }

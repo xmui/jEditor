@@ -9222,11 +9222,6 @@ html:not(.native) .native-only {
     font-size: var(--fs-body);
 }
 
-/* The other one's, or popped out: not in the dock */
-.scan-dock.dock-away {
-    display: none;
-}
-
 .scan-dock-head {
     display: flex;
     align-items: center;
@@ -9402,15 +9397,17 @@ html:not(.native) .native-only {
     color: var(--danger-text);
 }
 
+/* As many across as fit, the newest first */
 .scan-strip {
-    display: flex;
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(72px, 1fr));
     gap: 6px;
     min-height: 54px;
-    overflow: hidden;
 }
 
 .scan-strip:empty::before {
     content: 'Waiting for the first photo…';
+    grid-column: 1 / -1;
     align-self: center;
     color: var(--text-2);
     font-size: var(--fs-small);
@@ -9422,9 +9419,7 @@ html:not(.native) .native-only {
 
 .scan-strip figure {
     position: relative;
-    flex: none;
-    width: 72px;
-    height: 54px;
+    aspect-ratio: 4 / 3;
     margin: 0;
     overflow: hidden;
     border-radius: var(--r-xs);
@@ -9455,15 +9450,43 @@ html:not(.native) .native-only {
     flex-wrap: wrap;
     align-items: center;
     gap: var(--sp-2);
-    padding: var(--sp-3);
-    /* Always in sight: the settings scroll behind it */
+    /* As far from the window's edge as the grid's own pills beside it */
+    padding: var(--sp-3) var(--sp-3) var(--gutter);
+    /* Always in sight: what's in the dock scrolls behind it, seen and
+       clicked between its buttons */
     position: sticky;
     bottom: 0;
     z-index: 1;
     margin-top: auto;
-    border-top: 1px solid var(--border);
-    border-radius: 0 0 var(--r-lg) var(--r-lg);
-    background: var(--bg-surface);
+    /* Too narrow for one row: the main one ends at the right */
+    justify-content: flex-end;
+    pointer-events: none;
+}
+
+/* Each a glass pill of its own, floating, with no bar behind them; the
+   main one stays solid accent */
+.scan-dock-foot > :is(.btn, .cam-live-toggle) {
+    pointer-events: auto;
+    height: var(--ctl-lg);
+    border-radius: var(--r-pill);
+    box-shadow: var(--shadow-2), var(--glass-rim);
+}
+
+:root .scan-dock-foot.scan-dock-foot > :is(.btn:not(.primary), .cam-live-toggle) {
+    background: var(--glass-bg);
+    border: 1px solid var(--glass-border);
+    backdrop-filter: var(--glass-filter);
+    -webkit-backdrop-filter: var(--glass-filter);
+    color: var(--text-1);
+    text-shadow: var(--glass-halo);
+}
+
+:root .scan-dock-foot.scan-dock-foot > .btn:not(.primary):hover:not(:disabled) {
+    background: linear-gradient(var(--bg-hover), var(--bg-hover)) padding-box, var(--glass-bg);
+}
+
+.scan-dock-foot > .cam-live-toggle {
+    padding: 0 var(--sp-4) 0 var(--sp-3);
 }
 
 /* The area kept (scan.js syncKept): a small outline of the glass, the
@@ -9717,6 +9740,14 @@ html:not(.native) .native-only {
     margin-top: var(--sp-2);
 }
 
+/* While it works, Show each new photo is above what comes in, which runs
+   on down under the buttons */
+.scan-dock:not([data-state="setup"]) .scan-live-show {
+    order: -1;
+    border-top: 0;
+    border-bottom: 1px solid var(--border);
+}
+
 /* Preview and crop (scan-preview.js): the dock grows to show the glass
    (--dock-w, below) */
 .scan-dock[data-state="preview"] .scan-dock-body {
@@ -9744,8 +9775,8 @@ html:not(.native) .native-only {
     display: flex;
     flex: 1;
     min-height: 0;
-    gap: var(--sp-3);
-    padding: var(--sp-3);
+    /* To the dock's edges, and on down under the buttons */
+    margin-bottom: calc(-1 * var(--foot-h, 72px));
 }
 
 .scan-pv-stage {
@@ -9756,8 +9787,7 @@ html:not(.native) .native-only {
     display: flex;
     align-items: center;
     justify-content: center;
-    border-radius: var(--r-md, 8px);
-    background: rgba(0, 0, 0, 0.28);
+    background: var(--bg-canvas);
     overflow: hidden;
 }
 
@@ -9931,7 +9961,7 @@ html:not(.native) .native-only {
     width: 300px;
     flex: none;
     overflow-y: auto;
-    margin: calc(-1 * var(--sp-3)) calc(-1 * var(--sp-3)) calc(-1 * var(--sp-3)) 0;
+    padding-bottom: var(--foot-h, 72px);
     border-left: 1px solid var(--border);
 }
 
@@ -9954,14 +9984,21 @@ html:not(.native) .native-only {
     width: 100%;
 }
 
-@media (max-width: 760px) {
+/* The dock too narrow for both side by side: the glass, then its choices */
+@container dock (max-width: 559px) {
     .scan-pv {
+        flex: 1 0 auto;
         flex-direction: column;
+    }
+
+    .scan-pv-stage {
+        flex: none;
+        height: max(240px, 45vh);
     }
 
     .scan-pv-side {
         width: auto;
-        margin: 0 calc(-1 * var(--sp-3)) calc(-1 * var(--sp-3));
+        overflow-y: visible;
         border-left: 0;
         border-top: 1px solid var(--border);
     }
@@ -14635,23 +14672,24 @@ body.has-unsaved[data-view="single"]:not(:has(:is(#adjust-editor, #paint-editor)
    as the sidebar is (docked is solid, floating is glass), and what's beside
    it moves over rather than being covered. › folds it to a rail of each
    one's status, its one big button and the count; Adjust, Paint and Crop
-   always have the rail, beside their own panel. Popped out, each is a small
+   always have the rail, beside their own panel. Popped out, it moves into a
    window of its own (mini.html, below)
    ========================================================================== */
 
 :root {
-    --dock-w: 340px;
+    /* --dock-user-…: as dragged (devdock.js: initGrip) */
+    --dock-w: var(--dock-user-width, 340px);
     --dock-rail-w: 56px;
 }
 
 :root[data-density="comfortable"] {
-    --dock-w: 364px;
+    --dock-w: var(--dock-user-width, 364px);
 }
 
 /* The glass previewed, or the live view made bigger: wider */
-:root:has(#scan-panel:not(.dock-away, .hidden)[data-state="preview"]),
-:root:has(#cam-panel.big:not(.dock-away, .hidden)) {
-    --dock-w: min(760px, 62vw);
+:root:has(#scan-panel:not(.hidden)[data-state="preview"]),
+:root:has(#cam-panel.big:not(.hidden)) {
+    --dock-w: var(--dock-user-wide, min(760px, 62vw));
 }
 
 .dev-dock {
@@ -14663,6 +14701,7 @@ body.has-unsaved[data-view="single"]:not(:has(:is(#adjust-editor, #paint-editor)
        messages, dialogs and menus */
     z-index: calc(var(--z-mode) + 1);
     width: var(--dock-now);
+    container: dock / inline-size;
     display: flex;
     flex-direction: column;
     background: var(--chrome, var(--sidebar-bg));
@@ -14700,14 +14739,38 @@ body.has-unsaved[data-view="single"]:not(:has(:is(#adjust-editor, #paint-editor)
     display: none;
 }
 
-/* The scanner or the camera, when both are open */
-.dock-tabs {
-    flex: none;
-    margin: var(--sp-2) var(--sp-3) 0;
+/* The scanner or the camera: one at a time. While one is working, the
+   other waits */
+.dock-tabs > label:has(> input:disabled),
+.dock-tabs > label:has(> input:disabled) > span {
+    color: var(--text-3);
+    cursor: default;
 }
 
+.dock-tabs {
+    flex: none;
+    margin: var(--sp-3) var(--sp-3) var(--sp-1);
+}
+
+/* Each half is the switch, not only its word: the chosen one's pill
+   fills it, and it's all there to click */
 .dock-tabs > label {
     flex: 1;
+    cursor: pointer;
+}
+
+.dock-tabs > label > span {
+    flex: 1;
+}
+
+/* Its inner edge: drag it to resize the dock (devdock.js: initGrip) */
+.dock-grip {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    left: -3px;
+    margin: 0;
+    touch-action: none;
 }
 
 .dev-dock .scan-dock-body {
@@ -14870,8 +14933,8 @@ body.has-unsaved[data-view="single"]:not(:has(:is(#adjust-editor, #paint-editor)
     }
 }
 
-/* ---- Popped out (mini.html, filled by devdock.js): what it sees, where
-   the photos go and how many, Show each new photo, and the one button ---- */
+/* ---- Popped out (mini.html, which devdock.js moves the dock into): the
+   panel fills a window of its own, as its old window had it ---- */
 
 .mini-body {
     margin: 0;
@@ -14884,108 +14947,31 @@ body.has-unsaved[data-view="single"]:not(:has(:is(#adjust-editor, #paint-editor)
     font-size: var(--fs-body);
 }
 
-.mini {
-    box-sizing: border-box;
-    display: flex;
-    flex-direction: column;
-    gap: var(--sp-2);
-    height: 100vh;
-    padding: var(--sp-2) var(--sp-3) var(--sp-3);
-}
-
-.mini-head {
-    display: flex;
-    align-items: center;
-    gap: var(--sp-2);
-    min-height: var(--row, 28px);
-}
-
-.mini-head .dock-dot {
-    position: static;
-    flex: none;
-    box-shadow: none;
-}
-
-.mini-name {
-    min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-    font-weight: var(--fw-semibold);
-}
-
-.mini-state {
-    flex: 1;
-    color: var(--text-2);
-    font-size: var(--fs-small);
-    white-space: nowrap;
-}
-
-.mini-view {
-    position: relative;
-    flex: 1;
-    min-height: 0;
-    display: grid;
-    place-items: center;
-    overflow: hidden;
-    border-radius: var(--r-md);
-    background: var(--bg-canvas);
-    cursor: default;
-}
-
-.mini-img {
-    width: 100%;
-    height: 100%;
-    object-fit: contain;
-}
-
-.mini-img[hidden],
-.mini-kept[hidden] {
-    display: none;
-}
-
-/* The kept area (scan.js: syncKept), as big as fits */
-.mini-kept.scan-kept-bed {
+.dev-dock.popped {
+    inset: 0;
     width: auto;
-    height: 80%;
-    max-width: 90%;
+    border: 0;
+    background: none;
+    animation: none;
 }
 
-.mini-note {
-    position: absolute;
-    color: var(--text-2);
-    font-size: var(--fs-small);
-}
-
-.mini-status,
-.mini-meta {
-    overflow: hidden;
-    color: var(--text-2);
-    font-size: var(--fs-small);
-    text-overflow: ellipsis;
-    white-space: nowrap;
-}
-
-.mini-status:empty {
+/* The window's own title bar closes and moves it, and its edges resize it */
+.dev-dock.popped :is(.dock-grip, #scan-min, #scan-x, #cam-min, #cam-x),
+.dev-dock.popped .dock-out,
+.dev-dock:not(.popped) .dock-in {
     display: none;
 }
 
-.mini-status.error {
-    color: var(--danger, var(--text-1));
+/* Bigger photos as they come in, and the live view as big as the window
+   leaves it, as the old windows had */
+.dev-dock.popped .scan-strip {
+    grid-template-columns: repeat(auto-fill, minmax(112px, 1fr));
 }
 
-.mini-meta {
-    display: flex;
-    justify-content: space-between;
-    gap: var(--sp-2);
+.dev-dock.popped .cam-dock:not([data-state="setup"]) .cam-live {
+    flex: 1 0 auto;
 }
 
-.mini-show {
-    padding: 0;
-    border: 0;
-    min-height: 24px;
-}
-
-.mini-go {
-    width: 100%;
+.dev-dock.popped .cam-dock .cam-view {
+    max-height: calc(100vh - 300px);
 }
