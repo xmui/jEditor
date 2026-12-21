@@ -1,5 +1,5 @@
 // mini.html: tells the jEditor page that opened it that it's there
-// (devdock.js: miniReady), which fills it. Opened any other way, it closes.
+// (devdock.js: miniReady), which moves the panel into it. Opened any other way, it closes.
 (function () {
     const ready = () => {
         try {

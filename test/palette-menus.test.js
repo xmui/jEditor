@@ -51,7 +51,7 @@ const MENUS = [
     ['themes.js', 'items, r.left', { not: 'the themes\' menu bars, frozen: their commands are the menu bar\'s' }],
     ['export.js', 'items, r.left', { not: 'a choice inside the Export window' }],
     ['meta-editor.js', 'items, r.right', { not: 'inside the metadata window' }],
-    ['devdock.js', '[', { not: 'the Scan and Camera dock\'s own, being remade by Design' }]
+    ['devdock.js', '[', 'DevDock.commands('] // Pop out; its tick for when jEditor is minimized is only there
 ];
 
 const used = new Set();

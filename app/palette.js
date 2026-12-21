@@ -64,7 +64,9 @@ const Palette = {
         'menu.open': 'browse project',
         'project.new': 'create folder start make',
         'app.scan': 'scanner feeder glass film',
+        'dock.scan': 'feeder glass film',
         'app.capture': 'tether shoot take photo cable',
+        'dock.camera': 'take photo cable',
         'window.new': 'open another second',
         'export.drive': 'usb stick flash memory card copy put on',
         'export.disc': 'cd dvd disk write',
@@ -195,8 +197,6 @@ const Palette = {
         if (ctx === 'photos' || ctx === 'start') {
             add('menu.open', 'Open folder…', 'open folder', () => a.browseFolder());
             if (Host.has('places') || mode('paint')) add('project.new', 'New project…', 'new project', () => Places.newProject());
-            if (Host.has('scan')) add('app.scan', 'Scan…', 'scan', () => Start.captureInto('scan'));
-            if (Host.has('camera')) add('app.capture', 'Capture with a camera…', 'capture camera', () => Start.captureInto('camera'));
             if (Host.has('windows')) add('window.new', 'New window', 'new window', () => Windows.newWindow());
             if (ctx === 'photos') {
                 const files = a.selection.size ? [...a.selection] : null;
@@ -206,6 +206,9 @@ const Palette = {
                 if (a.pasteFromMenu) add('menu.paste', 'Paste image', 'paste image from another app clipboard', () => a.pasteFromMenu(), this.keyOf('edit.pasteImage'));
                 if (inProject && !a.readOnlyMode) add('rename.several', 'Rename several…', 'rename several photos', () => a.openRename(files || []));
             } else {
+                // (with a project open they're the panel's: DevDock.commands)
+                if (Host.has('scan')) add('app.scan', 'Scan…', 'scan', () => Start.captureInto('scan'));
+                if (Host.has('camera')) add('app.capture', 'Capture with a camera…', 'capture camera', () => Start.captureInto('camera'));
                 if (mode('paint')) add('start.canvas', 'New canvas…', 'new blank canvas image', () => Modes.paintStart());
                 if (mode('adjust')) add('start.adjust', 'Adjust a photo…', 'adjust open a photo', () => Start.openPhoto('adjust'));
                 if (mode('paint')) add('start.paint', 'Paint a photo…', 'paint open a photo', () => Start.openPhoto('paint'));
@@ -215,6 +218,8 @@ const Palette = {
             if (ctx === 'start' && typeof Tour !== 'undefined' && Tour.start) add('menu.tour', 'Take the tour', 'tour', () => Tour.start());
         }
         add('menu.whatsnew', 'What\'s new', 'whats new changelog version update', () => a.openWhatsNew());
+        // Scan and Camera, and what their panel does now (devdock.js)
+        if (ctx !== 'start') for (const [id, name, more, run] of DevDock.commands(ctx === 'photos')) out.push(this.cmd(id, name, more, id === 'dock.shoot' ? 'F12' : '', run));
         // The other modes, from Adjust and Paint
         if ((ctx === 'adjust' || ctx === 'paint') && typeof Modes !== 'undefined') {
             for (const [m, label, key] of Modes.shown()) {
@@ -291,7 +296,7 @@ const Palette = {
     },
 
     // The toolbar's buttons that a command here already does
-    BUTTONS: { scan: 'app.scan', camera: 'app.capture', info: 'view.info', view: 'view.toggle', refresh: 'app.refresh', crop: 'edit.crop', adjust: 'edit.adjust',
+    BUTTONS: { scan: 'dock.scan', camera: 'dock.camera', info: 'view.info', view: 'view.toggle', refresh: 'app.refresh', crop: 'edit.crop', adjust: 'edit.adjust',
         paint: 'edit.paint', history: 'edit.history', fullscreen: 'view.fullscreen', dupes: 'app.dupes', convert: 'app.convert', keys: 'app.shortcuts',
         whatsnew: 'menu.whatsnew', customize: 'app.settings' },
 
@@ -306,7 +311,7 @@ const Palette = {
     },
 
     // A menu's name for a command that's here under another
-    SAME: { 'rename all': 'rename.several', 'camera': 'app.capture', 'capture': 'app.capture' },
+    SAME: { 'rename all': 'rename.several' },
 
     // Rows that say nothing here: this box itself, and the folder you're in
     NOT_HERE: { bar: ['app.palette'], folder: ['open'] },
