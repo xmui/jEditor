@@ -4,10 +4,10 @@
 // runs the one picked. It looks like jEditor's other dialogs.
 //
 // Commands come from the keyboard shortcuts (script.js KEY_ACTIONS: the
-// ones for where you are, Photos, Crop, Adjust, Paint or Duplicates) and
-// the theme menu bars' own commands (themes.js MENUS: Open folder…,
-// Export…), each with its key, so the box teaches the keys. They say what
-// they'll act on ("3 selected"). Matching forgives: every word must match,
+// ones for where you are, Photos, Crop, Adjust, Paint or Duplicates), from
+// the menus themselves (menus(), below: the menu bar, ⋯ and right-click
+// menus) and from Settings' pages, each with its key, so the box teaches
+// the keys. They say what they'll act on ("3 selected"). Matching forgives: every word must match,
 // in any order, by its start, anywhere in the name, by its letters in
 // order (`rtl` finds Rotate left), with one letter wrong in a longer word,
 // or by another word for the same thing (`delete` finds Move to trash).
@@ -24,7 +24,7 @@ const Palette = {
 
     // Commands left out: moving about the grid, and keys only a key can use
     SKIP: new Set(['nav.up', 'nav.down', 'view.back', 'view.open', 'app.debug', 'app.palette', 'edit.pasteImage',
-        'adjust.cancel', 'paint.cancel', 'adjust.pasteImage', 'paint.paste']),
+        'adjust.done', 'adjust.cancel', 'paint.cancel', 'adjust.pasteImage', 'paint.paste']),
 
     // Commands that act on the selection in the grid
     ON_SELECTION: new Set(['edit.rotateLeft', 'edit.rotateRight', 'edit.rotate180', 'edit.flipH', 'edit.flipV', 'edit.rename',
@@ -63,6 +63,17 @@ const Palette = {
         'view.notes': 'note memo scratchpad text markdown comment',
         'menu.export': 'save as jpeg jpg png webp tiff share',
         'menu.open': 'browse project',
+        'project.new': 'create folder start make',
+        'app.scan': 'scanner feeder glass film',
+        'dock.scan': 'feeder glass film',
+        'app.capture': 'tether shoot take photo cable',
+        'dock.camera': 'take photo cable',
+        'window.new': 'open another second',
+        'export.drive': 'usb stick flash memory card copy put on',
+        'export.disc': 'cd dvd disk write',
+        'rename.several': 'batch rename all pattern number sequence',
+        'start.canvas': 'blank image draw',
+        'view.slideshow': 'play present show',
         'adjust.whiteBalance': 'temperature warm cool',
         'adjust.before': 'compare original',
         'paint.text': 'type words'
@@ -178,35 +189,272 @@ const Palette = {
             if (ctx === 'start' && !onStart.includes(id)) continue;
             out.push(this.cmd(id, this.tidy(label), `${label} ${group}`, this.keyOf(id), () => this.runKey(id)));
         }
-        // The menu bars' commands that aren't keys
+        // What's in no menu under a name of its own, or is named better here
+        const add = (id, name, more, run, key = '') => out.push(this.cmd(id, name, more, key, run));
+        const inProject = ctx === 'photos' && !!a.dirHandle && !a.fixedFiles;
+        const path = inProject && Host.has('places') ? Places.current() : null;
+        const onDisk = path && !(Places.isLibrary && Places.isLibrary(path)) ? path : null;
+        const mode = (m) => typeof Modes !== 'undefined' && (!Modes.on || Modes.on(m));
         if (ctx === 'photos' || ctx === 'start') {
-            out.push(this.cmd('menu.open', 'Open folder…', 'open folder', '', () => a.browseFolder()));
+            add('menu.open', 'Open folder…', 'open folder', () => a.browseFolder());
+            if (Host.has('places') || mode('paint')) add('project.new', 'New project…', 'new project', () => Places.newProject());
+            if (Host.has('windows')) add('window.new', 'New window', 'new window', () => Windows.newWindow());
             if (ctx === 'photos') {
-                if (typeof Export !== 'undefined') out.push(this.cmd('menu.export', 'Export…', 'export', '', () => Export.open({ files: a.selection.size ? [...a.selection] : null })));
-                if (Notes.canFile()) {
-                    const file = !!(Notes.p && Notes.p.file);
-                    out.push(this.cmd('menu.notesFile', file ? 'Keep the notes in jEditor' : 'Save the notes as a file in the folder', 'notes notes.md markdown', '', () => (file ? Notes.toKept() : Notes.toFile())));
-                }
-                if (a.pasteFromMenu) out.push(this.cmd('menu.paste', 'Paste image', 'paste image from another app clipboard', this.keyOf('edit.pasteImage'), () => a.pasteFromMenu()));
+                const files = a.selection.size ? [...a.selection] : null;
+                add('menu.export', 'Export…', 'export', () => Export.open({ files }));
+                if (onDisk) add('export.drive', 'Export to a USB drive or card…', 'export to drive', () => Export.open({ files, tab: 'usb' }));
+                if (onDisk && Host.has('burn')) add('export.disc', 'Burn to a CD or DVD…', 'burn to disc', () => Disc.open(path));
+                if (a.pasteFromMenu) add('menu.paste', 'Paste image', 'paste image from another app clipboard', () => a.pasteFromMenu(), this.keyOf('edit.pasteImage'));
+                if (inProject && !a.readOnlyMode) add('rename.several', 'Rename several…', 'rename several photos', () => a.openRename(files || []));
+            } else {
+                // (with a project open they're the panel's: DevDock.commands)
+                if (Host.has('scan')) add('app.scan', 'Scan…', 'scan', () => Start.captureInto('scan'));
+                if (Host.has('camera')) add('app.capture', 'Capture with a camera…', 'capture camera', () => Start.captureInto('camera'));
+                if (mode('paint')) add('start.canvas', 'New canvas…', 'new blank canvas image', () => Modes.paintStart());
+                if (mode('adjust')) add('start.adjust', 'Adjust a photo…', 'adjust open a photo', () => Start.openPhoto('adjust'));
+                if (mode('paint')) add('start.paint', 'Paint a photo…', 'paint open a photo', () => Start.openPhoto('paint'));
+                if (typeof window.showOpenFilePicker === 'function') add('start.convertPhotos', 'Convert photos…', 'convert photos', () => Convert.choosePhotos());
+                add('start.convertFolder', 'Convert a folder…', 'convert folder', () => Convert.open({ choose: true }));
             }
-            if (typeof Tour !== 'undefined' && Tour.start) out.push(this.cmd('menu.tour', 'Take the tour', 'tour', '', () => Tour.start()));
-            out.push(this.cmd('menu.whatsnew', 'What\'s new', 'whats new changelog version update', '', () => a.openWhatsNew()));
+            if (ctx === 'start' && typeof Tour !== 'undefined' && Tour.start) add('menu.tour', 'Take the tour', 'tour', () => Tour.start());
         }
+        add('menu.whatsnew', 'What\'s new', 'whats new changelog version update', () => a.openWhatsNew());
         // Scan and Camera, and what their panel does now (devdock.js)
         if (ctx !== 'start') for (const [id, name, more, run] of DevDock.commands(ctx === 'photos')) out.push(this.cmd(id, name, more, id === 'dock.shoot' ? 'F12' : '', run));
         // The other modes, from Adjust and Paint
         if ((ctx === 'adjust' || ctx === 'paint') && typeof Modes !== 'undefined') {
             for (const [m, label, key] of Modes.shown()) {
                 if (m === ctx || (Modes.on && !Modes.on(m))) continue;
-                out.push(this.cmd('mode.' + m, m === 'photos' ? 'Back to Photos' : `Open in ${label}`, `mode ${label}`, m === 'photos' ? '' : key, () => Modes.go(m)));
+                out.push(this.cmd('mode.' + m, m === 'photos' ? 'Back to Photos' : `Open in ${label}`, `mode ${label}`, m !== 'photos' ? key : ctx === 'adjust' ? this.keyOf('adjust.done') : '', () => Modes.go(m)));
             }
         }
+        this.addMenus(out);
+        this.addSettings(out);
         if (ctx === 'photos') {
             this.addFolders(out);
             this.addPhotos(out);
             this.addNotes(out);
         }
         return out;
+    },
+
+    // ---- What the menus have ----
+    // Every other command is read from the menus themselves, as they'd open
+    // now: a row added to one is found here with nothing to add, and one
+    // that doesn't apply now isn't in the menu, so isn't here. A menu that's
+    // new altogether goes in menus() (test/palette-menus.test.js says so).
+
+    // The menus where you are: [where, its rows ([label, action, danger,
+    // checked, key], as openContextMenu takes them), { group: put before
+    // each name }]. where: which of NAMES' names to use
+    menus() {
+        const a = this.app, ctx = this.ctx, list = [];
+        const from = (where, rows, o = {}) => {
+            // One menu that can't be made doesn't take the box with it
+            try { list.push([where, rows() || [], o]); } catch (e) { console.warn(`Find anything: ${where}:`, e); }
+        };
+        if (ctx !== 'dupes') {
+            for (const name of MenuBar.names()) from('bar', () => this.barRows(MenuBar.items(name)));
+        } else from('bar', () => this.barRows(MenuBar.items('Help')));
+        if (ctx === 'photos') {
+            const sel = this.selected();
+            const inFolder = typeof Folders !== 'undefined' && Folders.scope;
+            if (sel.length) from('photo', () => a.buildContextItems({ _file: sel[0] }, false));
+            else if (a.viewMode === 'single' && a.currentFile) from('photo', () => a.buildContextItems(null, true));
+            if (sel.length > 1) from('photo', () => a.selectionMoreItems());
+            from('grid', () => a.buildContextItems(null, false));
+            if (inFolder) from('folder', () => Folders.contextItems(Folders.scope));
+            if (Host.has('places')) {
+                if (a.dirHandle) from('project', () => Places.cardItems());
+                for (const d of Places.drives || []) {
+                    if (d.kind !== 'usb') continue;
+                    from('drive', () => [[`Import photos from ${d.name}…`, () => Import.open({ path: d.path, name: d.name })],
+                        [`Eject ${d.name}`, () => Places.eject(d.path, d.name)]]);
+                }
+            }
+            if (Notes.can()) from('notes', () => Notes.menuItems(), { group: 'Notes' });
+            if (typeof Unsaved !== 'undefined') from('unsaved', () => Unsaved.menuItems());
+            for (const kind of this.flagKinds()) from('flags', () => Flags.listItems(kind), { group: Flags.label(kind) });
+            if (Flags.filter) from('flags', () => [['Show every photo', () => Flags.setFilter(null)]]);
+        }
+        // The buttons at the top (and in More) that are in no menu
+        if (ctx === 'photos') from('toolbar', () => [...a.elements.headerControls.querySelectorAll('[data-hc]')]
+            .filter(b => !b.matches('.host-missing, .exp-off'))
+            .map(b => [a.HC_LABELS[b.dataset.hc] || b.getAttribute('aria-label') || b.title, () => b.click(), false, undefined, this.BUTTONS[b.dataset.hc]]));
+        if (ctx === 'adjust' && Adjust.ready) {
+            from('adjust', () => Adjust.moreItems());
+            from('look', () => Adjust.lookItems(), { group: 'Look', flat: true });
+            from('adjust', () => Adjust.presetItems(), { group: 'Preset' });
+            from('adjust', () => AdjustSync.stripItems());
+            from('adjust', () => this.adjustSections());
+        }
+        if (ctx === 'paint' && PaintEditor.ready) {
+            const ed = PaintEditor, layer = ed.layers && ed.layers[ed.cur];
+            from('paint', () => this.paintTools());
+            from('paint', () => ed.moreItems());
+            if (layer) from('paint', () => ed.layerItems(ed.cur), { group: 'Layer' });
+            if (layer && layer.group && ed.groups && ed.groups[layer.group]) from('paint', () => ed.groupItems(layer.group), { group: 'Group' });
+        }
+        return list;
+    },
+
+    // The toolbar's buttons that a command here already does
+    BUTTONS: { scan: 'dock.scan', camera: 'dock.camera', info: 'view.info', notes: 'view.notes', view: 'view.toggle', refresh: 'app.refresh', crop: 'edit.crop', adjust: 'edit.adjust',
+        paint: 'edit.paint', history: 'edit.history', fullscreen: 'view.fullscreen', dupes: 'app.dupes', convert: 'app.convert', keys: 'app.shortcuts',
+        whatsnew: 'menu.whatsnew', customize: 'app.settings' },
+
+    // A menu's name for something that needs its place said here, where the
+    // menu isn't there to say it
+    NAMES: {
+        photo: { 'open': 'Open the photo' },
+        project: { 'rename': 'Rename the project…', 'export': 'Export the project…', 'show in {files}': 'Show the project in {files}',
+            'pin to the sidebar': 'Pin the project to the sidebar', 'unpin': 'Unpin the project' },
+        folder: { 'convert': 'Convert the folder…', 'show in {files}': 'Show the folder in {files}',
+            'pin to the sidebar': 'Pin the folder to the sidebar', 'unpin': 'Unpin the folder' }
+    },
+
+    // A menu's name for a command that's here under another
+    SAME: { 'rename all': 'rename.several' },
+
+    // Rows that say nothing here: this box itself, and the folder you're in
+    NOT_HERE: { bar: ['app.palette'], folder: ['open'] },
+    // With no project open there's nothing to undo
+    NOT_AT_START: new Set(['edit.undo', 'edit.redo']),
+
+    // More words for what the menus have, by name
+    WORDS: {
+        'keep edits in jeditor': 'save edits into the photos as you go project',
+        'save edits into the photos as you go': 'keep edits in jeditor project',
+        'save as a file in the folder': 'notes.md markdown',
+        'clean up folder': 'tidy cleanup cache empty trash finish',
+        'check for updates': 'upgrade new version latest',
+        'restore color': 'faded old scan',
+        'discard edit': 'undo remove original revert',
+        'side by side with another window': 'split two windows',
+        'thumbnail fit': 'fill square crop',
+        'film strip': 'filmstrip thumbnails'
+    },
+
+    // A name to compare by: "Rotate 3 left" and "Rotate left" are the same
+    plain(label) {
+        return this.bare(label).toLowerCase().replace(/\u2019/g, '\'').replace(/\u2026/g, '').replace(/\s+/g, ' ').trim();
+    },
+
+    // Without a count, a tick or what's in brackets at the end
+    bare(label) {
+        return String(label).replace(/^\u2713\s*/, '').replace(/\s*\([^)]*\)\s*$/, '').replace(/( of| onto)? \d[\d,]*(?![\d°%.])(?= |$|\u2026)/, '');
+    },
+
+    // The menu bar's items as a right-click menu's rows; what can't run now
+    // (greyed out there) isn't here
+    barRows(items) {
+        return items.filter(it => it !== '—' && it.enabled)
+            .map(it => (it.items ? [it.label, this.barRows(it.items)] : [it.label, it.run, false, it.checked, it.id || undefined]));
+    },
+
+    addMenus(out) {
+        const seen = { ids: new Map(out.map(x => [x.action, x])), names: new Map(out.map(x => [this.plain(x.name), x])) };
+        for (const [where, rows, o] of this.menus()) this.addRows(out, rows, where, o.group || '', !!o.flat, seen);
+    },
+
+    // A menu's rows, and those of the menus in it ("Layer: Flatten")
+    addRows(out, rows, where, group, flat, seen) {
+        const files = Host.say('{files}');
+        for (const [label, action, , checked, key, , off] of rows) {
+            if (off || label === '—' || label === 'flags' || !action) continue;
+            if (Array.isArray(action)) {
+                this.addRows(out, action, where, flat ? group : this.bare(label).replace(/\u2026$/, ''), flat, seen);
+                continue;
+            }
+            const plain = this.plain(label);
+            if ((this.NOT_HERE[where] || []).some(x => x === key || x === plain)) continue;
+            if (this.ctx === 'start' && this.NOT_AT_START.has(key)) continue;
+            const named = (this.NAMES[where] || {})[plain.replace(files.toLowerCase(), '{files}')];
+            const name = group ? `${group}: ${label}` : named ? named.replace('{files}', files) : label;
+            const same = this.plain(name);
+            // Here already, as a key's command or from another menu: this
+            // menu's words find it too
+            const had = seen.ids.get(key) || seen.ids.get(!group && this.SAME[same]) || seen.names.get(same);
+            if (had) {
+                if (!had.more.includes(plain)) had.more += ' ' + plain;
+                if (checked === true) had.on = true;
+                continue;
+            }
+            const item = this.cmd(key || 'row.' + same, String(name).replace(/^\u2713\s*/, ''), `${same} ${plain} ${this.WORDS[plain] || ''}`, key ? this.keyOf(key) : '', action);
+            item.on = checked === true;
+            seen.names.set(same, item);
+            if (key) seen.ids.set(key, item);
+            out.push(item);
+        }
+    },
+
+    // The flags (and unsaved, exported) some photo has
+    flagKinds() {
+        const has = new Set();
+        const kinds = ['star', 'reject', 'rescan', 'red', 'yellow', 'green', 'blue', 'purple', 'unsaved', 'exported'];
+        for (const f of this.app.files) {
+            if (!f._flags && !f._edit) continue;
+            for (const k of kinds) if (!has.has(k) && Flags.has(f, k)) has.add(k);
+        }
+        return kinds.filter(k => has.has(k));
+    },
+
+    // Adjust's panes and sections, opened, and each section's Reset
+    adjustSections() {
+        const rows = [];
+        for (const tab of Adjust.root.querySelectorAll('.adj-pane-tabs .adj-tool')) {
+            const pane = tab.dataset.pane;
+            if (pane !== 'edit') rows.push([tab.getAttribute('aria-label'), () => Adjust.showPane(pane)]);
+        }
+        for (const sec of Adjust.root.querySelectorAll('.adj-pane > details.adj-sec')) {
+            const title = sec.querySelector('summary > span').textContent.trim();
+            rows.push([title, () => {
+                Adjust.showPane(sec.closest('.adj-pane').dataset.pane);
+                sec.open = true;
+                sec.scrollIntoView({ block: 'nearest' });
+            }]);
+        }
+        for (const sec of Adjust.root.querySelectorAll('[data-reset]')) rows.push([`Reset ${sec.dataset.resetName}`, () => Adjust.resetSection(sec.dataset.reset)]);
+        return rows;
+    },
+
+    // Every tool, those under another's button too
+    paintTools() {
+        const byId = new Map(PaintEditor.TOOLS.map(t => [t[0], t]));
+        return PaintEditor.GROUPS.flat().filter(id => byId.has(id))
+            .map(id => [byId.get(id)[1].replace(/ \(.*\)$/, '').replace(/:.*$/, ''), () => PaintEditor.setTool(id), false, id === PaintEditor.tool, this.TOOL_KEYS[id]]);
+    },
+    TOOL_KEYS: { 'move': 'paint.move', 'rect-select': 'paint.rectSelect', 'lasso': 'paint.lasso', 'wand': 'paint.wand', 'brush': 'paint.brush', 'pencil': 'paint.pencil',
+        'eraser': 'paint.eraser', 'spot-heal': 'paint.heal', 'clone': 'paint.clone', 'fill': 'paint.fill', 'line': 'paint.line', 'rect': 'paint.rect',
+        'ellipse': 'paint.ellipse', 'text': 'paint.text', 'picker': 'paint.picker', 'hand': 'paint.hand' },
+
+    // Settings' pages, and the groups on each, opened there. What's on them
+    // is searched too: "cache" finds Folders
+    addSettings(out) {
+        const a = this.app, panel = a.elements.customizePanel;
+        const go = (page, h) => () => {
+            a.toggleCustomizePanel(true, page);
+            if (h) h.scrollIntoView({ block: 'start' });
+        };
+        const hidden = (el, top) => { for (let e = el; e && e !== top; e = e.parentElement) if (getComputedStyle(e).display === 'none') return true; return false; };
+        // (its own words, not the small print under them)
+        const words = (row) => [...row.querySelectorAll('.set-label')].map(l => [...l.childNodes].filter(c => c.nodeName !== 'SMALL').map(c => c.textContent).join(' ')).join(' ').replace(/\s+/g, ' ');
+        for (const page of a.settingsPages()) {
+            const sec = panel.querySelector(`.settings-section[data-page="${page}"]`);
+            if (!sec) continue;
+            const title = sec.querySelector('.settings-page-title').textContent.trim();
+            const item = this.cmd('settings.' + page, `Settings: ${title}`, 'settings preferences options', '', go(page));
+            out.push(item);
+            let at = item;
+            for (const el of sec.querySelectorAll('.set-group, .set-row')) {
+                if (hidden(el, sec)) continue;
+                if (el.classList.contains('set-group')) {
+                    const name = el.textContent.trim();
+                    at = this.cmd(`settings.${page}.${name}`, `Settings: ${name}`, `settings preferences options ${title}`, '', go(page, el));
+                    out.push(at);
+                } else at.more += ' ' + words(el).toLowerCase();
+            }
+        }
     },
 
     cmd(id, name, more, key, run) {
@@ -415,7 +663,7 @@ const Palette = {
         const ids = {
             photos: n ? ['edit.moveTo', 'flag.star', 'edit.rotateRight', 'edit.upright', 'edit.rename', 'menu.export']
                 : ['app.search', 'menu.open', 'edit.adjust', 'app.dupes', 'app.settings'],
-            start: ['menu.open', 'app.import', 'app.settings'],
+            start: ['menu.open', 'project.new', 'app.import', 'app.settings'],
             adjust: ['adjust.auto', 'adjust.autoColor', 'adjust.before', 'mode.paint', 'mode.photos'],
             paint: ['paint.brush', 'paint.text', 'paint.newLayer', 'mode.adjust', 'mode.photos'],
             crop: ['crop.save', 'crop.level', 'crop.aspect', 'crop.reset'],
@@ -465,11 +713,11 @@ const Palette = {
     iconFor(item) {
         const id = item.action || '';
         const by = [[/notes/, 'notes'], [/rotateLeft|rotate180|crop\.rotateLeft/, 'rotL'], [/rotate/, 'rotR'], [/flip/, 'flip'], [/upright/, 'rotR'],
-            [/crop|Crop/, 'crop'], [/star/, 'star'], [/^flag\./, 'flag'], [/trash|clear$|dupes\.apply/, 'trash'],
+            [/crop|Crop/, 'crop'], [/\.star$/, 'star'], [/^flag\./, 'flag'], [/trash|clear$|dupes\.apply|^row\.(.*: )?delete/, 'trash'],
             [/undo|redo|history|reset|cancel/, 'undo'], [/moveTo|copyTo|folders\.|menu\.open/, 'folder'], [/rename/, 'rename'],
             [/^adjust|edit\.adjust|mode\.adjust|Adjust|whiteBalance|sync/i, 'adjust'], [/^paint|edit\.paint|mode\.paint/, 'paint'],
             [/search|palette/, 'search'], [/copy|paste|import|export|convert/i, 'copy'], [/^view\.|^nav\.|before|zoom|fit|actual|mode\.photos|done/, 'view'],
-            [/^app\.|^menu\./, 'app']];
+            [/^project\.|^start\.|^window/, 'project'], [/^app\.|^menu\.|^settings\./, 'app']];
         for (const [re, k] of by) if (re.test(id)) return this.ICONS[k];
         return this.ICONS.move;
     },
@@ -485,7 +733,7 @@ const Palette = {
                 const thumb = item.kind === 'photo' && item.file.thumbnailUrl
                     ? `<img class="palette-thumb" src="${this.esc(item.file.thumbnailUrl)}" alt="">`
                     : `<svg class="i" viewBox="0 0 24 24" aria-hidden="true">${item.kind === 'cmd' ? this.iconFor(item) : this.ICONS[item.kind]}</svg>`;
-                const sub = item.kind === 'cmd' ? (n > 1 && this.ON_SELECTION.has(item.action) ? `${n.toLocaleString()} selected` : '') : item.sub;
+                const sub = item.kind === 'cmd' ? (n > 1 && this.ON_SELECTION.has(item.action) ? `${n.toLocaleString()} selected` : item.on ? 'On' : '') : item.sub;
                 html += `<div class="palette-row" id="palette-opt-${i}" role="option" aria-selected="false" data-i="${i}" data-kind="${item.kind}">${thumb}`
                     + `<span class="palette-name">${this.esc(item.name)}</span>`
                     + (sub ? `<span class="palette-sub">${this.esc(sub)}</span>` : '')

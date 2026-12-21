@@ -1280,7 +1280,7 @@ const PROJECT = `
                 out.notFound = !Palette.shown.some(x => x.kind === 'notes');
                 Palette.input.value = 'notes';
                 Palette.search();
-                out.commands = Palette.shown.filter(x => x.kind === 'cmd').map(x => x.action).filter(x => /notes/i.test(x)).sort().join();
+                out.commands = Palette.shown.filter(x => x.kind === 'cmd' && /notes/i.test(x.name)).map(x => x.name).sort().join();
                 Palette.close();
                 Notes.toggle(false);
                 Palette.open(); Palette.input.value = 'anna'; Palette.search();
@@ -1384,7 +1384,7 @@ const PROJECT = `
         check('notes: the button is there with a project open, after Info, and opens the card ready to type in', !r.error && r.home && is(r.button, [true, true, false, 'btn-info']) && is(r.open, [true, true, 'true']), J);
         check('notes: kept with the project\'s data as typed, not in its folder; a dot on the button; when it was edited', !r.error && r.waits && is(r.kept, ['Order 1234\n**Call Anna** about the 8x10s', false, true, true]), J);
         check('notes: typed and left at once, they\'re in the project they were typed in; the next has its own', !r.error && is(r.other, [true, '', false]) && is(r.back, [last, true]), J);
-        check('notes: Find anything finds words in them, and opens them there; its own commands too', !r.error && r.found === 'Call Anna about the 8x10s, Tuesday' && r.notFound && r.commands === 'menu.notesFile,view.notes' && is(r.picked, [true, 'Anna']), J);
+        check('notes: Find anything finds words in them, and opens them there; its own commands too', !r.error && r.found === 'Call Anna about the 8x10s, Tuesday' && r.notFound && r.commands === 'Notes,Notes: Keep in jEditor,Notes: Save as a file in the folder' && is(r.picked, [true, 'Anna']), J);
         check('notes: Preview reads the Markdown, and nothing in it runs', !r.error && /<h4 class="notes-h1">Order<\/h4>/.test(r.html) && /type="checkbox" disabled="" checked=""> scan/.test(r.html) && /<strong>print<\/strong> &lt;img/.test(r.html) && /href="https:\/\/example\.com\/a_b_c"/.test(r.html) && /<code>a\*b\*c<\/code>/.test(r.html) && !/<img/.test(r.html), r.html || J);
         check('notes: saved as Notes.md, joined with one that\'s there, once it\'s asked; typed on, the file follows; never in the grid', !r.error && is(r.canceled, [false, 'From the lab\n']) && is(r.file, [true, 'From the lab\n\nOrder 1234\n', false, true]) && r.typedFile === 'In the file' && r.grid === 'a.png', J);
         check('notes: Notes.md changed in another app is read again, with nothing asked', !r.error && is(r.outside, ['Changed outside', 0]), J);
