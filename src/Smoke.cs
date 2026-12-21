@@ -55,6 +55,7 @@ sealed class Smoke
             "tethered" => Tethered(msg),
             "dragOut" => DragOutData(),
             "windows" => AppWindows.All.Count >= 2 ? (true, null) : (false, $"{AppWindows.All.Count} window(s) open"),
+            "popout" => MiniForm.Count >= 1 ? (true, null) : (false, "no popped-out window"),
             "moved" when path is not null => File.Exists(path) ? (true, null) : (false, $"{name} isn't there"),
             "back" when path is not null => File.Exists(path) && !File.Exists(Path.Combine(dir, "Moved", Path.GetFileName(path))) ? (true, null) : (false, $"{name} didn't come back"),
             "deleted" when path is not null => File.Exists(path) ? (false, $"{name} is still in the folder")
@@ -237,7 +238,7 @@ sealed class Smoke
         if (msg["steps"] is JsonObject steps)
         {
             Log.Write("Smoke steps: " + steps.ToJsonString());
-            var required = new List<string> { "stored", "recycled", "deleted", "restored", "scanned", "fed", "cropped", "tethered", "logged", "places", "browsed", "projects", "counted", "renamed", "windows", "moved", "unmoved", "back" };
+            var required = new List<string> { "stored", "recycled", "deleted", "restored", "scanned", "fed", "cropped", "tethered", "logged", "places", "browsed", "projects", "counted", "renamed", "windows", "moved", "unmoved", "back", "popout" };
             // The engine made a thumbnail for the page (Engine.cs), when it's there
             // (and when its DLL is there but didn't load: libheif's missing)
             if (Engine.Available || File.Exists(Path.Combine(AppContext.BaseDirectory, "jeditor_engine.dll"))) required.Add("engine");

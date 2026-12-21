@@ -41,6 +41,25 @@ if (-not $p.WaitForExit(150000)) {
 } else {
     $code = $p.ExitCode
 }
+# It ended by itself, with a second window and a popped-out one still open
+# (as when it closes for an update), and left nothing running: jEditor.exe
+# still in use is what an update can't replace
+$left = @()
+for ($i = 0; $i -lt 40; $i++) {
+    $left = @(Get-CimInstance Win32_Process | Where-Object {
+        $_.ExecutablePath -like (Join-Path (Split-Path -Parent $Exe) '*') -or
+        ($_.Name -eq 'msedgewebview2.exe' -and $_.CommandLine -like '*jEditor-smoke-*') })
+    if ($left.Count -eq 0) { break }
+    Start-Sleep -Milliseconds 500
+}
+if ($code -eq 0 -and $left.Count -gt 0) {
+    Write-Host "Still running after it closed: $(($left | ForEach-Object { "$($_.Name) ($($_.ProcessId))" }) -join ', ')"
+    $code = 4
+}
+if ($code -eq 0 -and (Select-String -Path $log -Pattern 'Still closing after' -Quiet)) {
+    Write-Host "A window was held up: jEditor had to end itself"
+    $code = 5
+}
 if (Test-Path $log) { Get-Content $log | ForEach-Object { Write-Host "  $_" } } else { Write-Host "  (no log written)" }
 Remove-Item $work -Recurse -Force -ErrorAction SilentlyContinue
 if ($code -ne 0) { Write-Host "Smoke test FAILED (exit code $code)"; exit 1 }

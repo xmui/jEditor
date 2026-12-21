@@ -72,6 +72,8 @@ sealed class MiniForm : Form
         }
     }
 
+    public static int Count => open.Count;
+
     // The ones this jEditor window opened, closed with it
     public static void CloseFor(MainForm opener)
     {

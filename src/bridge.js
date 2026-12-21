@@ -95,6 +95,8 @@
             burning.get(msg.burn)(msg.stage, msg.done, msg.total);
         } else if (msg.type === 'scanned' && onScanned) {
             onScanned(msg.name);
+        } else if (msg.type === 'updateFailed') {
+            whenReady().then(() => Updates.failed(msg));
         } else if (msg.type === 'notice') {
             // Something the app has to say, once jEditor is up
             whenReady().then(() => UI.alert({ title: msg.title, message: msg.text }));
@@ -872,6 +874,13 @@
                 } else {
                     steps.moved = 'nothing to move';
                 }
+            }
+            // Scan popped out, and left open with the second window: jEditor
+            // has to close them all and end (scripts/smoke-test.ps1 looks)
+            {
+                window.open('mini.html', 'jeditor-mini-scan', 'popup,width=260,height=340');
+                await new Promise(r => setTimeout(r, 1500));
+                await check('popout');
             }
             try {
                 const u = await window.JEditorNative.checkUpdate();

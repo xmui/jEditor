@@ -145,6 +145,29 @@ const Updates = {
         }
     },
 
+    // The last update was started and didn't go in (the app tells the page
+    // once, the next time it opens): offered again
+    async failed({ tag, reason, log }) {
+        const beta = this.beta() || /-beta\./.test(tag || '');
+        const name = tag ? `The update to ${this.label(tag)}` : 'The update';
+        this.status(`${name} didn't finish`);
+        const again = await UI.confirm({
+            title: 'Update didn\'t finish',
+            message: `${name} wasn't installed, and jEditor is as it was. ${reason ? reason + ' ' : ''}(What happened is in ${log})`,
+            ok: 'Try again',
+            cancel: 'Later'
+        });
+        if (!again) return;
+        try {
+            this.latest = await FolderCache.native().checkUpdate({ beta });
+        } catch (e) {
+            UI.alert({ title: 'Couldn\'t update', message: e.message });
+            return;
+        }
+        if (this.latest.newer) await this.install();
+        else this.app.showToast('jEditor is up to date', 2500, null, null, { type: 'success' });
+    },
+
     // Rotations and flags still being saved finish first (up to 15 s)
     async settle() {
         const app = this.app;

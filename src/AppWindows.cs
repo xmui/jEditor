@@ -99,7 +99,22 @@ static class AppWindows
     public static void CloseAll(int code)
     {
         ExitCode = code;
+        // Each window stops its scan and camera, and closes what it popped out
         foreach (var f in All.ToList()) f.CloseNow();
+        Quit.Within(15, code);
+    }
+
+    // A window is in the middle of that closing would spoil (a disc
+    // being burned, a copy, a scan)
+    public static bool Working => All.Any(f => f.Working);
+
+    // Before an update: each window with changes in Adjust or Paint asks
+    // about them, as closing it does. → false: one wants to stay open
+    public static async Task<bool> MayCloseAsync()
+    {
+        foreach (var f in All.ToList())
+            if (!await f.MayCloseAsync()) return false;
+        return true;
     }
 
     public static void PostAll(object message)

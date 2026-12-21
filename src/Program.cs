@@ -61,10 +61,13 @@ static class Program
         }
         if (!RuntimeAvailable(options)) return 66;
 
-        using var mutex = new Mutex(false, MutexName);
+        var mutex = new Mutex(false, MutexName);
         // Runs until the last window closes (New window opens more)
         AppWindows.Run(new MainForm(options));
-        Log.Write($"Exiting with code {AppWindows.ExitCode}");
+        // Ended here, not by returning: a thread or a driver could keep the
+        // process, and jEditor.exe, in use with no window to be seen
+        Quit.Now(AppWindows.ExitCode);
+        GC.KeepAlive(mutex);
         return AppWindows.ExitCode;
     }
 
