@@ -192,6 +192,8 @@ const Palette = {
             if (typeof Tour !== 'undefined' && Tour.start) out.push(this.cmd('menu.tour', 'Take the tour', 'tour', '', () => Tour.start()));
             out.push(this.cmd('menu.whatsnew', 'What\'s new', 'whats new changelog version update', '', () => a.openWhatsNew()));
         }
+        // Scan and Camera, and what their panel does now (devdock.js)
+        if (ctx !== 'start') for (const [id, name, more, run] of DevDock.commands(ctx === 'photos')) out.push(this.cmd(id, name, more, id === 'dock.shoot' ? 'F12' : '', run));
         // The other modes, from Adjust and Paint
         if ((ctx === 'adjust' || ctx === 'paint') && typeof Modes !== 'undefined') {
             for (const [m, label, key] of Modes.shown()) {
