@@ -384,6 +384,7 @@ const Camera = {
         cap.textContent = name;
         fig.appendChild(cap);
         strip.appendChild(fig);
+        fig.style.order = -(this._came = (this._came || 0) + 1); // the newest first
         while (strip.children.length > this.STRIP) {
             const old = strip.firstElementChild;
             const img = old.querySelector('img');

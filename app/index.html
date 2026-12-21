@@ -1566,6 +1566,8 @@
          Collapses to a rail (and is one in Adjust, Paint and Crop); each
          pops out into a small window that stays on top (Pop out) -->
     <aside id="dev-dock" class="dev-dock hidden" aria-label="Scan and Camera">
+        <!-- Its edge: drag to resize it, double-click for its own width (devdock.js) -->
+        <div id="dock-grip" class="side-grip dock-grip" aria-hidden="true"></div>
         <div id="dock-tabs" class="seg dock-tabs hidden" role="radiogroup" aria-label="Scanner or camera">
             <label><input type="radio" name="dock-tab" value="scan" checked><span>Scanner</span></label>
             <label><input type="radio" name="dock-tab" value="cam"><span>Camera</span></label>
@@ -1588,7 +1590,7 @@
         <div id="scan-panel" class="scan-dock hidden" data-needs="scan" role="region" aria-labelledby="scan-title" data-state="setup">
             <div id="scan-head" class="scan-dock-head">
                 <span class="scan-dot" aria-hidden="true"></span>
-                <h2 id="scan-title" class="scan-dock-title">Scan into this project</h2>
+                <h2 id="scan-title" class="scan-dock-title">Scan</h2>
                 <button id="scan-details" type="button" class="btn ghost sm scan-details-btn" title="Details: what the scanner is doing" aria-pressed="false">Details</button>
                 <button id="scan-pop" type="button" class="btn ghost icon sm dock-pop" data-needs="popout" title="Pop out: keeps working with jEditor minimized" aria-label="Pop out">
                     <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="8" width="13" height="13" rx="2"/><path d="M13 3h8v8"/><path d="m21 3-9 9"/></svg>

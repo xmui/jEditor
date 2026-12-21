@@ -4,7 +4,10 @@
 // in it stays scan.js's and camera.js's; this only places it.
 //
 //   full      the scanner's or the camera's controls; with both open, a
-//             switch between them at the top
+//             switch between them at the top. Its edge drags to resize it
+//             (double-click: its own width again), and that's remembered;
+//             the glass preview and the bigger live view, which are wider,
+//             remember one of their own
 //   rail      › folds it to a slim rail: each one's status, its one big
 //             button (Scan, Stop, Shoot) and how many came in. Adjust,
 //             Paint and Crop always have the rail, beside their own panel
@@ -25,7 +28,9 @@
 // date, so there's one scan and one camera, whichever place shows them.
 
 const DevDock = {
-    KEY: 'jeditor.devDock', // { popOnMin: false } when turned off
+    // { popOnMin: false } when turned off; { width, wide }: dragged to, px
+    KEY: 'jeditor.devDock',
+    NARROWEST: 280, // px; the widest is half the window
     KINDS: ['scan', 'cam'],
     MINI: { scan: [260, 340], cam: [300, 336] }, // the popped-out window's size
 
@@ -79,6 +84,7 @@ const DevDock = {
                 ], e.clientX, e.clientY);
             });
         }
+        this.initGrip(dock);
         // The Windows app says when its window is minimized or back (bridge.js)
         addEventListener('jeditor-minimized', (e) => this.minimized(!!(e.detail && e.detail.minimized)));
         addEventListener('pagehide', () => this.KINDS.forEach(k => this.popIn(k, { quiet: true })));
@@ -228,14 +234,88 @@ const DevDock = {
         this.sync();
     },
 
-    // ---- Pop out ----
+    // ---- What's remembered ----
 
-    popOnMin() {
-        try { return (JSON.parse(localStorage.getItem(this.KEY) || '{}') || {}).popOnMin !== false; } catch (e) { return true; }
+    prefs() {
+        try { return JSON.parse(localStorage.getItem(this.KEY) || '{}') || {}; } catch (e) { return {}; }
     },
 
+    // undefined forgets one
+    setPref(name, value) {
+        try { localStorage.setItem(this.KEY, JSON.stringify({ ...this.prefs(), [name]: value })); } catch (e) { /* private */ }
+    },
+
+    // ---- Its width ----
+
+    // The glass previewed, or the live view made bigger: a width of its own
+    // (style.css: --dock-w)
+    widthName() {
+        const p = this.panel(this.active);
+        return p && (p.dataset.state === 'preview' || p.classList.contains('big')) ? 'wide' : 'width';
+    },
+
+    // px, or null for the dock's own width
+    setWidth(name, px) {
+        const root = document.documentElement.style;
+        if (px === null) root.removeProperty(`--dock-user-${name}`);
+        else root.setProperty(`--dock-user-${name}`, `${px}px`);
+    },
+
+    // Its left edge: drag to resize, double-click for its own width. The
+    // photos follow as it moves (the ResizeObserver in init)
+    initGrip(dock) {
+        const saved = this.prefs();
+        for (const name of ['width', 'wide']) if (saved[name] >= this.NARROWEST) this.setWidth(name, saved[name]);
+        const grip = this.el('dock-grip');
+        let name = null, startX = 0, startW = 0, px = null;
+        const move = (e) => {
+            const w = startW + startX - e.clientX;
+            // Not until it's moved: a click or a double-click isn't a width
+            if (px === null && Math.abs(w - startW) < 2) return;
+            px = Math.round(Math.max(this.NARROWEST, Math.min(innerWidth / 2, w)));
+            this.setWidth(name, px);
+        };
+        const end = () => {
+            grip.classList.remove('dragging');
+            document.body.style.cursor = '';
+            removeEventListener('pointermove', move);
+            removeEventListener('pointerup', end);
+            removeEventListener('pointercancel', end);
+            if (px !== null) this.setPref(name, px);
+        };
+        grip.addEventListener('pointerdown', (e) => {
+            if (e.button !== 0) return;
+            e.preventDefault();
+            name = this.widthName();
+            startX = e.clientX;
+            startW = dock.offsetWidth;
+            px = null;
+            try { grip.setPointerCapture(e.pointerId); } catch (err) { /* not a live pointer */ }
+            grip.classList.add('dragging');
+            document.body.style.cursor = 'ew-resize';
+            addEventListener('pointermove', move);
+            addEventListener('pointerup', end);
+            addEventListener('pointercancel', end);
+        });
+        grip.addEventListener('dblclick', () => {
+            const n = this.widthName();
+            this.setWidth(n, null);
+            this.setPref(n, undefined);
+        });
+        // The buttons float over what's in the dock: how much room they
+        // take (two rows when it's narrow), for what runs under them
+        const feet = new ResizeObserver((entries) => {
+            for (const { target } of entries) if (target.offsetHeight) target.parentElement.style.setProperty('--foot-h', `${target.offsetHeight}px`);
+        });
+        dock.querySelectorAll('.scan-dock-foot').forEach(f => feet.observe(f));
+    },
+
+    // ---- Pop out ----
+
+    popOnMin() { return this.prefs().popOnMin !== false; },
+
     setPopOnMin(on) {
-        try { localStorage.setItem(this.KEY, JSON.stringify({ popOnMin: !!on })); } catch (e) { /* private */ }
+        this.setPref('popOnMin', !!on);
         this.app.showToast(on ? 'Scan and Camera pop out when jEditor is minimized' : 'Scan and Camera stay in jEditor when it\'s minimized', 3000);
     },
 

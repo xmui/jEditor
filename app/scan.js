@@ -64,8 +64,7 @@ const Scan = {
     KEY_DEV_OPTS: 'jeditor.scanOptsBy', // …and with each scanner
     KEY_SETUPS: 'jeditor.scanSetups', // saved setups: [{ name, …settings }]
     caps: {}, // what each scanner can do (asked once)
-    STRIP: 6, // photos shown in the dock
-    STRIP_SIZED: 60, // …once it's been made bigger
+    STRIP: 60, // photos shown in the dock
     PHOTO: /^(.*?)(\d+)\.(jpe?g|tiff?|png|webp)$/i,
 
     el(id) { return document.getElementById(id); },
@@ -236,7 +235,7 @@ const Scan = {
         this.el('scan-go').textContent = state === 'done' ? 'Scan more' : 'Scan';
         this.el('scan-cancel').textContent = state === 'done' ? 'Done' : 'Cancel';
         if (state === 'setup') {
-            this.el('scan-title').textContent = 'Scan into this project';
+            this.el('scan-title').textContent = 'Scan';
             this.el('scan-go').disabled = !(this.devices && this.devices.length);
             // Back from a scan: the names carry on from it (not the numbers
             // the boxes had before it, which are taken now)
@@ -259,9 +258,8 @@ const Scan = {
         cap.textContent = name.replace(/\.[^.]+$/, '');
         fig.appendChild(cap);
         strip.appendChild(fig);
-        // Resized: as many as fill it (the newest at the bottom)
-        const sized = this.el('scan-panel').classList.contains('sized');
-        while (strip.children.length > (sized ? this.STRIP_SIZED : this.STRIP)) {
+        fig.style.order = -(this._came = (this._came || 0) + 1); // the newest first
+        while (strip.children.length > this.STRIP) {
             const old = strip.firstElementChild;
             const img = old.querySelector('img');
             if (img) URL.revokeObjectURL(img.src);
@@ -282,7 +280,6 @@ const Scan = {
             img.src = URL.createObjectURL(small);
             fig.prepend(img);
         } catch (e) { /* not readable yet: the name shows */ }
-        if (sized) strip.scrollTop = strip.scrollHeight;
     },
 
     clearStrip() {

@@ -6,7 +6,7 @@ namespace JEditor;
 
 // Scan or Camera popped out (app/devdock.js): a small window of its own that
 // stays on top of every app, isn't in the taskbar, and snaps to the screen's
-// edges, so a scan or a shoot can go on with jEditor minimized. The page in
+// edges, and resizes by its own, so a scan or a shoot can go on with jEditor minimized. The page in
 // it (app/mini.html) is filled by the jEditor page that opened it
 // (window.open keeps them together), so there's still one scan and one
 // camera. Closing it docks them again: the page hears it go (pagehide).
@@ -16,8 +16,10 @@ sealed class MiniForm : Form
     const int SnapAt = 16;
 
     static readonly List<MiniForm> open = [];
-    // Where each was last put (its name: jeditor-mini-scan or -cam), while jEditor runs
-    static readonly Dictionary<string, Point> places = new();
+    // Its smallest (at 96 dpi)
+    static readonly Size Smallest = new(220, 260);
+    // Where each was last put and its size (its name: jeditor-mini-scan or -cam), while jEditor runs
+    static readonly Dictionary<string, Rectangle> places = new();
 
     readonly WebView2 web = new() { Dock = DockStyle.Fill };
     public MainForm Opener { get; }
@@ -26,7 +28,7 @@ sealed class MiniForm : Form
     {
         Opener = opener;
         Text = name.EndsWith("-cam", StringComparison.Ordinal) ? "Camera" : "Scan";
-        FormBorderStyle = FormBorderStyle.FixedToolWindow;
+        FormBorderStyle = FormBorderStyle.SizableToolWindow;
         MaximizeBox = false;
         MinimizeBox = false;
         ShowInTaskbar = false;
@@ -38,7 +40,13 @@ sealed class MiniForm : Form
         Controls.Add(web);
         open.Add(this);
         FormClosed += (_, _) => open.Remove(this);
-        Move += (_, _) => { if (WindowState == FormWindowState.Normal) places[name] = Location; };
+        Move += (_, _) => Remember(name);
+        Resize += (_, _) => Remember(name);
+    }
+
+    void Remember(string name)
+    {
+        if (Visible && WindowState == FormWindowState.Normal) places[name] = Bounds;
     }
 
     // From MainForm's NewWindowRequested, for window.open(mini.html, 'jeditor-mini-…')
@@ -51,8 +59,9 @@ sealed class MiniForm : Form
             var f = e.WindowFeatures;
             var css = new Size(f.HasSize ? (int)f.Width : 260, f.HasSize ? (int)f.Height : 340);
             var form = new MiniForm(opener, e.Name, new Size((int)(css.Width * scale), (int)(css.Height * scale)), background);
-            form.Location = places.TryGetValue(e.Name, out var at) && Screen.AllScreens.Any(s => s.WorkingArea.Contains(at))
-                ? at : form.FirstPlace(opener);
+            form.MinimumSize = new Size((int)(Smallest.Width * scale), (int)(Smallest.Height * scale));
+            if (places.TryGetValue(e.Name, out var at) && Screen.AllScreens.Any(s => s.WorkingArea.Contains(at.Location))) form.Bounds = at;
+            else form.Location = form.FirstPlace(opener);
             form.Show();
             form.DarkCaption(background.GetBrightness() < 0.5f);
             await form.web.EnsureCoreWebView2Async(env);

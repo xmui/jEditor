@@ -1658,6 +1658,35 @@ async function newPage(context, baseUrl, host = null) {
             out.modeBack = !root.classList.contains('dock-folded');
             return out;
         });
+        // The switch's halves are all there to click; the buttons float, with no bar
+        const look = await page.evaluate(() => {
+            const w = (e) => e.getBoundingClientRect().width;
+            const seg = document.getElementById('dock-tabs');
+            const foot = getComputedStyle(document.querySelector('#scan-panel .scan-dock-foot'));
+            const stop = getComputedStyle(document.getElementById('scan-cancel'));
+            return { halves: [...seg.querySelectorAll('label > span')].every(s => w(s) > w(seg) / 2 - 4), bar: foot.backgroundColor + foot.borderTopWidth, glass: stop.backdropFilter !== 'none' };
+        });
+        // Its edge drags to resize it: 280px to half the window, the photos
+        // following; remembered; double-click for its own width again
+        const widths = () => page.evaluate(() => [document.getElementById('dev-dock').offsetWidth, innerWidth - Math.round(document.getElementById('app').getBoundingClientRect().width), JSON.parse(localStorage.getItem('jeditor.devDock') || '{}').width]);
+        const drag = async (to) => {
+            const g = await page.locator('#dock-grip').boundingBox();
+            await page.mouse.move(g.x + g.width / 2, 400);
+            await page.mouse.down();
+            await page.mouse.move(to, 400, { steps: 3 });
+            const live = await widths();
+            await page.mouse.up();
+            return [live, await widths()];
+        };
+        const sized = await drag(840), narrowest = await drag(1270), widest = await drag(100);
+        const keptPop = await page.evaluate(() => { DevDock.setPopOnMin(true); return DevDock.prefs().width; });
+        await page.locator('#dock-grip').dblclick();
+        const own = await widths();
+        check('the dock\'s switch: each half fills its side', look.halves);
+        check('the dock\'s buttons float as glass, with no bar behind them', look.bar === 'rgba(0, 0, 0, 0)0px' && look.glass, JSON.stringify(look));
+        check('dragging the dock\'s edge resizes it, the photos following as it moves, and it\'s remembered', Math.abs(sized[0][0] - 440) < 5 && sized[0][0] === sized[0][1] && sized[1][2] === sized[1][0], JSON.stringify(sized));
+        check('... no narrower than 280px, no wider than half the window', narrowest[1][0] === 280 && widest[1][0] === 640 && keptPop === 640, JSON.stringify([narrowest, widest, keptPop]));
+        check('... double-click: its own width again', own[0] === 340 && own[1] === 340 && own[2] === undefined, JSON.stringify(own));
         // Pop out: a small window of its own, filled from here
         const [mini] = await Promise.all([page.waitForEvent('popup'), page.evaluate(() => document.getElementById('scan-pop').click())]);
         await mini.waitForSelector('.mini-go');
