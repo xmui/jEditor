@@ -128,6 +128,7 @@
     background-repeat: no-repeat;
 }
 :root[data-skin="xp"] #btn-info { --ico: url(../xp/icons/document-properties16.png); }
+:root[data-skin="xp"] #btn-notes { --ico: url(../xp/icons/accessories-text-editor16.png); }
 :root[data-skin="xp"] #btn-toggle-view { --ico: url(../xp/icons/grid.svg); background-size: 16px; }
 :root[data-skin="xp"] body[data-view="grid"] #btn-toggle-view { --ico: url(../xp/icons/image-x-generic16.png); }
 :root[data-skin="xp"] #btn-refresh { --ico: url(../xp/icons/view-refresh16.png); }

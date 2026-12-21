@@ -45,6 +45,7 @@
     <script src="paint-heal.js"></script>
     <script src="paint-editor.js"></script>
     <script src="history.js"></script>
+    <script src="notes.js"></script>
     <script src="watch.js"></script>
     <script src="recents.js"></script>
     <script src="stored.js"></script>
@@ -201,6 +202,9 @@
                     </button>
                     <button id="btn-info" data-hc="info" class="tb-btn" title="File info (I)" aria-label="File info">
                         <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9.5"/><path d="M12 16.5V11.5"/><circle cx="12" cy="8" r="0.6" fill="currentColor"/></svg>
+                    </button>
+                    <button id="btn-notes" data-hc="notes" class="tb-btn" title="Notes for this project (N)" aria-label="Notes" aria-controls="notes-panel" aria-expanded="false">
+                        <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M15.5 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V8.5z"/><path d="M15 3v6h6"/><path d="M7.5 13h9M7.5 17h5"/></svg>
                     </button>
                     <button id="btn-toggle-view" data-hc="view" class="tb-btn icon-btn" title="Grid or single view (Space)" aria-label="Switch between grid and single view">
                         <svg class="i icon-grid" viewBox="0 0 24 24" aria-hidden="true"><rect width="7" height="7" x="3" y="3" rx="1.5"/><rect width="7" height="7" x="14" y="3" rx="1.5"/><rect width="7" height="7" x="14" y="14" rx="1.5"/><rect width="7" height="7" x="3" y="14" rx="1.5"/></svg>
@@ -399,6 +403,26 @@
                 <h3 class="section-label">Info</h3>
                 <dl id="info-list"></dl>
             </div>
+
+            <!-- The project's notes (notes.js) -->
+            <div class="side-grip notes-grip" data-side="notes" data-edge="left" aria-hidden="true"></div>
+            <aside id="notes-panel" class="notes-panel popover hidden" aria-label="Notes">
+                <div class="notes-head">
+                    <h3>Notes</h3>
+                    <button id="notes-eye" class="tb-btn" type="button" title="Preview" aria-label="Preview" aria-pressed="false">
+                        <svg class="i sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>
+                    </button>
+                    <button id="notes-more" class="tb-btn" type="button" title="Where they're saved" aria-label="Where they're saved" aria-haspopup="menu">
+                        <svg class="i sm" viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="1.25" fill="currentColor"/><circle cx="12" cy="12" r="1.25" fill="currentColor"/><circle cx="19" cy="12" r="1.25" fill="currentColor"/></svg>
+                    </button>
+                    <button id="notes-close" class="tb-btn" type="button" title="Close (Esc)" aria-label="Close">
+                        <svg class="i sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg>
+                    </button>
+                </div>
+                <textarea id="notes-text" class="notes-text" aria-label="Notes for this project" placeholder="Anything about this project: the order, sizes, who to call…"></textarea>
+                <div id="notes-view" class="notes-text notes-view hidden" tabindex="0" aria-label="Notes, as they read"></div>
+                <div id="notes-at" class="notes-at" role="status"></div>
+            </aside>
 
         </div>
     </div>

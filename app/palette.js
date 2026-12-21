@@ -19,8 +19,8 @@
 const Palette = {
     STORE: 'jeditor.palette', // { id: [times picked, last picked (ms)] }
     KEEP: 200,                // picks remembered
-    LIMIT: { cmd: 8, photo: 6, folder: 5, project: 5 },
-    GROUPS: { cmd: 'Commands', photo: 'Photos', folder: 'Folders', project: 'Projects' },
+    LIMIT: { cmd: 8, photo: 6, folder: 5, project: 5, notes: 1 },
+    GROUPS: { cmd: 'Commands', photo: 'Photos', folder: 'Folders', project: 'Projects', notes: 'Notes' },
 
     // Commands left out: moving about the grid, and keys only a key can use
     SKIP: new Set(['nav.up', 'nav.down', 'view.back', 'view.open', 'app.debug', 'app.palette', 'edit.pasteImage',
@@ -60,6 +60,7 @@ const Palette = {
         'app.refresh': 'reload',
         'view.fullscreen': 'full screen',
         'view.info': 'details metadata exif dpi',
+        'view.notes': 'note memo scratchpad text markdown comment',
         'menu.export': 'save as jpeg jpg png webp tiff share',
         'menu.open': 'browse project',
         'adjust.whiteBalance': 'temperature warm cool',
@@ -182,6 +183,10 @@ const Palette = {
             out.push(this.cmd('menu.open', 'Open folder…', 'open folder', '', () => a.browseFolder()));
             if (ctx === 'photos') {
                 if (typeof Export !== 'undefined') out.push(this.cmd('menu.export', 'Export…', 'export', '', () => Export.open({ files: a.selection.size ? [...a.selection] : null })));
+                if (Notes.canFile()) {
+                    const file = !!(Notes.p && Notes.p.file);
+                    out.push(this.cmd('menu.notesFile', file ? 'Keep the notes in jEditor' : 'Save the notes as a file in the folder', 'notes notes.md markdown', '', () => (file ? Notes.toKept() : Notes.toFile())));
+                }
                 if (a.pasteFromMenu) out.push(this.cmd('menu.paste', 'Paste image', 'paste image from another app clipboard', this.keyOf('edit.pasteImage'), () => a.pasteFromMenu()));
             }
             if (typeof Tour !== 'undefined' && Tour.start) out.push(this.cmd('menu.tour', 'Take the tour', 'tour', '', () => Tour.start()));
@@ -197,6 +202,7 @@ const Palette = {
         if (ctx === 'photos') {
             this.addFolders(out);
             this.addPhotos(out);
+            this.addNotes(out);
         }
         return out;
     },
@@ -216,6 +222,25 @@ const Palette = {
                 sub: parent ? Folders.label(parent) : Folders.rootName(),
                 run: () => { this.app.setView('grid'); Folders.setScope(p); } });
         }
+    },
+
+    // The project's notes, found by what's in them (notes.js)
+    addNotes(out) {
+        if (!Notes.has()) return;
+        const text = Notes.p.text;
+        const item = { kind: 'notes', id: 'notes', name: '', low: '', more: text.toLowerCase(), sub: '' };
+        item.run = () => Notes.toggle(true, { find: item.find || '' });
+        out.push(item);
+    },
+
+    // Every word in them: the line with the first is what's shown → how good a match
+    scoreNotes(item, words) {
+        if (words.join('').length < 2 || !words.every(w => item.more.includes(w))) return 0;
+        const lines = Notes.has() ? Notes.p.text.split('\n') : [];
+        const line = lines.find(l => words.every(w => l.toLowerCase().includes(w))) || lines.find(l => l.toLowerCase().includes(words[0])) || '';
+        item.name = line.replace(/^\s*(?:#+|>|[-*+]|\d+[.)])\s+(\[[ xX]\]\s*)?/, '').replace(/\*\*|__|~~|`/g, '').trim().slice(0, 120) || 'Notes';
+        item.find = line.toLowerCase().includes(words.join(' ')) ? words.join(' ') : words[0];
+        return 60;
     },
 
     addPhotos(out) {
@@ -300,6 +325,7 @@ const Palette = {
     },
 
     score(item, words) {
+        if (item.kind === 'notes') return this.scoreNotes(item, words);
         let total = 0;
         for (const w of words) {
             // Photos match by name and folder, not by a letter here and
@@ -365,7 +391,7 @@ const Palette = {
 
     matches(q) {
         const words = q.split(/\s+/).filter(Boolean);
-        const by = { cmd: [], photo: [], folder: [], project: [] };
+        const by = { cmd: [], photo: [], folder: [], project: [], notes: [] };
         for (const item of this.items) {
             const s = this.score(item, words);
             if (s) by[item.kind].push([s, item]);
@@ -427,6 +453,7 @@ const Palette = {
         search: '<circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/>',
         copy: '<rect x="8" y="8" width="13" height="13" rx="2"/><path d="M4 16V5a1 1 0 0 1 1-1h11"/>',
         app: '<circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9 7 7M17 17l2.1 2.1M4.9 19.1 7 17M17 7l2.1-2.1"/>',
+        notes: '<path d="M15.5 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V8.5z"/><path d="M15 3v6h6"/><path d="M7.5 13h9M7.5 17h5"/>',
         photo: '<rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-3.1-3.1a2 2 0 0 0-2.8 0L6 21"/>',
         folder: '<path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/>',
         project: '<rect x="3" y="7" width="14" height="14" rx="2"/><path d="M7 3h12a2 2 0 0 1 2 2v12"/>'
@@ -435,7 +462,7 @@ const Palette = {
     // A command's picture: by what it does, else by its group
     iconFor(item) {
         const id = item.action || '';
-        const by = [[/rotateLeft|rotate180|crop\.rotateLeft/, 'rotL'], [/rotate/, 'rotR'], [/flip/, 'flip'], [/upright/, 'rotR'],
+        const by = [[/notes/, 'notes'], [/rotateLeft|rotate180|crop\.rotateLeft/, 'rotL'], [/rotate/, 'rotR'], [/flip/, 'flip'], [/upright/, 'rotR'],
             [/crop|Crop/, 'crop'], [/star/, 'star'], [/^flag\./, 'flag'], [/trash|clear$|dupes\.apply/, 'trash'],
             [/undo|redo|history|reset|cancel/, 'undo'], [/moveTo|copyTo|folders\.|menu\.open/, 'folder'], [/rename/, 'rename'],
             [/^adjust|edit\.adjust|mode\.adjust|Adjust|whiteBalance|sync/i, 'adjust'], [/^paint|edit\.paint|mode\.paint/, 'paint'],

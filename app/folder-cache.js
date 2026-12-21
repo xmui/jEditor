@@ -5,6 +5,8 @@
 //   cache/thumbs/<hash>.img  grid / film-strip thumbnails
 //   cache/fingerprints.json  duplicate-finder data
 //   flags.json               flags (flags.js)
+//   notes.md                 the project's notes (notes.js); notes.json when
+//                            they're a Notes.md in its folder instead
 //   sortkeys.json            each photo's date taken, for the sort (sort-keys.js)
 //   originals/               photos as they were before a batch Auto crop
 //
@@ -474,6 +476,7 @@ const FolderCache = {
                             if (sub === 'trash') trashed += r.moved;
                             ok = ok && r.ok;
                         }
+                        await Notes.mergeFrom(path, h);
                         // Kept edits (crops, adjustments, paint: its layers moved first)
                         try {
                             const fh = await h.getFileHandle(Edits.FILE);
