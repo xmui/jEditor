@@ -109,6 +109,9 @@
             dispatchEvent(new Event('jeditor-drives')); // places.js
         } else if (msg.type === 'devicesChanged') {
             dispatchEvent(new Event('jeditor-devices')); // scan.js: a scanner plugged in or out
+        } else if (msg.type === 'minimized') {
+            // The window minimized or back: Scan and Camera pop out with it (devdock.js)
+            dispatchEvent(new CustomEvent('jeditor-minimized', { detail: { minimized: !!msg.minimized } }));
         } else if (msg.type === 'windowState') {
             // Maximised or not, for a theme's own title bar (themes.js)
             dispatchEvent(new CustomEvent('jeditor-window', { detail: { maximized: !!msg.maximized } }));
@@ -239,7 +242,7 @@
         // (app/host.js says what each feature covers)
         platform: 'windows',
         // (engine: when jeditor_engine.dll loaded; the app says so, Engine.cs)
-        features: ['recycle', 'reveal', 'places', 'flashDrives', 'windows', 'dragOut', 'scan', 'camera', 'backdrop', 'log', 'updates', 'burn', 'themes', 'folderMove', 'cacheFolder', 'menuBar', 'systemFonts', 'appReset'].concat(window.__jeditorEngine ? ['engine'] : [], window.__jeditorEngine && window.__jeditorEngine.heic ? ['engineHeic'] : []),
+        features: ['recycle', 'reveal', 'places', 'flashDrives', 'windows', 'dragOut', 'scan', 'camera', 'popout', 'backdrop', 'log', 'updates', 'burn', 'themes', 'folderMove', 'cacheFolder', 'menuBar', 'systemFonts', 'appReset'].concat(window.__jeditorEngine ? ['engine'] : [], window.__jeditorEngine && window.__jeditorEngine.heic ? ['engineHeic'] : []),
         // jEditor's storage on this PC: a folder handle, one subfolder per
         // order (see app/folder-cache.js)
         async dataDir() {
@@ -429,6 +432,10 @@
         tetherStop() { post({ type: 'tetherStop' }); },
         // { keepOnCard } and/or a new { folder, prefix, next, digits }
         tetherSet(o) { post({ type: 'tetherSet', ...o }); },
+        // ---- Pop out (devdock.js): Scan or Camera in a small window of its
+        // own (window.open of mini.html: MainForm makes it a MiniForm) ----
+        // This window, back from minimized and in front
+        showWindow() { post({ type: 'showWindow' }); },
         // ---- Windows: one project each ----
         // Another jEditor window, opening `path` (or the start screen)
         async newWindow(path) {

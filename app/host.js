@@ -25,6 +25,12 @@
 //   windows      several windows, Split, moving photos between them
 //   scan         scanning into the project
 //   camera       tethered shooting
+//   popout       Scan and Camera pop out of the dock (devdock.js) into a small
+//                window of their own (window.open of mini.html; the app makes
+//                it stay on top, out of the taskbar, snapping to the screen's
+//                edges: src/MiniForm.cs), and pop out by themselves while
+//                they're working when the window is minimized (the app says
+//                so: jeditor-minimized)
 //   backdrop     Mica / Acrylic behind the window
 //   log          the app's log
 //   updates      looking for a new version and installing it

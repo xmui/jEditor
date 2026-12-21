@@ -292,6 +292,7 @@ const app = {
         Experiments.init(this);
         Scan.init(this);
         Camera.init(this);
+        DevDock.init(this);
         Places.init(this);
         Windows.init(this);
         Picked.init(this);

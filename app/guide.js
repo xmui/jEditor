@@ -46,6 +46,7 @@ const Guide = {
         ['files adjust', 'export', 'Write edits to file', 'Edits are kept in jEditor and the photos stay as they are (a small dot marks the edited ones). Write edits to file writes an edit into its photo file, and Ctrl+Z puts the original back. Export makes edited copies instead.', ['edit.saveOver']],
         ['files', 'scan', 'Scan', 'Straight into the project; each print on the glass becomes a photo.', [], 'scan'],
         ['files', 'camera', 'Shoot from the camera', 'Photos taken on a cable come straight into the project.', [], 'camera'],
+        ['files', 'scan', 'Scan and Camera, docked or popped out', 'They sit down the right of the window; › folds them to a slim rail. Pop out keeps one on top of every app while jEditor is minimized.', [], 'popout'],
         ['adjust', 'light', 'Open Adjust', 'Esc goes back to Photos, keeping what you did.', ['edit.adjust']],
         ['adjust', 'looks', 'Looks', 'Film looks under Basic: negative, slide, cinema, black and white.', []],
         ['adjust', 'before', 'Before and after', 'Before shows the photo as it was. Nothing is lost until you save.', []],

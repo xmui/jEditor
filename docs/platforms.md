@@ -28,6 +28,7 @@ Checked by `test/parity.test.js`: each ✓ must match the app's `features` list,
 | `recycle` | Deleted photos go to the system's bin, and Ctrl+Z brings them back | ✓ | | | | not yet on Mac and Linux; browser |
 | `scan` | Scanning into the project (TWAIN, WIA) | ✓ | | | | not yet on Mac and Linux; browser |
 | `camera` | Tethered shooting | ✓ | | | | not yet on Mac and Linux; browser |
+| `popout` | Scan and Camera pop out of the dock into a small window that stays on top and snaps to the screen's edges, to keep going with jEditor minimized | ✓ | | | | not yet on Mac and Linux (they have no scanning or camera yet); browser |
 | `log` | The app's log, in Settings | ✓ | | | | not yet on Mac and Linux; browser |
 | `burn` | Burning a project onto a CD or DVD | ✓ | | | | not yet on Mac and Linux; browser |
 | `themes` | Themes in Settings → Appearance, with their own title bar (paused: an experiment, off to start with) | ✓ | ✓ | ✓ | | browser (by choice: the web keeps today's look) |
@@ -86,5 +87,6 @@ Each of these is exclusive only because nobody has built it for the other system
 | `burn` | `drutil` / `hdiutil burn` | `xorriso` / `growisofs` | medium |
 | `scan` | ImageCaptureCore, for scanners with a Mac (ICA) driver | SANE | large |
 | `camera` | gphoto2, or the camera maker's SDK | gphoto2 | large |
+| `popout` | With `scan` or `camera`: `window.open` of `mini.html` as a `panel` window, always on top at the floating level, with the snapping done on its moves (the Mac's tiling skips panels) | The same; on Wayland the compositor decides whether it stays on top, and apps can't place their own windows, so it can't snap there | small |
 
 When one of these is closed, its row above gets a ✓ in that column, and the test checks it.
