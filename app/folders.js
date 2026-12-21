@@ -1863,17 +1863,19 @@ const Folders = {
         document.body.classList.add('dragging-photos');
         // Its picture: the stack of their thumbnails with how many, as in the
         // window (the system's own drag showed its plain file icon instead)
-        let icon = null;
+        // scale: its pixels to one of the window's, so it's the same size on
+        // a sharp screen (a Mac's Retina)
+        let icon = null, scale = 1;
         try {
             const c = this.stackCanvas(this.dragging, lead);
-            if (c) icon = c.toDataURL('image/png');
+            if (c) { icon = c.toDataURL('image/png'); scale = c.width / this.STACK; }
         } catch (err) { /* a thumbnail it can't read: the app's own picture */ }
         // Over when it's dropped here, the app says so, or the pointer's
         // back with no button held (Electron doesn't say when it's over)
         const over = (ev) => { if (ev.type !== 'pointermove' || !(ev.buttons & 1)) this.dragEnd(); };
         this._nativeEnd = () => ['pointermove', 'pointerdown', 'focus'].forEach(t => window.removeEventListener(t, over, true));
         ['pointermove', 'pointerdown', 'focus'].forEach(t => window.addEventListener(t, over, true));
-        Promise.resolve(JEditorNative.dragOut(paths, icon)).catch(() => this.dragEnd());
+        Promise.resolve(JEditorNative.dragOut(paths, icon, scale)).catch(() => this.dragEnd());
         return true;
     },
 

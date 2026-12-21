@@ -15,7 +15,7 @@ namespace JEditor;
 // Browse lists the drives and counts the folder's photos as jEditor does.
 // Exits 0 on success, 1 on failure, 2 if it takes longer than 90 seconds.
 // The details are in the log.
-sealed class Smoke
+sealed partial class Smoke
 {
     static readonly string[] PhotoTypes = [".jpg", ".jpeg", ".png", ".webp", ".gif"];
 
@@ -66,26 +66,6 @@ sealed class Smoke
         };
         Log.Write($"Smoke check {step}{(name is null ? "" : " " + name)}: {(result.Item1 ? "ok" : result.Item2)}");
         return result;
-    }
-
-    // A drag out's data (MainForm.DragOut) holds the folder's photos as
-    // files, as Explorer takes them, and nothing else (the drag itself needs
-    // a real pointer held down: it can't run here)
-    (bool, string?) DragOutData()
-    {
-        var paths = Photos(dir).ToArray();
-        if (paths.Length == 0) return (false, "no photos to drag");
-        try
-        {
-            var data = MainForm.DragOutData(paths);
-            if (!data.GetDataPresent(DataFormats.FileDrop)) return (false, "no FileDrop (CF_HDROP)");
-            if (data.GetData(DataFormats.FileDrop) is not string[] got || !got.SequenceEqual(paths)) return (false, "FileDrop doesn't hold the photos' paths");
-            if (data.GetFileDropList().Count != paths.Length) return (false, "the file drop list is short");
-            var extra = data.GetFormats(false).Where(f => f != DataFormats.FileDrop).ToArray();
-            if (extra.Length > 0) return (false, "it carries more than the files: " + string.Join(", ", extra));
-            return (true, null);
-        }
-        catch (Exception e) { return (false, e.Message); }
     }
 
     // The flag went to jEditor's storage, in a folder whose order.json
@@ -238,7 +218,7 @@ sealed class Smoke
         if (msg["steps"] is JsonObject steps)
         {
             Log.Write("Smoke steps: " + steps.ToJsonString());
-            var required = new List<string> { "stored", "recycled", "deleted", "restored", "scanned", "fed", "cropped", "tethered", "logged", "places", "browsed", "projects", "counted", "renamed", "windows", "moved", "unmoved", "back", "popout" };
+            var required = new List<string> { "stored", "dragOut", "dragged", "recycled", "deleted", "restored", "scanned", "fed", "cropped", "tethered", "logged", "places", "browsed", "projects", "counted", "renamed", "windows", "moved", "unmoved", "back", "popout" };
             // The engine made a thumbnail for the page (Engine.cs), when it's there
             // (and when its DLL is there but didn't load: libheif's missing)
             if (Engine.Available || File.Exists(Path.Combine(AppContext.BaseDirectory, "jeditor_engine.dll"))) required.Add("engine");
