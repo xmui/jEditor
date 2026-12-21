@@ -879,7 +879,7 @@ async function handle(rec, type, data) {
             const files = (data.paths || []).filter(p => typeof p === 'string' && path.isAbsolute(p) && isFile(p));
             if (!files.length) return { ok: false };
             let icon = null;
-            try { if (typeof data.icon === 'string' && data.icon.startsWith('data:image/')) icon = nativeImage.createFromDataURL(data.icon); } catch (e) { icon = null; }
+            try { if (typeof data.icon === 'string' && data.icon.startsWith('data:image/')) icon = nativeImage.createFromBuffer(Buffer.from(data.icon.slice(data.icon.indexOf(',') + 1), 'base64'), { scaleFactor: Math.max(1, Math.min(4, Number(data.scale) || 1)) }); } catch (e) { icon = null; }
             if (!icon || icon.isEmpty()) icon = nativeImage.createFromPath(path.join(UI, 'icon.png')).resize({ width: 64 });
             for (const r of records()) if (r.ready) r.win.webContents.send('jeditor', { type: 'photoDrag', paths: files });
             rec.win.webContents.startDrag({ file: files[0], files, icon });

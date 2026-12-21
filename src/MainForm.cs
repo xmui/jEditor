@@ -664,7 +664,8 @@ sealed class MainForm : Form
                 // Photos dragged out of jEditor as files (folders.js: dragOut)
                 var paths = (msg["paths"] as JsonArray ?? []).Select(p => (string?)p ?? "")
                     .Where(p => Path.IsPathFullyQualified(p) && File.Exists(p)).ToArray();
-                if (paths.Length > 0) BeginInvoke(() => DragOut(paths));
+                var picture = Str(msg, "icon");
+                if (paths.Length > 0) BeginInvoke(() => DragPhotos(paths, picture));
                 else Post(new { type = "photoDragEnd" });
                 break;
             }
@@ -675,11 +676,11 @@ sealed class MainForm : Form
     // or another app, and back into jEditor (every window hears their paths
     // first, and that it's over). Copies only: dropped in Explorer, they're
     // never taken out of the project. Only while the button is still held,
-    // as the page asked when the drag began. The plain drag, with the
-    // shell's own picture of the files: the overload with a picture of its
-    // own (the stack, 2.1.0-beta.1) dropped nothing and glitched. The stack
-    // stays the picture inside jEditor
-    void DragOut(string[] paths)
+    // as the page asked when the drag began. Its picture is the stack of
+    // their thumbnails (a PNG data URL: DragOut.cs), inside jEditor too, as
+    // the page's own drag is called off. No picture, or one the shell won't
+    // have: the plain drag, so there's always a drag that drops
+    void DragPhotos(string[] paths, string? icon)
     {
         if ((Control.MouseButtons & MouseButtons.Left) == 0)
         {
@@ -689,7 +690,8 @@ sealed class MainForm : Form
         AppWindows.PostAll(new { type = "photoDrag", paths });
         try
         {
-            web.DoDragDrop(DragOutData(paths), DragDropEffects.Copy);
+            if (WithPicture(paths, icon) is { } data) DragOut.Run(data);
+            else web.DoDragDrop(DragOutData(paths), DragDropEffects.Copy);
         }
         catch (Exception ex)
         {
@@ -701,7 +703,27 @@ sealed class MainForm : Form
         }
     }
 
-    // What a drag out carries: the files, as Explorer takes them (CF_HDROP)
+    // The files with their picture, ready to drag → null if it can't be made
+    internal static System.Runtime.InteropServices.ComTypes.IDataObject? WithPicture(string[] paths, string? icon)
+    {
+        const string png = "data:image/png;base64,";
+        if (icon is null || !icon.StartsWith(png, StringComparison.Ordinal)) return null;
+        try
+        {
+            using var stream = new MemoryStream(Convert.FromBase64String(icon[png.Length..]));
+            using var picture = new Bitmap(stream);
+            var data = DragOut.Files(paths);
+            DragOut.SetPicture(data, picture);
+            return data;
+        }
+        catch (Exception ex)
+        {
+            Log.Write($"No picture for the drag: {ex.Message}");
+            return null;
+        }
+    }
+
+    // What the plain drag carries: the files, as Explorer takes them (CF_HDROP)
     internal static DataObject DragOutData(string[] paths)
     {
         var data = new DataObject();
@@ -1214,7 +1236,9 @@ sealed class MainForm : Form
                     break;
                 case "smokeCheck":
                 {
-                    var (ok, detail) = smoke?.Check(Str(msg, "step") ?? "", msg) ?? (false, "not a smoke test");
+                    var step = Str(msg, "step") ?? "";
+                    var (ok, detail) = smoke is null ? (false, "not a smoke test")
+                        : step == "dragged" ? await smoke.Dragged(web, msg) : smoke.Check(step, msg);
                     Reply(id, new { ok, detail });
                     break;
                 }

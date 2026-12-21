@@ -2317,6 +2317,19 @@ setTimeout(() => { console.log('  FAIL  timed out (a permission prompt, or a fol
                 return out;
             } catch (e) { return { error: step + ': ' + e.message + ' ' + e.stack }; }
         }, { projectsDir, there, card, here });
+        // The app's side: the system's drag (stood in for) has every file, and
+        // the stack at its own size on a sharp screen too, not twice it
+        await app.evaluate(({ webContents }) => {
+            for (const w of webContents.getAllWebContents()) w.startDrag = (item) => { global.dragItem = { files: item.files, size: item.icon.getSize(), scales: item.icon.getScaleFactors() }; };
+        });
+        await page.evaluate(async (here) => {
+            const c = document.createElement('canvas');
+            c.width = c.height = 224;
+            c.getContext('2d').fillRect(20, 20, 180, 180);
+            await window.jeditorMac.request('dragOut', { paths: [here + '/photo1.jpg', here + '/photo2.jpg'], icon: c.toDataURL('image/png'), scale: 2 });
+        }, here);
+        const item = await app.evaluate(() => global.dragItem || null);
+        check('... the system\'s drag has every file and the stack, its right size on a sharp screen', item && item.files.join() === [path.join(here, 'photo1.jpg'), path.join(here, 'photo2.jpg')].join() && item.size.width === 112 && item.size.height === 112, JSON.stringify(item));
         const R = JSON.stringify(r);
         check('a photo dragged is handed to the app as a file (dragOut, with its path), the page\'s own drag called off', !r.error && r.out[0] && r.out[1] && r.out[2] === 1 && r.out[3] === path.join(here, 'photo1.jpg') && r.out[4], R);
         check('... onto another project on the same drive: lit, "Move to There", moved, and Ctrl+Z puts it back', !r.error && r.rows.join() === 'true,true' && r.lit && r.label === 'Move to There' && r.movedThere && r.backHere, R);

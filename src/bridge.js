@@ -465,10 +465,9 @@
         // Photos (paths) dragged out as files: the app starts the system's
         // drag of them, while the button is still held (Folders.dragOut).
         // Copies only: a drop in Explorer never takes them out of the project
-        // (the shell's own picture of them: a picture of the app's own, the
-        // stack, broke the drop in 2.1.0-beta.1, so the icon isn't sent)
-        dragOut(paths) {
-            post({ type: 'dragOut', paths });
+        // icon: the stack of their thumbnails (a PNG data URL), its picture
+        dragOut(paths, icon) {
+            post({ type: 'dragOut', paths, icon: icon || null });
         },
         // A whole folder (a path) copied into another, under a free name
         // there; progress(done, total) in bytes as it goes → { to } or
@@ -727,6 +726,24 @@
             await Flags.save();
             await check('stored');
             await check('dragOut');
+            // Three photos really dragged out by a tile in the grid, with
+            // the pointer (SmokeDrag.cs)
+            {
+                // (the welcome is over the grid: answered, and no more asked)
+                FirstOpen.setAsking(false);
+                const welcome = document.getElementById('fo-ok');
+                if (welcome) welcome.click();
+                const view = a.viewMode;
+                a.setView('grid');
+                const some = a.files.slice(0, 3);
+                a.selection = new Set(some);
+                a.updateSelectionUI();
+                for (let i = 0; i < 50 && !Folders.stackCanvas(some, some[0]); i++) await new Promise(r => setTimeout(r, 200));
+                const r = (some[0]._gridEl.querySelector('img') || some[0]._gridEl).getBoundingClientRect();
+                await check('dragged', { x: (r.left + r.width / 2) * devicePixelRatio, y: (r.top + r.height / 2) * devicePixelRatio, names: some.map(f => f.relPath || f.name) });
+                a.clearSelection();
+                a.setView(view);
+            }
             const victim = a.files.find(f => f !== file);
             if (victim) {
                 const name = victim.relPath || victim.name;

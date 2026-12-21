@@ -667,9 +667,10 @@
             return (await answer('transfer', { paths, dest, copy: !!copy })).items;
         },
         // Photos (paths) dragged out as files: the app starts the system's
-        // drag of them (Folders.dragOut), with the thumbnail as its picture
-        async dragOut(paths, icon) {
-            return answer('dragOut', { paths, icon: icon || null });
+        // drag of them (Folders.dragOut), with the stack of their thumbnails
+        // as its picture (a PNG data URL, scale pixels to a point)
+        async dragOut(paths, icon, scale) {
+            return answer('dragOut', { paths, icon: icon || null, scale: scale || 1 });
         },
         // Undoes one: moved photos go back, copies go → [error or null]
         async undoTransfer(items, copy) {
