@@ -838,8 +838,23 @@ async function newPage(context, baseUrl, host = null) {
             Updates.start();
             await new Promise(r => setTimeout(r, 200));
             out.noAuto = !window.__calls.includes('checkUpdate') && JSON.parse(localStorage.getItem('jeditor.ui')).autoUpdate === false;
+            // An update that didn't go in, told by the app when it opens
+            const dialog = document.getElementById('ui-dialog');
+            const fail = async (button) => {
+                window.__calls.length = 0;
+                const told = Updates.failed({ tag: 'v9.9.9', reason: 'jEditor was in use.', log: 'C:\\setup.log' });
+                await wait(() => !dialog.classList.contains('hidden'));
+                const text = dialog.textContent;
+                document.getElementById(button).click();
+                await told;
+                return { text, calls: window.__calls.join() };
+            };
+            out.failedLater = await fail('uid-cancel');
+            out.failedAgain = await fail('uid-ok');
             return out;
         });
+        check('an update that didn\'t finish says so and why, with Try again', /Update didn't finish/.test(r.failedLater.text) && /9\.9\.9/.test(r.failedLater.text) && /jEditor was in use\./.test(r.failedLater.text) && /Try again/.test(r.failedLater.text), r.failedLater.text);
+        check('Later leaves it; Try again finds the update and installs it', r.failedLater.calls === '' && /checkUpdate.*installUpdate/.test(r.failedAgain.calls), JSON.stringify([r.failedLater.calls, r.failedAgain.calls]));
         check('Settings shows the version', r.version);
         check('up to date: says so', /Up to date/.test(r.upToDate), r.upToDate);
         check('a newer version is offered on start-up', /jEditor 9\.9\.9 is available/.test(r.toast) && r.button === 'Update to 9.9.9', JSON.stringify([r.toast, r.button]));

@@ -87,6 +87,7 @@ sealed class MainForm : Form
             scanning?.Cancel();
             tether?.Stop();
         };
+        FormClosed += (_, _) => AnswerMayClose(true);
         FormClosed += (_, _) => scanner?.Dispose();
         Log.Line += LogLine;
         FormClosed += (_, _) => Log.Line -= LogLine;
@@ -112,6 +113,38 @@ sealed class MainForm : Form
         }
         return true;
     }
+
+    // The same question before an update, for every window: → false when the
+    // answer is to stay. One that doesn't hear it in 5 s doesn't hold it up
+    TaskCompletionSource<bool>? mayClose;
+
+    public async Task<bool> MayCloseAsync()
+    {
+        if (IsDisposed || !holdClose || closeOk || smoke is not null || web.CoreWebView2 is null) return true;
+        MiniForm.Restore(this);
+        var answer = mayClose = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        if (closeAsked == default)
+        {
+            closeAsked = DateTime.UtcNow;
+            Post(new { type = "closing" });
+        }
+        if (await Task.WhenAny(answer.Task, Task.Delay(5000)) != answer.Task && !closeHeard)
+        {
+            Log.Write("A window didn't answer whether it can close: closing it for the update");
+            mayClose = null;
+            return true;
+        }
+        return await answer.Task;
+    }
+
+    void AnswerMayClose(bool ok)
+    {
+        var answer = mayClose;
+        mayClose = null;
+        answer?.TrySetResult(ok);
+    }
+
+    public bool Working => copies.Count > 0 || scanning is not null;
 
     // The scan dock's Details: new log lines, sent on in small batches while
     // it shows ({ type: 'logLines', lines })
@@ -486,16 +519,13 @@ sealed class MainForm : Form
                 readyAt = navigations;
                 holdClose = closeHeard = false;
                 closeAsked = default;
+                AnswerMayClose(true); // (a page loaded afresh has nothing to keep)
                 Log.Write($"jEditor {Str(msg, "version")} ready");
-                if (options.UpdateFailedLog is string setupLog)
+                // An update that didn't go in: the page offers it again (updates.js)
+                if (smoke is null && Updater.Unfinished(options.UpdateFailedLog) is { } failed)
                 {
-                    Log.Write($"The update didn't install; its log: {setupLog}");
-                    Post(new
-                    {
-                        type = "notice",
-                        title = "The update didn't install",
-                        text = $"jEditor is still on {Application.ProductVersion}; nothing was changed. Try again from Settings → Updates, or download the setup from the Releases page and run it with jEditor closed. What happened is in {setupLog}"
-                    });
+                    Log.Write($"The update{(failed.Tag is null ? "" : " to " + failed.Tag)} didn't install: {failed.Reason ?? "no reason in its log"} ({failed.Log})");
+                    Post(new { type = "updateFailed", tag = failed.Tag, reason = failed.Reason, log = failed.Log });
                 }
                 if (pendingFolder is string folder)
                 {
@@ -583,6 +613,8 @@ sealed class MainForm : Form
             case "closeWindow":
                 closeAsked = default;
                 closeHeard = false;
+                // Asked for an update: it closes with the rest, or none does
+                if (mayClose is not null) { AnswerMayClose(msg["ok"]?.GetValue<bool>() ?? false); break; }
                 if (msg["ok"]?.GetValue<bool>() ?? false)
                 {
                     closeOk = true;
@@ -1188,13 +1220,20 @@ sealed class MainForm : Form
                 }
                 case "installUpdate":
                 {
+                    const string working = "jEditor is still scanning, copying or burning. Update once that's finished.";
+                    if (AppWindows.Working) { Reply(id, new { error = working }); break; }
                     var release = pendingUpdate ?? await Updater.LatestAsync();
                     if (!Updater.IsNewer(release.Tag, Updater.CurrentTag)) { Reply(id, new { error = "This is already the newest version" }); break; }
                     var setup = await Updater.DownloadAsync(release, (got, total) =>
                         BeginInvoke(() => Post(new { type = "updateProgress", received = got, total })));
+                    // Everything that could keep jEditor open is settled before
+                    // the setup starts: from there on it closes, whatever happens
+                    if (AppWindows.Working) { Reply(id, new { error = working }); break; }
+                    if (!await AppWindows.MayCloseAsync()) { Reply(id, new { error = "A window still has changes to keep. Update again when you're done with them." }); break; }
+                    if (!await Quit.OthersAsync()) { Reply(id, new { error = "jEditor is open a second time, and that one didn't close. Close it, then update again." }); break; }
                     // Started first: if Windows won't run it (antivirus, say),
                     // the page hears the error instead of waiting forever
-                    Updater.Install(setup);
+                    Updater.Install(setup, release.Tag);
                     Reply(id, new { ok = true });
                     Finish(0);
                     break;

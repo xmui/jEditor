@@ -154,14 +154,85 @@ static class Updater
         return file;
     }
 
+    // The update being installed ({ tag, log }), kept until the next start
+    // sees whether it went in
+    static string Marker => Path.Combine(Shell.DataDir, "update.json");
+
+    public sealed record Failure(string? Tag, string? Reason, string Log);
+
+    // When jEditor opens: an update that was started and didn't go in,
+    // however it ended (failedLog: the setup opened jEditor to say so). Told
+    // once. null: none, or it's still installing
+    public static Failure? Unfinished(string? failedLog)
+    {
+        if (told) return null;
+        string? tag = null, log = failedLog;
+        try
+        {
+            if (File.Exists(Marker))
+            {
+                var json = JsonNode.Parse(File.ReadAllText(Marker));
+                tag = (string?)json?["tag"];
+                log ??= (string?)json?["log"];
+            }
+        }
+        catch (Exception e) { Log.Write("Reading update.json: " + e.Message); }
+        if (failedLog is null)
+        {
+            if (tag is null) return null;
+            // Opened by hand while the setup is still at it: next time
+            if (IsNewer(tag, CurrentTag) && Process.GetProcesses().Any(p => p.ProcessName.StartsWith("jEditor-Setup-", StringComparison.OrdinalIgnoreCase))) return null;
+        }
+        told = true;
+        try { File.Delete(Marker); } catch (Exception) { }
+        if (tag is not null && !IsNewer(tag, CurrentTag)) return null; // it went in
+        log ??= SetupLog;
+        return new Failure(tag, ReasonIn(log), log);
+    }
+
+    static bool told;
+
+    static string SetupLog => Path.Combine(Path.GetDirectoryName(Log.Default())!, "setup.log");
+
+    // Why, in the setup's own words (jEditor.iss), or null
+    static string? ReasonIn(string log)
+    {
+        try
+        {
+            // (the setup may still be writing it)
+            using var file = new StreamReader(new FileStream(log, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete));
+            var m = Regex.Matches(file.ReadToEnd(), @"PrepareToInstall failed: (.+)");
+            return m.Count > 0 ? m[^1].Groups[1].Value.Trim() : null;
+        }
+        catch (Exception) { return null; }
+    }
+
     // Runs the setup quietly; it waits for jEditor to close, then opens it
-    public static void Install(string setup)
+    public static void Install(string setup, string tag)
     {
         // Its log beside jEditor's; if it fails, it opens jEditor again
         // (--update-failed) to say so
-        var log = Path.Combine(Path.GetDirectoryName(Log.Default())!, "setup.log");
+        var log = SetupLog;
         Log.Write($"Running {setup} (log: {log})");
-        Process.Start(new ProcessStartInfo(setup, $"/SILENT /SUPPRESSMSGBOXES /NORESTART /RELAUNCH=1 \"/LOG={log}\"") { UseShellExecute = true });
+        // (the last one's, or its reason could be taken for this one's)
+        try { File.Delete(log); } catch (Exception) { }
+        try
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(log)!);
+            Directory.CreateDirectory(Shell.DataDir);
+            File.WriteAllText(Marker, new JsonObject { ["tag"] = tag, ["log"] = log }.ToJsonString());
+        }
+        catch (Exception e) { Log.Write("Noting the update: " + e.Message); }
+        try
+        {
+            Process.Start(new ProcessStartInfo(setup, $"/SILENT /SUPPRESSMSGBOXES /NORESTART /RELAUNCH=1 \"/LOG={log}\"") { UseShellExecute = true });
+        }
+        catch (Exception)
+        {
+            // The page says so now: not again at the next start
+            try { File.Delete(Marker); } catch (Exception) { }
+            throw;
+        }
     }
 
     static HttpClient MakeClient()

@@ -52,6 +52,32 @@ if (-not (Select-String -Path $log -Pattern 'Installation process succeeded' -Qu
 if ($took -lt 4) { Fail "the update didn't wait for jEditor.exe ($([int]$took) s)" }
 Write-Host "Update waited for the busy file and installed ($([int]$took) s)"
 
+# An update while a jEditor that won't go is there: a process with no mutex
+# (an unknown option: only its message box is up), suspended so it can't hear
+# that it should close, and jEditor.exe held besides, as by a process Windows can't end. The setup ends
+# the first and moves the exe aside for the second; the update goes in.
+Write-Host "Updating while a jEditor is stuck"
+$stuck = Start-Process -FilePath $exe -ArgumentList '--no-such-option' -PassThru
+Start-Sleep -Seconds 3
+if ($stuck.HasExited) { Fail "the stuck jEditor didn't stay ($($stuck.ExitCode))" }
+Add-Type -Namespace JEditorTest -Name Nt -MemberDefinition '[DllImport("ntdll.dll")] public static extern int NtSuspendProcess(IntPtr process);'
+if ([JEditorTest.Nt]::NtSuspendProcess($stuck.Handle) -ne 0) { Fail "couldn't suspend the stuck jEditor" }
+$hold = [System.IO.File]::Open($exe, 'Open', 'Read', 'Read, Delete')
+$log = Join-Path $env:TEMP 'jeditor-stuck-test.log'
+$u = Start-Process -FilePath $Setup -ArgumentList '/SILENT', '/SUPPRESSMSGBOXES', '/NORESTART', "/LOG=$log" -PassThru
+if (-not $u.WaitForExit(240000)) { $u.Kill(); Fail "the update didn't finish in 4 minutes" }
+$hold.Close()
+Select-String -Path $log -Pattern 'Still in use|taskkill|Moved aside|list what' | ForEach-Object { Write-Host "  $($_.Line)" }
+if ($u.ExitCode -ne 0) {
+    Get-Content $log -Tail 30 | ForEach-Object { Write-Host "  $_" }
+    Fail "the update exited with $($u.ExitCode) with a jEditor stuck"
+}
+if (-not $stuck.WaitForExit(5000)) { Fail "the stuck jEditor is still running" }
+if (-not (Select-String -Path $log -Pattern 'taskkill /F /PID \d+: 0' -Quiet)) { Fail "the setup didn't end the stuck jEditor" }
+if (-not (Select-String -Path $log -Pattern 'Moved aside: .*jEditor\.exe' -Quiet)) { Fail "the held jEditor.exe wasn't moved aside" }
+if (-not (Test-Path $exe)) { Fail "no $exe after the update" }
+Write-Host "Update went in with a jEditor stuck"
+
 Write-Host "Uninstalling"
 $uninstaller = (Get-ItemProperty $userKey).UninstallString.Trim('"')
 Start-Process -FilePath $uninstaller -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART' -Wait
