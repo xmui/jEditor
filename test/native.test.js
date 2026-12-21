@@ -2445,6 +2445,8 @@ async function newPage(context, baseUrl, host = null) {
                 let reads = 0;
                 for (const f of files) { const get = f.handle.getFile.bind(f.handle); Object.defineProperty(f.handle, 'getFile', { value: () => { reads++; return get(); }, configurable: true }); }
 
+                Palette.ctx = 'photos';
+                out.found = Palette.collect().filter(x => x.action === 'menu.exportDrive').map(x => x.name).join();
                 step = 'sheet';
                 await Export.openDrive({ drive: window.__drives[0], files });
                 const ticks = () => [...document.querySelectorAll('[name="ex-to"]')].map(b => b.checked ? 1 : 0).join('');
@@ -2512,6 +2514,7 @@ async function newPage(context, baseUrl, host = null) {
         check('... the report names the one that failed, with Retry, and offers Eject all', !r.error && r.report[0] === 'Cleo (G:) failed' && /5 photos copied.*Done$/.test(r.report[1][0]) && /Failed: The drive was taken out\. 2 of 5 photos copied.*Retry$/.test(r.report[1][2]) && r.report[2] === 'Eject allDone', J);
         check('... Retry puts the rest on it, the half written one too; Eject all ejects those three', !r.error && r.again[0] === five && /5 photos copied/.test(r.again[1]) && r.left === 'Small (H:)false', J);
         check('several drives: a folder goes to each in one copy; one that\'s full is named, the other is done', !r.error && r.folder[0] === 'D:\\Orders\\Alpha,E:\\,F:\\' && r.folder[1] === 'Ben (F:) failed' && /Copied.*Done/.test(r.folder[2][0]) && /The disk is full/.test(r.folder[2][1]), J);
+        check('several drives: Find anything has it', r.found === 'Export to USB drives or cards…', J);
         check('several drives: no JS errors', errors.length === 0, errors.join('; '));
         await context.close();
     }

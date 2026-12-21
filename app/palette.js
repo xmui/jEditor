@@ -29,7 +29,7 @@ const Palette = {
     // Commands that act on the selection in the grid
     ON_SELECTION: new Set(['edit.rotateLeft', 'edit.rotateRight', 'edit.rotate180', 'edit.flipH', 'edit.flipV', 'edit.rename',
         'edit.trash', 'edit.saveOver', 'edit.pasteAdjust', 'edit.autoCrop', 'edit.cropLike', 'edit.upright', 'edit.moveTo', 'edit.copyTo',
-        'flag.star', 'flag.rescan', 'flag.red', 'flag.yellow', 'flag.green', 'flag.blue', 'flag.purple', 'flag.clear', 'menu.export']),
+        'flag.star', 'flag.rescan', 'flag.red', 'flag.yellow', 'flag.green', 'flag.blue', 'flag.purple', 'flag.clear', 'menu.export', 'menu.exportDrive']),
 
     // Other words for the same thing
     ALSO: {
@@ -182,6 +182,7 @@ const Palette = {
             out.push(this.cmd('menu.open', 'Open folder…', 'open folder', '', () => a.browseFolder()));
             if (ctx === 'photos') {
                 if (typeof Export !== 'undefined') out.push(this.cmd('menu.export', 'Export…', 'export', '', () => Export.open({ files: a.selection.size ? [...a.selection] : null })));
+                if (typeof Export !== 'undefined' && Host.has('places') && Places.current()) out.push(this.cmd('menu.exportDrive', Host.has('severalDrives') ? 'Export to USB drives or cards…' : 'Export to a USB drive or card…', 'export copy usb stick memory card several drives', '', () => Export.open({ files: a.selection.size ? [...a.selection] : null, tab: 'usb' })));
                 if (a.pasteFromMenu) out.push(this.cmd('menu.paste', 'Paste image', 'paste image from another app clipboard', this.keyOf('edit.pasteImage'), () => a.pasteFromMenu()));
             }
             if (typeof Tour !== 'undefined' && Tour.start) out.push(this.cmd('menu.tour', 'Take the tour', 'tour', '', () => Tour.start()));
