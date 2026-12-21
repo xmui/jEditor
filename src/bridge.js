@@ -878,8 +878,10 @@
             // Scan popped out, and left open with the second window: jEditor
             // has to close them all and end (scripts/smoke-test.ps1 looks)
             {
-                window.open('mini.html', 'jeditor-mini-scan', 'popup,width=260,height=340');
-                await new Promise(r => setTimeout(r, 1500));
+                await Scan.open();
+                if (!DevDock.popOut('scan')) log('info', 'smoke: Scan didn\'t pop out');
+                // (_mini: its page is there and filled)
+                for (let i = 0; i < 50 && !(DevDock.popped.scan && DevDock.popped.scan._mini); i++) await new Promise(r => setTimeout(r, 200));
                 await check('popout');
             }
             try {
