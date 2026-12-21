@@ -61,6 +61,7 @@ Flags are kept with the order, in `.jeditor/flags.json`, so they follow renames 
 
 `Ctrl+K` (`⌘K` on a Mac), or **Find anything…** in the mode menu (the **Photos ▾** chip, **Adjust ▾** or **Paint ▾** in those modes; Edit in a theme's menu bar), opens one box that finds jEditor's commands, the project's photos and folders, and your other projects as you type. `↑` `↓` choose, `Enter` runs it, `Esc` closes. It works in Photos, Adjust, Paint, Crop and Duplicates, and lists what works there: in Adjust, Auto color and Before and after; in Paint, the tools.
 
+- **Every command:** whatever the menus, the right-click menus, the toolbar and Home can do now is in it, under the menu's name where that helps (`Sort by: Size`, `Layer: Flatten`), and so is each part of Settings (`Settings: Storage`), opened at that part. A choice that's on says **On**.
 - **Forgiving:** every word must match, in any order. `rot` finds Rotate left and right, `rtl` Rotate left, `delte` Move to trash, `delete` too (other words for the same thing count), and a photo by its name or its folder's.
 - **Says what it acts on:** with photos selected in the grid, the commands that act on them say "3 selected".
 - **Teaches the keys:** each command shows its key at the right, as you've set them in Keyboard shortcuts.
@@ -396,7 +397,7 @@ The UI is plain JavaScript with no dependencies, in `app/`:
 - `watch.js`: watching the folder for changes, and rescanning
 - `devdock.js`, `mini.html`, `mini.js`: where Scan and Camera sit: the dock down the window's right edge (the photos move over for it), its rail (folded, and in Adjust, Paint and Crop), the switch between them, and Pop out, a small window of their own that stays on top (the Windows app's `src/MiniForm.cs`), filled and kept up to date from the page
 - `start.js`: Home: its tiles, the Settings menu (When jEditor opens), the update dot, All projects, and on the web the app for this computer
-- `palette.js`: Find anything (`Ctrl+K`): the box, what it finds where you are (the shortcuts' commands, the theme menus' own, photos, folders, projects), matching and ranking, and running the one picked
+- `palette.js`: Find anything (`Ctrl+K`): the box, what it finds where you are (the shortcuts' commands, every menu's own rows, Settings' parts, photos, folders, projects), matching and ranking, and running the one picked
 - `places.js`: the sidebar's places in the apps: the project's name and its picker (find a project), Recents, pinned folders and drives with the room on each, renaming a project in place (and its Undo), and All projects… on Home
 - `recents.js`: Home's stacks of prints (recent folders, with small pictures kept for each) and its Recent print (a photo opened on its own), and spotting a folder that's part of an order
 - `ui.js`: the app's own alert / confirm / prompt dialogs, and focus handling for every dialog
