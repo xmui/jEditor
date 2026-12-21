@@ -434,10 +434,13 @@
         tetherStop() { post({ type: 'tetherStop' }); },
         // { keepOnCard } and/or a new { folder, prefix, next, digits }
         tetherSet(o) { post({ type: 'tetherSet', ...o }); },
-        // ---- Pop out (devdock.js): Scan or Camera in a small window of its
+        // ---- Pop out (devdock.js): Scan or Camera in a window of its
         // own (window.open of mini.html: MainForm makes it a MiniForm) ----
         // This window, back from minimized and in front
         showWindow() { post({ type: 'showWindow' }); },
+        // The popped-out window's size, in the page's px: bigger for the
+        // glass preview and the live view
+        popSize(w, h) { post({ type: 'popSize', w: Math.round(w), h: Math.round(h) }); },
         // ---- Windows: one project each ----
         // Another jEditor window, opening `path` (or the start screen)
         async newWindow(path) {
@@ -896,9 +899,9 @@
             // has to close them all and end (scripts/smoke-test.ps1 looks)
             {
                 await Scan.open();
-                if (!DevDock.popOut('scan')) log('info', 'smoke: Scan didn\'t pop out');
-                // (_mini: its page is there and filled)
-                for (let i = 0; i < 50 && !(DevDock.popped.scan && DevDock.popped.scan._mini); i++) await new Promise(r => setTimeout(r, 200));
+                if (!DevDock.popOut()) log('info', 'smoke: Scan didn\'t pop out');
+                // (popDoc: its page is there, with the panel in it)
+                for (let i = 0; i < 50 && !DevDock.popDoc; i++) await new Promise(r => setTimeout(r, 200));
                 await check('popout');
             }
             try {

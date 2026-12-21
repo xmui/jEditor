@@ -1,7 +1,7 @@
 // Scanning (the Windows app): photos from a scanner straight into the open
 // project, in the dock down the window's right edge (devdock.js): it makes
 // room rather than covering the photos, › folds it to a slim rail, and Pop
-// out moves it into a small window that stays on top, so you can keep
+// out moves it into a window that stays on top, so you can keep
 // working, or work in another app, while it scans.
 //
 //   setup     which scanner (only those plugged in and on; the rest under
@@ -67,7 +67,7 @@ const Scan = {
     STRIP: 60, // photos shown in the dock
     PHOTO: /^(.*?)(\d+)\.(jpe?g|tiff?|png|webp)$/i,
 
-    el(id) { return document.getElementById(id); },
+    el(id) { return DevDock.find(id); }, // docked, or popped out
 
     init(app) {
         this.app = app;
@@ -81,7 +81,7 @@ const Scan = {
         this.el('scan-settings').addEventListener('click', () => this.setState('setup'));
         this.el('scan-refresh').addEventListener('click', () => this.loadDevices(true));
         this.details = LogView.attach(this.el('scan-log'), app);
-        document.querySelectorAll('input[name="scan-mode"]').forEach(r => r.addEventListener('change', () => this.syncMode()));
+        DevDock.all('input[name="scan-mode"]').forEach(r => r.addEventListener('change', () => this.syncMode()));
         this.el('scan-driver').addEventListener('change', () => this.syncMode());
         this.el('scan-swap').addEventListener('change', () => this.saveSwap());
         this.el('scan-autosize').addEventListener('change', () => {
@@ -149,8 +149,8 @@ const Scan = {
     // Keys typed in the dock are its own (the photo shortcuts wait)
     isOpen() {
         const panel = this.el('scan-panel');
-        return !!panel && !panel.classList.contains('hidden') && panel.contains(document.activeElement) &&
-            document.activeElement !== panel;
+        return !!panel && !panel.classList.contains('hidden') && panel.contains(panel.ownerDocument.activeElement) &&
+            panel.ownerDocument.activeElement !== panel;
     },
 
     visible() {
@@ -164,16 +164,17 @@ const Scan = {
         if (this.running) {
             panel.classList.remove('hidden');
             this.setSmall(false);
-            DevDock.show('scan');
+            DevDock.show();
             return;
         }
         if (!app.dirHandle || app.fixedFiles) {
             app.showToast('Open a project first: scans go into its folder', 3500);
             return;
         }
+        if (!DevDock.take('scan')) return;
         panel.classList.remove('hidden');
         this.setSmall(false);
-        DevDock.show('scan');
+        DevDock.show();
         this.setState('setup');
         if (this.detailsWanted()) this.showDetails(true);
         this.fillFolders();
@@ -445,7 +446,7 @@ const Scan = {
     // glass, feeder or driver (Advanced: the scanner's own window)
     mode() {
         if (this.el('scan-driver').checked) return 'driver';
-        const r = document.querySelector('input[name="scan-mode"]:checked');
+        const r = DevDock.all('input[name="scan-mode"]:checked')[0];
         return r ? r.value : 'glass';
     },
 
@@ -491,7 +492,7 @@ const Scan = {
             const m = this.modes()[d.id];
             this.el('scan-driver').checked = m === 'driver';
             const want = m === 'glass' || m === 'feeder' ? m : caps && !caps.flatbed && caps.feeder ? 'feeder' : 'glass';
-            const r = document.querySelector(`input[name="scan-mode"][value="${want}"]`);
+            const r = DevDock.all(`input[name="scan-mode"][value="${want}"]`)[0];
             if (r) r.checked = true;
             const swaps = this.get(this.KEY_SWAP, {}) || {};
             this.el('scan-swap').checked = d.id in swaps ? !!swaps[d.id] : this.isFastFoto(d);
@@ -503,9 +504,9 @@ const Scan = {
             this.el('scan-streaks').checked = fixes.streaks !== false;
         }
         // A choice the scanner doesn't have: the other one
-        const pick = document.querySelector('input[name="scan-mode"]:checked');
+        const pick = DevDock.all('input[name="scan-mode"]:checked')[0];
         if (pick && pick.closest('label').classList.contains('hidden')) {
-            const other = document.querySelector(`input[name="scan-mode"][value="${pick.value === 'glass' ? 'feeder' : 'glass'}"]`);
+            const other = DevDock.all(`input[name="scan-mode"][value="${pick.value === 'glass' ? 'feeder' : 'glass'}"]`)[0];
             if (other) other.checked = true;
         }
         const mode = this.mode();

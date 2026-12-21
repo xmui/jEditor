@@ -1,7 +1,7 @@
 // Tethered shooting (the Windows app): a camera on USB (a Sony Alpha in
 // PC Remote mode) shooting straight into the open project, as Lightroom's
-// tethered capture does. In the dock beside the scanner's (devdock.js),
-// which folds to a rail and pops out into a small window that stays on top:
+// tethered capture does. In the scanner's dock, its other half (devdock.js),
+// which folds to a rail and pops out into a window that stays on top:
 //
 //   setup       which camera, which folder of the project, the names (next
 //               in the folder's sequence, as for scans), keep a copy on the
@@ -18,7 +18,7 @@ const Camera = {
     KEY: 'jeditor.camera', // last camera and choices (this PC)
     STRIP: 6,
 
-    el(id) { return document.getElementById(id); },
+    el(id) { return DevDock.find(id); }, // docked, or popped out
     native() { return FolderCache.native(); },
 
     init(app) {
@@ -90,8 +90,8 @@ const Camera = {
     // Keys typed in the dock are its own
     isOpen() {
         const panel = this.el('cam-panel');
-        return !!panel && !panel.classList.contains('hidden') && panel.contains(document.activeElement) &&
-            document.activeElement !== panel;
+        return !!panel && !panel.classList.contains('hidden') && panel.contains(panel.ownerDocument.activeElement) &&
+            panel.ownerDocument.activeElement !== panel;
     },
 
     visible() {
@@ -120,20 +120,21 @@ const Camera = {
         if (this.session) {
             panel.classList.remove('hidden');
             this.setSmall(false);
-            DevDock.show('cam');
+            DevDock.show();
             return;
         }
         if (!app.dirHandle || app.fixedFiles) {
             app.showToast('Open a project first: photos go into its folder', 3500);
             return;
         }
+        if (!DevDock.take('cam')) return;
         const p = this.prefs();
         this.el('cam-card').checked = p.keepOnCard !== false;
         this.el('cam-show').checked = this.el('cam-show-live').checked = p.show !== false;
         this.el('cam-liveview').checked = p.live !== false;
         panel.classList.remove('hidden');
         this.setSmall(false);
-        DevDock.show('cam');
+        DevDock.show();
         this.setState('setup');
         this.fillFolders();
         this.fillNames();

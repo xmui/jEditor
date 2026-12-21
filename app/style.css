@@ -9222,11 +9222,6 @@ html:not(.native) .native-only {
     font-size: var(--fs-body);
 }
 
-/* The other one's, or popped out: not in the dock */
-.scan-dock.dock-away {
-    display: none;
-}
-
 .scan-dock-head {
     display: flex;
     align-items: center;
@@ -14677,7 +14672,7 @@ body.has-unsaved[data-view="single"]:not(:has(:is(#adjust-editor, #paint-editor)
    as the sidebar is (docked is solid, floating is glass), and what's beside
    it moves over rather than being covered. › folds it to a rail of each
    one's status, its one big button and the count; Adjust, Paint and Crop
-   always have the rail, beside their own panel. Popped out, each is a small
+   always have the rail, beside their own panel. Popped out, it moves into a
    window of its own (mini.html, below)
    ========================================================================== */
 
@@ -14692,8 +14687,8 @@ body.has-unsaved[data-view="single"]:not(:has(:is(#adjust-editor, #paint-editor)
 }
 
 /* The glass previewed, or the live view made bigger: wider */
-:root:has(#scan-panel:not(.dock-away, .hidden)[data-state="preview"]),
-:root:has(#cam-panel.big:not(.dock-away, .hidden)) {
+:root:has(#scan-panel:not(.hidden)[data-state="preview"]),
+:root:has(#cam-panel.big:not(.hidden)) {
     --dock-w: var(--dock-user-wide, min(760px, 62vw));
 }
 
@@ -14744,7 +14739,14 @@ body.has-unsaved[data-view="single"]:not(:has(:is(#adjust-editor, #paint-editor)
     display: none;
 }
 
-/* The scanner or the camera, when both are open */
+/* The scanner or the camera: one at a time. While one is working, the
+   other waits */
+.dock-tabs > label:has(> input:disabled),
+.dock-tabs > label:has(> input:disabled) > span {
+    color: var(--text-3);
+    cursor: default;
+}
+
 .dock-tabs {
     flex: none;
     margin: var(--sp-3) var(--sp-3) var(--sp-1);
@@ -14931,8 +14933,8 @@ body.has-unsaved[data-view="single"]:not(:has(:is(#adjust-editor, #paint-editor)
     }
 }
 
-/* ---- Popped out (mini.html, filled by devdock.js): what it sees, where
-   the photos go and how many, Show each new photo, and the one button ---- */
+/* ---- Popped out (mini.html, which devdock.js moves the dock into): the
+   panel fills a window of its own, as its old window had it ---- */
 
 .mini-body {
     margin: 0;
@@ -14945,108 +14947,31 @@ body.has-unsaved[data-view="single"]:not(:has(:is(#adjust-editor, #paint-editor)
     font-size: var(--fs-body);
 }
 
-.mini {
-    box-sizing: border-box;
-    display: flex;
-    flex-direction: column;
-    gap: var(--sp-2);
-    height: 100vh;
-    padding: var(--sp-2) var(--sp-3) var(--sp-3);
-}
-
-.mini-head {
-    display: flex;
-    align-items: center;
-    gap: var(--sp-2);
-    min-height: var(--row, 28px);
-}
-
-.mini-head .dock-dot {
-    position: static;
-    flex: none;
-    box-shadow: none;
-}
-
-.mini-name {
-    min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-    font-weight: var(--fw-semibold);
-}
-
-.mini-state {
-    flex: 1;
-    color: var(--text-2);
-    font-size: var(--fs-small);
-    white-space: nowrap;
-}
-
-.mini-view {
-    position: relative;
-    flex: 1;
-    min-height: 0;
-    display: grid;
-    place-items: center;
-    overflow: hidden;
-    border-radius: var(--r-md);
-    background: var(--bg-canvas);
-    cursor: default;
-}
-
-.mini-img {
-    width: 100%;
-    height: 100%;
-    object-fit: contain;
-}
-
-.mini-img[hidden],
-.mini-kept[hidden] {
-    display: none;
-}
-
-/* The kept area (scan.js: syncKept), as big as fits */
-.mini-kept.scan-kept-bed {
+.dev-dock.popped {
+    inset: 0;
     width: auto;
-    height: 80%;
-    max-width: 90%;
+    border: 0;
+    background: none;
+    animation: none;
 }
 
-.mini-note {
-    position: absolute;
-    color: var(--text-2);
-    font-size: var(--fs-small);
-}
-
-.mini-status,
-.mini-meta {
-    overflow: hidden;
-    color: var(--text-2);
-    font-size: var(--fs-small);
-    text-overflow: ellipsis;
-    white-space: nowrap;
-}
-
-.mini-status:empty {
+/* The window's own title bar closes and moves it, and its edges resize it */
+.dev-dock.popped :is(.dock-grip, #scan-min, #scan-x, #cam-min, #cam-x),
+.dev-dock.popped .dock-out,
+.dev-dock:not(.popped) .dock-in {
     display: none;
 }
 
-.mini-status.error {
-    color: var(--danger, var(--text-1));
+/* Bigger photos as they come in, and the live view as big as the window
+   leaves it, as the old windows had */
+.dev-dock.popped .scan-strip {
+    grid-template-columns: repeat(auto-fill, minmax(112px, 1fr));
 }
 
-.mini-meta {
-    display: flex;
-    justify-content: space-between;
-    gap: var(--sp-2);
+.dev-dock.popped .cam-dock:not([data-state="setup"]) .cam-live {
+    flex: 1 0 auto;
 }
 
-.mini-show {
-    padding: 0;
-    border: 0;
-    min-height: 24px;
-}
-
-.mini-go {
-    width: 100%;
+.dev-dock.popped .cam-dock .cam-view {
+    max-height: calc(100vh - 300px);
 }

@@ -3,48 +3,58 @@
 // is glass), that makes room rather than covering the photos. What goes
 // in it stays scan.js's and camera.js's; this only places it.
 //
-//   full      the scanner's or the camera's controls; with both open, a
-//             switch between them at the top. Its edge drags to resize it
+//   full      the scanner's or the camera's controls, with the switch
+//             between them at the top. Its edge drags to resize it
 //             (double-click: its own width again), and that's remembered;
 //             the glass preview and the bigger live view, which are wider,
 //             remember one of their own
-//   rail      › folds it to a slim rail: each one's status, its one big
+//   rail      › folds it to a slim rail: its status, its one big
 //             button (Scan, Stop, Shoot) and how many came in. Adjust,
 //             Paint and Crop always have the rail, beside their own panel
-//   pop out   (the Windows app: Host.has('popout')) each one moves into a
-//             small window of its own that stays on top of every app and
-//             snaps to the screen's edges (src/MiniForm.cs), to keep going
-//             with jEditor minimized. It's the same few things: what it
-//             sees (the live view, the glass kept, the last scan), where
-//             the photos go, the count, Show each new photo and the one
-//             button. Its ⧈, or its
-//             own close button, docks it again. Minimizing jEditor while
-//             one is working pops it out by itself, and bringing jEditor
-//             back docks it again (right-click Pop out: on or off)
+//   pop out   (the Windows app: Host.has('popout')) the whole panel, its
+//             switch included, moves into a window of its own that stays on
+//             top of every app and snaps to the screen's edges
+//             (src/MiniForm.cs), to keep going with jEditor minimized. The
+//             dock and its rail go, and the photos take the room. Its ⧉, or
+//             its own close button, docks it again. Minimizing jEditor while
+//             it's working pops it out by itself, and bringing jEditor back
+//             docks it again (right-click Pop out: on or off)
 //
-// The pieces are in one place at a time: popped out, the dock no longer
-// has it, and its toolbar button shows a dot. The popped-out window is a
-// page of jEditor's own (mini.html) that this page fills and keeps up to
-// date, so there's one scan and one camera, whichever place shows them.
+// There's one panel: the scanner or the camera, never both. The switch goes
+// from one to the other, and waits while one is working.
+//
+// The popped-out window is a page of jEditor's own (mini.html) that the
+// panel itself is moved into, not a copy, so there's one scan and one
+// camera, whichever place shows them. find() looks for its parts in both.
 
 const DevDock = {
     // { popOnMin: false } when turned off; { width, wide }: dragged to, px
     KEY: 'jeditor.devDock',
     NARROWEST: 280, // px; the widest is half the window
     KINDS: ['scan', 'cam'],
-    MINI: { scan: [260, 340], cam: [300, 336] }, // the popped-out window's size
+    // The popped-out window's sizes: the scanner's and the camera's setup and
+    // the photos coming in, the live view, and the glass preview (or the
+    // live view made bigger). Resized, each is remembered
+    POP: { small: [400, 560], live: [620, 740], wide: [1100, 780] },
 
-    popped: {}, // kind → the window it's popped out into
-    auto: {}, // kind → popped out by minimizing jEditor
+    win: null, // the window it's popped out into
+    auto: false, // popped out by minimizing jEditor
     count: { scan: 0, cam: 0 }, // came in since it was opened
-    active: 'scan',
 
-    el(id) { return document.getElementById(id); },
+    // One of its parts, in the dock or popped out
+    find(id) {
+        return document.getElementById(id) || (this.popDoc && this.popDoc.getElementById(id)) || null;
+    },
+
+    el(id) { return this.find(id); },
+    all(sel) { return [...(this.dock || this.el('dev-dock')).querySelectorAll(sel)]; },
     panel(k) { return this.el(k === 'scan' ? 'scan-panel' : 'cam-panel'); },
+    owner(k) { return k === 'scan' ? Scan : Camera; },
+    other(k) { return k === 'scan' ? 'cam' : 'scan'; },
 
     init(app) {
         this.app = app;
-        const dock = this.el('dev-dock');
+        const dock = this.dock = this.el('dev-dock');
         if (!dock || !(Host.has('scan') || Host.has('camera'))) return;
         // Anything the panels change (what they show, their state, what
         // came in, the live view) is passed on to the rail and the
@@ -63,23 +73,25 @@ const DevDock = {
         document.querySelectorAll('.mode-screen').forEach(m => watch.observe(m, { attributes: true, attributeFilter: ['class'] }));
         this.el('dock-open').addEventListener('click', () => this.setRail(false));
         dock.querySelectorAll('input[name="dock-tab"]').forEach(r => r.addEventListener('change', () => {
-            if (r.checked) this.show(r.value);
+            if (r.checked) this.owner(r.value).open();
+            this.sync(); // it may have stayed (no project open)
         }));
         dock.querySelectorAll('[data-show]').forEach(b => b.addEventListener('click', () => {
             this.setRail(false);
-            this.show(b.dataset.show);
+            this.show();
         }));
         dock.querySelectorAll('[data-go]').forEach(b => b.addEventListener('click', () => this.go(b.dataset.go)));
         for (const k of this.KINDS) {
             const pop = this.el(`${k}-pop`);
             if (!pop) continue;
-            pop.addEventListener('click', () => this.popOut(k));
+            pop.addEventListener('click', () => { if (this.win) this.popIn(); else this.popOut(); });
             pop.addEventListener('contextmenu', (e) => {
                 e.preventDefault();
                 e.stopPropagation();
+                if (this.win) return;
                 const on = this.popOnMin();
                 app.openContextMenu([
-                    ['Pop out now', () => this.popOut(k)],
+                    ['Pop out now', () => this.popOut()],
                     ['Pop out when jEditor is minimized', () => this.setPopOnMin(!on), false, on]
                 ], e.clientX, e.clientY);
             });
@@ -87,16 +99,19 @@ const DevDock = {
         this.initGrip(dock);
         // The Windows app says when its window is minimized or back (bridge.js)
         addEventListener('jeditor-minimized', (e) => this.minimized(!!(e.detail && e.detail.minimized)));
-        addEventListener('pagehide', () => this.KINDS.forEach(k => this.popIn(k, { quiet: true })));
+        addEventListener('pagehide', () => this.popIn({ quiet: true }));
         // Its width (style.css: --dock-now) changes what's beside it: the
         // grid, the photo, a mode's canvas, which follow the window's size
         this.width = 0;
-        new ResizeObserver(() => {
-            const w = dock.classList.contains('hidden') ? 0 : dock.offsetWidth;
-            if (w === this.width) return;
-            this.width = w;
-            dispatchEvent(new Event('resize'));
-        }).observe(dock);
+        new ResizeObserver(() => this.resized()).observe(dock);
+        this.watchSizes(window);
+        // Its look follows jEditor's while it's popped out
+        new MutationObserver(() => { if (this.popDoc) this.dress(this.popDoc); }).observe(document.documentElement, { attributes: true });
+        // A question it asks is jEditor's own: its window comes forward
+        const ask = document.getElementById('ui-dialog');
+        if (ask) new MutationObserver(() => {
+            if (this.popDoc && !ask.classList.contains('hidden')) this.showApp();
+        }).observe(ask, { attributes: true, attributeFilter: ['class'] });
         this.sync();
     },
 
@@ -107,64 +122,75 @@ const DevDock = {
         return !!p && !p.classList.contains('hidden') && !p.classList.contains('host-missing');
     },
 
-    docked(k) { return this.isOpen(k) && !this.popped[k]; },
+    // The one that's open, if either is
+    open() { return this.KINDS.find(k => this.isOpen(k)) || null; },
 
     // Adjust, Paint, Crop or Duplicates is open: the dock is a rail there
     inMode() { return !!document.querySelector('.mode-screen:not(.hidden)'); },
 
     isRail() { return !!this.rail || this.inMode(); },
 
-    // Its controls can be seen: docked in full and chosen, or popped out
-    showing(k) {
-        if (this.popped[k]) return this.isOpen(k);
-        return this.docked(k) && !this.isRail() && this.active === k;
+    // Its controls can be seen: docked in full, or popped out
+    showing(k) { return this.isOpen(k) && (!!this.win || !this.isRail()); },
+
+    // The panel is about to be this one's (scan.js and camera.js open()):
+    // the other is closed, unless it's working: then that's shown instead
+    take(k) {
+        const o = this.other(k);
+        if (!this.isOpen(o)) return true;
+        if (!this.busy(o)) {
+            this.owner(o).close();
+            if (!this.isOpen(o)) return true;
+        }
+        this.app.showToast(this.busyText(o), 3500);
+        this.show();
+        return false;
     },
 
-    // Shown in full, and chosen (scan.js and camera.js open())
-    show(k) {
-        this.active = k;
-        if (this.popped[k]) {
-            try { this.popped[k].focus(); } catch (e) { /* closed */ }
-        }
+    busyText(k) { return k === 'scan' ? 'Stop the scan first, then switch to the camera' : 'Disconnect the camera first, then switch to the scanner'; },
+
+    // Shown in full (scan.js and camera.js open())
+    show() {
+        this.rail = false;
+        if (this.win) try { this.win.focus(); } catch (e) { /* closed */ }
         this.sync();
     },
 
-    // › folds it to the rail; ‹ (or a device in the rail) opens it again
+    // › folds it to the rail; ‹ (or the device in the rail) opens it again
     setRail(on) {
-        this.rail = !!on;
+        this.rail = !!on && !this.win;
         this.sync();
     },
 
     sync() {
-        const dock = this.el('dev-dock');
+        const dock = this.dock;
         if (!dock) return;
         const root = document.documentElement;
-        for (const k of this.KINDS) {
-            // Closed: it starts counting again, and isn't left popped out
-            if (!this.isOpen(k)) {
-                this.count[k] = 0;
-                if (this.popped[k]) this.popIn(k, { quiet: true });
-            }
-        }
-        const docked = this.KINDS.filter(k => this.docked(k));
-        if (!docked.includes(this.active) && docked.length) this.active = docked[0];
-        const on = docked.length > 0;
-        if (dock.classList.contains('hidden') === on) dock.classList.toggle('hidden', !on);
+        const k = this.open();
+        // Closed: it starts counting again, and isn't left popped out
+        for (const x of this.KINDS) if (x !== k) this.count[x] = 0;
+        if (!k && this.win) this.popIn({ quiet: true });
+        const on = !!k && !this.win;
+        if (dock.classList.contains('hidden') === !!k) dock.classList.toggle('hidden', !k);
         root.classList.toggle('dock-on', on);
         root.classList.toggle('dock-folded', on && this.isRail());
+        // The switch, where there's a scanner and a camera to switch between
         const tabs = this.el('dock-tabs');
-        tabs.classList.toggle('hidden', docked.length < 2);
-        const tab = tabs.querySelector(`input[value="${this.active}"]`);
-        if (tab && !tab.checked) tab.checked = true;
-        for (const k of this.KINDS) {
-            const p = this.panel(k);
-            if (!p) continue;
-            const away = !docked.includes(k) || k !== this.active;
-            if (p.classList.contains('dock-away') !== away) p.classList.toggle('dock-away', away);
-            this.syncRail(k, docked.includes(k));
-            this.syncButton(k);
-            if (this.popped[k] && this.popped[k]._mini) this.syncMini(k);
+        tabs.classList.toggle('hidden', !(Host.has('scan') && Host.has('camera')));
+        const busy = !!k && this.busy(k);
+        for (const r of tabs.querySelectorAll('input')) {
+            if (r.checked !== (r.value === k)) r.checked = r.value === k;
+            const wait = busy && r.value !== k;
+            if (r.disabled !== wait) r.disabled = wait;
+            const why = wait ? this.busyText(k) : '';
+            if (r.parentElement.title !== why) r.parentElement.title = why;
         }
+        for (const x of this.KINDS) {
+            if (!this.panel(x)) continue;
+            this.syncRail(x, x === k);
+            this.syncButton(x);
+        }
+        if (this.popDoc) this.syncPop(k);
         // The live view only while it can be seen (frames cost the camera time)
         const live = this.showing('cam');
         if (live !== this._live) {
@@ -173,11 +199,20 @@ const DevDock = {
         }
     },
 
+    // What's beside the dock follows the window's size: told when the
+    // room it has changes
+    resized() {
+        const w = this.win || this.dock.classList.contains('hidden') ? 0 : this.dock.offsetWidth;
+        if (w === this.width) return;
+        this.width = w;
+        dispatchEvent(new Event('resize'));
+    },
+
     // The toolbar's Scan or Camera button: a dot while it's popped out
     // (clicking it brings that window forward)
     syncButton(k) {
         const b = this.el(k === 'scan' ? 'btn-scan' : 'btn-camera');
-        if (b) b.classList.toggle('dock-elsewhere', !!this.popped[k]);
+        if (b) b.classList.toggle('dock-elsewhere', !!this.win && this.isOpen(k));
     },
 
     // ---- The one big button: what the panel's own main button does now ----
@@ -213,7 +248,7 @@ const DevDock = {
     stops(k) { const b = this.primary(k); return !!b && /stop$/.test(b.id); },
 
     syncRail(k, shown) {
-        const row = this.el('dock-rail').querySelector(`[data-kind="${k}"]`);
+        const row = this.dock.querySelector(`[data-kind="${k}"]`);
         if (!row) return;
         if (row.hidden === shown) row.hidden = !shown;
         if (!shown) return;
@@ -250,8 +285,8 @@ const DevDock = {
     // The glass previewed, or the live view made bigger: a width of its own
     // (style.css: --dock-w)
     widthName() {
-        const p = this.panel(this.active);
-        return p && (p.dataset.state === 'preview' || p.classList.contains('big')) ? 'wide' : 'width';
+        const p = this.panel(this.open() || 'scan');
+        return p.dataset.state === 'preview' || p.classList.contains('big') ? 'wide' : 'width';
     },
 
     // px, or null for the dock's own width
@@ -302,12 +337,21 @@ const DevDock = {
             this.setWidth(n, null);
             this.setPref(n, undefined);
         });
-        // The buttons float over what's in the dock: how much room they
-        // take (two rows when it's narrow), for what runs under them
-        const feet = new ResizeObserver((entries) => {
-            for (const { target } of entries) if (target.offsetHeight) target.parentElement.style.setProperty('--foot-h', `${target.offsetHeight}px`);
+    },
+
+    // The buttons float over what's in the dock: how much room they take
+    // (two rows when it's narrow), for what runs under them; and the glass
+    // fitted to its room (scan-preview.js). Watched by the window it's in:
+    // jEditor's own does no layout while it's minimized
+    watchSizes(win) {
+        if (this._sizes) this._sizes.disconnect();
+        this._sizes = new win.ResizeObserver((entries) => {
+            for (const { target } of entries) {
+                if (target.id === 'scan-pv-stage') ScanPreview.fit();
+                else if (target.offsetHeight) target.parentElement.style.setProperty('--foot-h', `${target.offsetHeight}px`);
+            }
         });
-        dock.querySelectorAll('.scan-dock-foot').forEach(f => feet.observe(f));
+        this.all('.scan-dock-foot, #scan-pv-stage').forEach(f => this._sizes.observe(f));
     },
 
     // ---- Pop out ----
@@ -319,50 +363,89 @@ const DevDock = {
         this.app.showToast(on ? 'Scan and Camera pop out when jEditor is minimized' : 'Scan and Camera stay in jEditor when it\'s minimized', 3000);
     },
 
-    // Into a small window that stays on top (mini.html, filled from here)
-    popOut(k, { auto = false } = {}) {
-        if (!Host.has('popout') || !this.isOpen(k)) return false;
-        if (this.popped[k]) {
-            try { this.popped[k].focus(); } catch (e) { /* closed */ }
+    // Into a window of its own that stays on top (mini.html, which the
+    // panel is moved into once it's there: miniReady)
+    popOut({ auto = false } = {}) {
+        const k = this.open();
+        if (!Host.has('popout') || !k) return false;
+        if (this.win) {
+            try { this.win.focus(); } catch (e) { /* closed */ }
             return true;
         }
-        const [w, h] = this.MINI[k];
+        this.popName = this.popSizeName(k);
+        const [w, h] = this.popSize(this.popName);
         // The app makes it its own kind of window: on top, out of the
         // taskbar, snapped to the screen's edges (src/MiniForm.cs)
-        const win = window.open(`mini.html?${k}`, `jeditor-mini-${k}`, `popup,width=${w},height=${h}`);
+        const win = window.open('mini.html', 'jeditor-mini-panel', `popup,width=${w},height=${h}`);
         if (!win) return false;
-        this.popped[k] = win;
-        this.auto[k] = auto;
-        // mini.html says when it's there (miniReady); until then, its spot
+        this.win = win;
+        this.auto = auto;
+        // Gone without saying (pagehide): docked again all the same
+        this._gone = setInterval(() => { if (win.closed && this.win === win) this.popIn({ closed: true }); }, 500);
         this.sync();
         return true;
     },
 
-    // mini.html has loaded: filled from here
+    // mini.html has loaded: the panel moves in
     miniReady(win) {
-        const k = this.KINDS.find(x => this.popped[x] === win);
-        if (!k) { try { win.close(); } catch (e) { /* gone */ } return; }
-        this.buildMini(k, win);
+        if (this.win !== win) { try { win.close(); } catch (e) { /* gone */ } return; }
+        const d = this.popDoc = win.document;
+        this.dress(d);
+        d.body.className = 'mini-body';
+        this.home = document.createComment('dev-dock');
+        this.dock.before(this.home);
+        this.dock.classList.add('popped');
+        d.body.appendChild(this.dock);
+        this.watchSizes(win);
         // Its own close button docks it again
-        win.addEventListener('pagehide', () => {
-            if (this.popped[k] === win) this.popIn(k, { closed: true });
+        win.addEventListener('pagehide', () => { if (this.win === win) this.popIn({ closed: true }); });
+        // Resized by hand: that size is remembered
+        let due = 0;
+        win.addEventListener('resize', () => {
+            clearTimeout(due);
+            due = setTimeout(() => {
+                if (this.win !== win || !win.innerWidth) return;
+                const [w, h] = this.popSize(this.popName);
+                if (Math.abs(win.innerWidth - w) > 2 || Math.abs(win.innerHeight - h) > 2) this.setPref('pop', { ...this.prefs().pop, [this.popName]: [win.innerWidth, win.innerHeight] });
+            }, 300);
+        });
+        // F12 takes a photo here too
+        d.addEventListener('keydown', (e) => {
+            if (e.key !== 'F12' || !Camera.connected) return;
+            e.preventDefault();
+            Camera.shoot();
         });
         this.sync();
+        this.resized();
     },
 
-    // Back into the dock. `quiet`: not brought forward (jEditor is closing,
-    // or the scanner or camera was closed)
-    popIn(k, { quiet = false, closed = false } = {}) {
-        const win = this.popped[k];
+    // Back into the dock, at the width it had. `quiet`: jEditor isn't
+    // brought forward (it's closing, or the scanner or camera was closed)
+    popIn({ quiet = false, closed = false } = {}) {
+        const win = this.win;
         if (!win) return;
-        delete this.popped[k];
-        delete this.auto[k];
+        this.win = null;
+        this.auto = false;
+        clearInterval(this._gone);
+        if (this.popDoc) {
+            for (const b of this.all('.dock-pop')) {
+                b.title = 'Pop out: keeps working with jEditor minimized';
+                b.setAttribute('aria-label', 'Pop out');
+            }
+            this.popDoc = null;
+            this.dock.classList.remove('popped');
+            this.home.replaceWith(this.dock);
+            this.watchSizes(window);
+        }
         if (!closed) try { win.close(); } catch (e) { /* gone */ }
-        if (quiet) return;
-        this.active = k;
         this.rail = false;
         this.sync();
-        // From the popped-out window: jEditor comes back with it
+        this.resized();
+        if (!quiet) this.showApp();
+    },
+
+    // jEditor's own window, back from minimized and in front
+    showApp() {
         const native = window.JEditorNative;
         if (native && native.showWindow) native.showWindow();
     },
@@ -370,138 +453,51 @@ const DevDock = {
     // The window minimized (true) or back (false): what's working pops
     // out with it, and back in again
     minimized(min) {
+        const k = this.open();
         if (min) {
-            if (!this.popOnMin()) return;
-            for (const k of this.KINDS) if (this.docked(k) && this.busy(k)) this.popOut(k, { auto: true });
-        } else {
-            for (const k of this.KINDS) {
-                if (!this.popped[k] || !this.auto[k]) continue;
-                this.popIn(k, { quiet: true });
-                this.active = k; // shown again, as it was
-            }
-            this.sync();
-        }
+            if (k && !this.win && this.popOnMin() && this.busy(k)) this.popOut({ auto: true });
+        } else if (this.win && this.auto) this.popIn({ quiet: true });
     },
 
     // ---- The popped-out window ----
 
-    ICONS: {
-        in: '<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M15 9v6H9"/><path d="M15 15 7 7"/></svg>'
-    },
-
-    buildMini(k, win) {
-        const d = win.document;
+    // jEditor's look: light or dark, the accent, the density, the platform
+    dress(d) {
         const html = d.documentElement;
-        // jEditor's look: light or dark, the accent, the density, the platform
         for (const a of [...document.documentElement.attributes]) {
-            if (a.name === 'class') html.className = a.value.split(/\s+/).filter(c => c && !c.startsWith('dock-')).join(' ');
-            else if (a.name.startsWith('data-') || a.name === 'style') html.setAttribute(a.name, a.value);
+            const v = a.name === 'class' ? a.value.split(/\s+/).filter(c => c && !c.startsWith('dock-')).join(' ') : a.value;
+            if ((a.name === 'class' || a.name === 'style' || a.name.startsWith('data-')) && html.getAttribute(a.name) !== v) html.setAttribute(a.name, v);
         }
-        d.title = k === 'scan' ? 'Scan' : 'Camera';
-        const body = d.body;
-        body.className = 'mini-body';
-        body.innerHTML = `
-            <div class="mini" data-kind="${k}">
-                <div class="mini-head">
-                    <span class="dock-dot" aria-hidden="true"></span>
-                    <span class="mini-name"></span>
-                    <span class="mini-state"></span>
-                    <button type="button" class="btn ghost icon sm mini-in" title="Back into jEditor" aria-label="Back into jEditor">${this.ICONS.in}</button>
-                </div>
-                <div class="mini-view"><img class="mini-img" alt="" draggable="false"><div class="mini-kept scan-kept-bed" aria-hidden="true"></div><span class="mini-note"></span></div>
-                <div class="mini-status" role="status"></div>
-                <div class="mini-meta"><span class="mini-dest"></span><span class="mini-count"></span></div>
-                <label class="scan-live-show mini-show" title="Opens each photo large in jEditor as it comes in"><span>Show each new photo</span><input type="checkbox" class="switch"></label>
-                <button type="button" class="btn primary mini-go"></button>
-            </div>`;
-        const q = (s) => body.querySelector(s);
-        win._mini = { root: q('.mini'), q };
-        q('.mini-in').addEventListener('click', () => this.popIn(k));
-        q('.mini-go').addEventListener('click', () => this.go(k));
-        // The same switch as the panel's (scan.js, camera.js: setShow)
-        q('.mini-show input').addEventListener('change', (e) => {
-            const own = this.el(`${k}-show-live`);
-            own.checked = e.target.checked;
-            own.dispatchEvent(new Event('change'));
-        });
-        // Double-click what it sees: back into jEditor, to change things there
-        q('.mini-view').addEventListener('dblclick', () => this.popIn(k));
-        // F12 takes a photo here too
-        d.addEventListener('keydown', (e) => {
-            if (e.key === 'F12' && k === 'cam') {
-                e.preventDefault();
-                Camera.shoot();
-            }
-        });
-        this.syncMini(k);
+        for (const a of [...html.attributes]) if (a.name.startsWith('data-') && !document.documentElement.hasAttribute(a.name)) html.removeAttribute(a.name);
     },
 
-    syncMini(k) {
-        const win = this.popped[k];
-        const m = win && win._mini;
-        if (!m) return;
-        const { q } = m;
+    popSizeName(k) {
         const p = this.panel(k);
-        const state = p.dataset.state;
-        const set = (sel, text) => { const e = q(sel); if (e.textContent !== text) e.textContent = text; };
-        m.root.dataset.busy = this.busy(k) ? '1' : '';
-        m.root.dataset.state = state;
-        set('.mini-name', this.deviceName(k));
-        set('.mini-state', this.stateText(k));
-        // What it sees
-        const img = q('.mini-img'), kept = q('.mini-kept');
-        let src = '', note = '', keptHtml = '';
-        if (k === 'cam') {
-            const frame = this.el('cam-frame');
-            src = frame.getAttribute('src') || '';
-            note = src ? '' : (this.el('cam-view-note').textContent || (state === 'setup' ? 'Not connected' : ''));
-        } else {
-            const keptBox = this.el('scan-kept');
-            if (keptBox && !keptBox.classList.contains('hidden') && state !== 'scanning') keptHtml = this.el('scan-kept-bed').innerHTML;
-            else {
-                const last = this.el('scan-strip').querySelector('figure:last-child img');
-                src = last ? last.src : '';
-            }
-            if (!src && !keptHtml) note = state === 'scanning' ? 'Scanning…' : 'Nothing scanned yet';
-        }
-        if ((img.getAttribute('src') || '') !== src) { if (src) img.src = src; else img.removeAttribute('src'); }
-        img.hidden = !src;
-        if (kept.innerHTML !== keptHtml) {
-            kept.innerHTML = keptHtml;
-            kept.style.aspectRatio = keptHtml ? this.el('scan-kept-bed').style.aspectRatio : '';
-        }
-        kept.hidden = !keptHtml;
-        set('.mini-note', note);
-        const status = this.el(k === 'scan' ? 'scan-status' : 'cam-status');
-        set('.mini-status', status ? status.textContent : '');
-        q('.mini-status').classList.toggle('error', !!status && status.classList.contains('error'));
-        const folder = this.el(k === 'scan' ? 'scan-folder' : 'cam-folder').value;
-        set('.mini-dest', `Into ${Folders.label(folder)}`);
-        set('.mini-count', this.count[k] ? `${this.count[k]} in` : '');
-        const show = q('.mini-show input'), own = this.el(`${k}-show-live`);
-        if (own && show.checked !== own.checked) show.checked = own.checked;
-        const go = q('.mini-go'), b = this.primary(k);
-        set('.mini-go', this.goText(k));
-        go.disabled = !b || b.disabled;
-        go.classList.toggle('primary', !this.stops(k));
-        go.classList.toggle('secondary', this.stops(k));
+        if (p.dataset.state === 'preview' || p.classList.contains('big')) return 'wide';
+        return k === 'cam' && p.dataset.state !== 'setup' ? 'live' : 'small';
     },
 
-    // The scanner's or the camera's name, as its list says it
-    deviceName(k) {
-        const sel = this.el(k === 'scan' ? 'scan-device' : 'cam-device');
-        const o = sel && sel.selectedOptions[0];
-        return o && o.value ? o.textContent.replace(/\s*\(.*\)$/, '') : (k === 'scan' ? 'Scanner' : 'Camera');
+    popSize(name) {
+        const own = (this.prefs().pop || {})[name];
+        const [w, h] = Array.isArray(own) ? own : this.POP[name];
+        return [Math.min(w, screen.availWidth), Math.min(h, screen.availHeight - 40)];
     },
 
-    stateText(k) {
-        const p = this.panel(k);
-        const s = p.dataset.state;
-        if (k === 'scan') {
-            if (p.classList.contains('waiting')) return 'Previewing';
-            return { scanning: 'Scanning', done: 'Done', preview: 'Preview' }[s] || 'Ready';
+    // Its title, and as big as what it shows now needs: it grows for the
+    // glass preview and the live view, as the old windows did
+    syncPop(k) {
+        const title = k === 'cam' ? 'Camera' : 'Scan';
+        if (this.popDoc.title !== title) this.popDoc.title = title;
+        for (const b of this.all('.dock-pop')) {
+            const t = 'Back into jEditor';
+            if (b.title !== t) { b.title = t; b.setAttribute('aria-label', t); }
         }
-        return { live: 'Live', connecting: 'Connecting…' }[s] || 'Not connected';
+        const name = this.popSizeName(k);
+        if (name === this.popName) return;
+        this.popName = name;
+        const [w, h] = this.popSize(name);
+        const native = window.JEditorNative;
+        if (native && native.popSize) native.popSize(w, h);
     }
 };
 
