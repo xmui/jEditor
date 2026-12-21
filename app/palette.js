@@ -182,6 +182,8 @@ const Palette = {
             out.push(this.cmd('menu.open', 'Open folder…', 'open folder', '', () => a.browseFolder()));
             if (ctx === 'photos') {
                 if (typeof Export !== 'undefined') out.push(this.cmd('menu.export', 'Export…', 'export', '', () => Export.open({ files: a.selection.size ? [...a.selection] : null })));
+                // (a setting: it says how it is now)
+                for (const [label, run, , on] of Edits.menuItems()) out.push(this.cmd('menu.keepEdits', `${label}: ${on ? 'on' : 'off'}`, 'save edits into the photos as you go this project', '', run));
                 if (a.pasteFromMenu) out.push(this.cmd('menu.paste', 'Paste image', 'paste image from another app clipboard', this.keyOf('edit.pasteImage'), () => a.pasteFromMenu()));
             }
             if (typeof Tour !== 'undefined' && Tour.start) out.push(this.cmd('menu.tour', 'Take the tour', 'tour', '', () => Tour.start()));

@@ -1285,7 +1285,10 @@ const PROJECT = `
                     row.click();
                     return [...was, Edits.keeping(), app.uiPrefs.keepEdits];
                 };
+                const find = () => { Palette.ctx = 'photos'; return Palette.collect().filter(x => x.action === 'menu.keepEdits').map(x => x.name).join(); };
+                out.found = [find()];
                 out.ticked = click();
+                out.found.push(find());
                 out.unticked = click();
                 await Edits.flush();
                 window.showDirectoryPicker = async () => b;
@@ -1316,6 +1319,7 @@ const PROJECT = `
         check('save question: the answer is the project\'s, kept with its edits; the default and the question stay', !!r.chose && JSON.stringify(r.chose) === '[true,false,false,true,true]', JSON.stringify(r.chose));
         check('save question: the project\'s ⋯ and the grid\'s menu have Keep edits in jEditor, unticked', !!r.menu && JSON.stringify(r.menu) === '[false,false]', JSON.stringify(r.menu));
         check('save question: the project\'s ⋯ ticks and unticks it, its hint the same both ways', JSON.stringify([r.ticked, r.unticked]) === JSON.stringify([['false', 'Unticked: saved into the photos as you go', true, true], ['true', 'Unticked: saved into the photos as you go', false, true]]), JSON.stringify([r.ticked, r.unticked]));
+        check('save question: Find anything has it, saying how it is', !!r.found && r.found.join() === 'Keep edits in jEditor: off,Keep edits in jEditor: on', JSON.stringify(r.found));
         check('save question: ... for that project only (another still keeps its edits), and it stays', r.other === true && r.stays === false, JSON.stringify([r.other, r.stays]));
         check('save question: another project is asked; Don\'t ask again makes it the default and stops asking', r.second === 'How should Party save edits?' && !!r.dontAsk && r.dontAsk[0] && r.dontAsk[1] && r.dontAsk[2] === false, JSON.stringify([r.second, r.dontAsk]));
         check('save question: opened again it isn\'t asked, and keeps its own choice (into the photos)', !!r.back && JSON.stringify(r.back) === '[false,true,false]', JSON.stringify(r.back));
