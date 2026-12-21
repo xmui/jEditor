@@ -2056,6 +2056,10 @@ const Adjust = {
     },
 
     presetMenu(x, y) {
+        this.app.openContextMenu(this.presetItems(), x, y);
+    },
+
+    presetItems() {
         const list = this.presets();
         const items = list.map(p => [p.name, () => this.setAll(this.withOwnSpots(p.adj))]);
         if (items.length) items.push(['—']);
@@ -2064,7 +2068,7 @@ const Adjust = {
             items.push(['—']);
             for (const p of list) items.push([`Delete “${p.name}”`, () => this.savePresets(this.presets().filter(q => q.name !== p.name)), true]);
         }
-        this.app.openContextMenu(items, x, y);
+        return items;
     },
 
     async savePreset() {

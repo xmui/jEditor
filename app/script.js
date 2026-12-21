@@ -1456,7 +1456,7 @@ const app = {
     },
 
     initSidebarResize() {
-        for (const grip of document.querySelectorAll('.side-grip, .side-edge')) {
+        for (const grip of document.querySelectorAll('.side-grip[data-side], .side-edge')) {
             const side = grip.dataset.side;
             const edge = grip.classList.contains('side-edge'); // the line a hidden sidebar leaves
             const panel = edge ? document.getElementById(grip.dataset.for)
