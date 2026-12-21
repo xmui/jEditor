@@ -394,6 +394,7 @@ The UI is plain JavaScript with no dependencies, in `app/`:
 - `folders.js`: folders: the folder list, moving and copying photos, making, renaming and deleting folders
 - `flags.js`: flags (star, rescan, color labels) and search
 - `watch.js`: watching the folder for changes, and rescanning
+- `devdock.js`, `mini.html`, `mini.js`: where Scan and Camera sit: the dock down the window's right edge (the photos move over for it), its rail (folded, and in Adjust, Paint and Crop), the switch between them, and Pop out, a small window of their own that stays on top (the Windows app's `src/MiniForm.cs`), filled and kept up to date from the page
 - `start.js`: Home: its tiles, the Settings menu (When jEditor opens), the update dot, All projects, and on the web the app for this computer
 - `palette.js`: Find anything (`Ctrl+K`): the box, what it finds where you are (the shortcuts' commands, the theme menus' own, photos, folders, projects), matching and ranking, and running the one picked
 - `places.js`: the sidebar's places in the apps: the project's name and its picker (find a project), Recents, pinned folders and drives with the room on each, renaming a project in place (and its Undo), and All projects… on Home

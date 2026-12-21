@@ -1,8 +1,8 @@
 // Scanning (the Windows app): photos from a scanner straight into the open
-// project, in the scan dock: a panel floating over the photos (drag it by
-// its title, resize it by its edges, make it small with —) that never blocks
-// anything, so you can keep working, or work in another window, while it
-// scans.
+// project, in the dock down the window's right edge (devdock.js): it makes
+// room rather than covering the photos, › folds it to a slim rail, and Pop
+// out moves it into a small window that stays on top, so you can keep
+// working, or work in another app, while it scans.
 //
 //   setup     which scanner (only those plugged in and on; the rest under
 //             More…), which folder of the project and how to name the
@@ -37,7 +37,6 @@
 const Scan = {
     KEY: 'jeditor.scan', // last scanner used (this PC)
     KEY_COMPAT: 'jeditor.scanCompat', // scanners in compatibility mode
-    KEY_POS: 'jeditor.scanDock', // where the dock was dragged to
     KEY_DETAILS: 'jeditor.scanDetails', // Details showing
     KEY_MODE: 'jeditor.scanMode', // how each scanner is used: glass, feeder or driver
     KEY_SWAP: 'jeditor.scanSwap', // scanners whose front and back are swapped
@@ -45,7 +44,6 @@ const Scan = {
     KEY_BED: 'jeditor.scanBed', // each scanner's glass size, when chosen
     KEY_EPSON: 'jeditor.scanEpson', // an Epson feeder's own fixes, when changed: { even, streaks }
     KEY_KEEP: 'jeditor.scanKeep', // scanners kept listed though not found plugged in (on the network)
-    KEY_SIZE: 'jeditor.scanDockSize', // the dock's size, when it was resized
     KEY_AREA: 'jeditor.scanArea', // each scanner's kept area: { boxes, bedW, bedH }
     KEY_AREA_ON: 'jeditor.scanAreaOn', // Keep this area (on unless turned off)
     MORE: '\u0000more', // the scanner list's More… item
@@ -78,7 +76,7 @@ const Scan = {
         if (!panel || !Host.has('scan')) return;
         this.el('btn-scan').addEventListener('click', () => this.open());
         this.el('scan-x').addEventListener('click', () => this.close());
-        this.el('scan-min').addEventListener('click', () => this.setSmall(!panel.classList.contains('small')));
+        this.el('scan-min').addEventListener('click', () => this.setSmall(true));
         this.el('scan-cancel').addEventListener('click', () => this.close());
         this.el('scan-stop').addEventListener('click', () => FolderCache.native().cancelScan());
         this.el('scan-settings').addEventListener('click', () => this.setState('setup'));
@@ -147,7 +145,6 @@ const Scan = {
             e.stopPropagation();
             this.close();
         });
-        this.initDrag();
     },
 
     // Keys typed in the dock are its own (the photo shortcuts wait)
@@ -168,6 +165,7 @@ const Scan = {
         if (this.running) {
             panel.classList.remove('hidden');
             this.setSmall(false);
+            DevDock.show('scan');
             return;
         }
         if (!app.dirHandle || app.fixedFiles) {
@@ -176,8 +174,8 @@ const Scan = {
         }
         panel.classList.remove('hidden');
         this.setSmall(false);
+        DevDock.show('scan');
         this.setState('setup');
-        this.fitDock();
         if (this.detailsWanted()) this.showDetails(true);
         this.fillFolders();
         this.fillNames();
@@ -197,7 +195,7 @@ const Scan = {
         await this.loadCaps();
     },
 
-    // While it scans, closing only makes it small
+    // While it scans, closing only folds it to the rail
     close() {
         if (this.running) return this.setSmall(true);
         if (this.waiting) FolderCache.native().cancelScan(); // a preview: stop it
@@ -226,10 +224,9 @@ const Scan = {
         if (remember) try { localStorage.setItem(this.KEY_DETAILS, on ? '1' : '0'); } catch (e) { /* private */ }
     },
 
+    // Folded to the dock's rail (devdock.js), or shown in full
     setSmall(small) {
-        this.el('scan-panel').classList.toggle('small', small);
-        if (this.fitDock) this.fitDock();
-        this.el('scan-min').title = small ? 'Show it all' : 'Make small';
+        DevDock.setRail(small);
     },
 
     setState(state) {
@@ -252,110 +249,10 @@ const Scan = {
         this.syncKept();
     },
 
-    // Dragged by its title; stays where it was put. Fitted on screen each
-    // time it opens and when the window changes size (a spot chosen in a
-    // big window would leave it hanging off a small one), going back to
-    // that spot when there's room again
-    initDrag() {
-        const panel = this.el('scan-panel');
-        const head = this.el('scan-head');
-        const place = (x, y) => {
-            panel.style.removeProperty('--dock-max');
-            const r = panel.getBoundingClientRect();
-            // Below a theme's title bar and menu bar (themes.js)
-            const top = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--th-top')) || 0;
-            x = Math.max(4, Math.min(innerWidth - r.width - 4, x));
-            y = Math.max(top + 4, Math.min(innerHeight - r.height - 4, y));
-            Object.assign(panel.style, { left: `${x}px`, top: `${y}px`, right: 'auto', bottom: 'auto' });
-            panel.style.setProperty('--dock-max', `${innerHeight - y - 4}px`);
-            return { x, y };
-        };
-        // Its size, when it was resized: no bigger than the window
-        const size = () => {
-            const want = this.get(this.KEY_SIZE, null);
-            panel.classList.toggle('sized', !!want);
-            if (!want) {
-                panel.style.removeProperty('width');
-                panel.style.removeProperty('height');
-                return;
-            }
-            panel.style.width = `${Math.min(want.w, innerWidth - 8)}px`;
-            panel.style.height = `${Math.min(want.h, innerHeight - 8)}px`;
-        };
-        this.fitDock = () => {
-            size();
-            let want = null;
-            try { want = JSON.parse(localStorage.getItem(this.KEY_POS) || 'null'); } catch (e) { /* none */ }
-            if (want && !panel.classList.contains('hidden')) place(want.x, want.y);
-        };
-        this.initResize(place, size);
-        addEventListener('resize', () => this.fitDock());
-        head.addEventListener('pointerdown', (e) => {
-            if (e.button !== 0 || e.target.closest('button')) return;
-            const r = panel.getBoundingClientRect();
-            const dx = e.clientX - r.left, dy = e.clientY - r.top;
-            head.setPointerCapture(e.pointerId);
-            let pos = null;
-            const move = (ev) => { pos = place(ev.clientX - dx, ev.clientY - dy); };
-            const up = () => {
-                head.removeEventListener('pointermove', move);
-                head.removeEventListener('pointerup', up);
-                if (!pos) return;
-                try { localStorage.setItem(this.KEY_POS, JSON.stringify(pos)); } catch (err) { /* private */ }
-            };
-            head.addEventListener('pointermove', move);
-            head.addEventListener('pointerup', up);
-        });
-    },
-
-    // Resized by its edges and corners, as a window is; the size is kept,
-    // and where it was put with it. Double-click an edge: its usual size
-    initResize(place, size) {
-        const panel = this.el('scan-panel');
-        const MIN_W = 340, MIN_H = 220;
-        panel.querySelectorAll('.scan-grip').forEach(grip => {
-            const edge = grip.dataset.edge;
-            grip.addEventListener('dblclick', () => {
-                try { localStorage.removeItem(this.KEY_SIZE); } catch (e) { /* private */ }
-                this.fitDock();
-            });
-            grip.addEventListener('pointerdown', (e) => {
-                if (e.button !== 0) return;
-                e.preventDefault();
-                const r = panel.getBoundingClientRect();
-                const x0 = e.clientX, y0 = e.clientY;
-                grip.setPointerCapture(e.pointerId);
-                panel.style.setProperty('--dock-max', 'none');
-                let box = null;
-                const move = (ev) => {
-                    const dx = ev.clientX - x0, dy = ev.clientY - y0;
-                    let { left, top, right, bottom } = r;
-                    if (edge.includes('w')) left = Math.max(4, Math.min(right - MIN_W, left + dx));
-                    if (edge.includes('e')) right = Math.min(innerWidth - 4, Math.max(left + MIN_W, right + dx));
-                    if (edge.includes('n')) top = Math.max(4, Math.min(bottom - MIN_H, top + dy));
-                    if (edge.includes('s')) bottom = Math.min(innerHeight - 4, Math.max(top + MIN_H, bottom + dy));
-                    box = { x: left, y: top, w: right - left, h: bottom - top };
-                    panel.classList.add('sized');
-                    Object.assign(panel.style, { left: `${left}px`, top: `${top}px`, right: 'auto', bottom: 'auto', width: `${box.w}px`, height: `${box.h}px` });
-                };
-                const up = () => {
-                    grip.removeEventListener('pointermove', move);
-                    grip.removeEventListener('pointerup', up);
-                    if (!box) { place(r.left, r.top); return; }
-                    this.put(this.KEY_SIZE, { w: Math.round(box.w), h: Math.round(box.h) });
-                    this.put(this.KEY_POS, { x: Math.round(box.x), y: Math.round(box.y) });
-                    size();
-                    place(box.x, box.y);
-                };
-                grip.addEventListener('pointermove', move);
-                grip.addEventListener('pointerup', up);
-            });
-        });
-    },
-
     // ---- The photos coming in ----
 
     async addThumb(folder, name) {
+        DevDock.came('scan');
         const strip = this.el('scan-strip');
         const fig = document.createElement('figure');
         const cap = document.createElement('figcaption');

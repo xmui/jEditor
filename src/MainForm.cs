@@ -58,6 +58,8 @@ sealed class MainForm : Form
         this.options = options;
         AppWindows.Added(this);
         FormClosed += (_, _) => AppWindows.Closed(this);
+        // Scan or Camera popped out from this window goes with it
+        FormClosed += (_, _) => MiniForm.CloseFor(this);
         settings = options.SmokeDir is null ? Settings.Load() : new Settings();
         pendingFolder = options.Folder;
         backdrop = settings.Backdrop ?? "none";
@@ -396,6 +398,13 @@ sealed class MainForm : Form
 
     void OnNewWindowRequested(object? sender, CoreWebView2NewWindowRequestedEventArgs e)
     {
+        // Scan or Camera popped out (app/devdock.js): a small window of its
+        // own, on top of every app (MiniForm)
+        if (IsOurs(e.Uri) && e.Name.StartsWith("jeditor-mini-", StringComparison.Ordinal) && options.UiDir is not null)
+        {
+            MiniForm.Open(this, Core.Environment, e, HostName, options.UiDir, background);
+            return;
+        }
         e.Handled = true;
         if (!IsOurs(e.Uri)) OpenOutside(e.Uri);
     }
@@ -588,6 +597,9 @@ sealed class MainForm : Form
                 break;
             case "cancelBurn":
                 if (copies.TryGetValue(msg["burn"]?.GetValue<long>() ?? 0, out var burning)) burning.Cancel();
+                break;
+            case "showWindow":
+                MiniForm.Restore(this);
                 break;
             case "tetherShoot":
                 tether?.Shoot();
@@ -1577,10 +1589,17 @@ sealed class MainForm : Form
             Post(new { type = "windowState", maximized = WindowState == FormWindowState.Maximized, own = ownTitleBar });
     }
 
+    // Minimized or back, for Scan and Camera to pop out with it (devdock.js)
+    bool wasMinimized;
+
     protected override void OnResize(EventArgs e)
     {
         base.OnResize(e);
         if (ownTitleBar) PostWindowState();
+        bool minimized = WindowState == FormWindowState.Minimized;
+        if (minimized == wasMinimized) return;
+        wasMinimized = minimized;
+        if (web.CoreWebView2 is not null && IsOurs(Core.Source)) Post(new { type = "minimized", minimized });
     }
 
     [StructLayout(LayoutKind.Sequential)]

@@ -1,6 +1,7 @@
 // Tethered shooting (the Windows app): a camera on USB (a Sony Alpha in
 // PC Remote mode) shooting straight into the open project, as Lightroom's
-// tethered capture does. In a dock like the scan dock:
+// tethered capture does. In the dock beside the scanner's (devdock.js),
+// which folds to a rail and pops out into a small window that stays on top:
 //
 //   setup       which camera, which folder of the project, the names (next
 //               in the folder's sequence, as for scans), keep a copy on the
@@ -15,7 +16,6 @@
 
 const Camera = {
     KEY: 'jeditor.camera', // last camera and choices (this PC)
-    KEY_POS: 'jeditor.camDock',
     STRIP: 6,
 
     el(id) { return document.getElementById(id); },
@@ -27,7 +27,7 @@ const Camera = {
         if (!panel || !Host.has('camera')) return;
         this.el('btn-camera').addEventListener('click', () => this.open());
         this.el('cam-x').addEventListener('click', () => this.close());
-        this.el('cam-min').addEventListener('click', () => this.setSmall(!panel.classList.contains('small')));
+        this.el('cam-min').addEventListener('click', () => this.setSmall(true));
         this.el('cam-big').addEventListener('click', () => this.setBig(!panel.classList.contains('big')));
         // A double-click on the live view makes it bigger, and back (audit A6)
         this.el('cam-view').addEventListener('dblclick', (e) => {
@@ -51,7 +51,8 @@ const Camera = {
             this.save();
             if (this.session) this.native().tetherSet({ keepOnCard: this.el('cam-card').checked });
         });
-        this.el('cam-show').addEventListener('change', () => this.save());
+        this.el('cam-show').addEventListener('change', () => this.setShow(this.el('cam-show').checked));
+        this.el('cam-show-live').addEventListener('change', () => this.setShow(this.el('cam-show-live').checked));
         this.el('cam-form').addEventListener('submit', (e) => {
             e.preventDefault();
             this.connect();
@@ -77,7 +78,13 @@ const Camera = {
         }, true);
         this.el('cam-frame').addEventListener('load', () => this.native().tetherAck());
         this.el('cam-frame').addEventListener('error', () => this.native().tetherAck());
-        this.initDrag();
+    },
+
+    // Show each new photo: both switches (the one always in view, and the
+    // setup's), remembered
+    setShow(on) {
+        this.el('cam-show').checked = this.el('cam-show-live').checked = on;
+        this.save();
     },
 
     // Keys typed in the dock are its own
@@ -113,6 +120,7 @@ const Camera = {
         if (this.session) {
             panel.classList.remove('hidden');
             this.setSmall(false);
+            DevDock.show('cam');
             return;
         }
         if (!app.dirHandle || app.fixedFiles) {
@@ -121,10 +129,11 @@ const Camera = {
         }
         const p = this.prefs();
         this.el('cam-card').checked = p.keepOnCard !== false;
-        this.el('cam-show').checked = p.show !== false;
+        this.el('cam-show').checked = this.el('cam-show-live').checked = p.show !== false;
         this.el('cam-liveview').checked = p.live !== false;
         panel.classList.remove('hidden');
         this.setSmall(false);
+        DevDock.show('cam');
         this.setState('setup');
         this.fillFolders();
         this.fillNames();
@@ -132,7 +141,7 @@ const Camera = {
         await this.loadCameras(false);
     },
 
-    // While connected, closing only makes it small
+    // While connected, closing only folds it to the rail
     close() {
         if (this.session) return this.setSmall(true);
         this.el('cam-panel').classList.add('hidden');
@@ -142,9 +151,9 @@ const Camera = {
         }
     },
 
+    // Folded to the dock's rail (devdock.js), or shown in full
     setSmall(small) {
-        this.el('cam-panel').classList.toggle('small', small);
-        this.el('cam-min').title = small ? 'Show it all' : 'Make small';
+        DevDock.setRail(small);
         this.syncLive();
     },
 
@@ -161,44 +170,13 @@ const Camera = {
         }
     },
 
-    // Live view only while it can be seen (frames cost the camera time)
+    // Live view only while it can be seen, in the dock or popped out
+    // (frames cost the camera time)
     syncLive() {
-        const panel = this.el('cam-panel');
-        const on = this.el('cam-liveview').checked && !panel.classList.contains('small') && !panel.classList.contains('hidden');
+        const on = this.el('cam-liveview').checked && DevDock.showing('cam');
         if (this.session) this.native().tetherLive(on);
         if (!on) this.el('cam-frame').removeAttribute('src');
         this.el('cam-view-note').textContent = !this.el('cam-liveview').checked && this.connected ? 'Live view is off' : (this.viewNote || '');
-    },
-
-    initDrag() {
-        const panel = this.el('cam-panel');
-        const head = this.el('cam-head');
-        const place = (x, y) => {
-            const r = panel.getBoundingClientRect();
-            x = Math.max(4, Math.min(innerWidth - r.width - 4, x));
-            y = Math.max(4, Math.min(innerHeight - 40, y));
-            Object.assign(panel.style, { left: `${x}px`, top: `${y}px`, right: 'auto', bottom: 'auto' });
-            return { x, y };
-        };
-        try {
-            const pos = JSON.parse(localStorage.getItem(this.KEY_POS) || 'null');
-            if (pos) requestAnimationFrame(() => place(pos.x, pos.y));
-        } catch (e) { /* none */ }
-        head.addEventListener('pointerdown', (e) => {
-            if (e.button !== 0 || e.target.closest('button') || panel.classList.contains('big')) return;
-            const r = panel.getBoundingClientRect();
-            const dx = e.clientX - r.left, dy = e.clientY - r.top;
-            head.setPointerCapture(e.pointerId);
-            let pos = null;
-            const move = (ev) => { pos = place(ev.clientX - dx, ev.clientY - dy); };
-            const up = () => {
-                head.removeEventListener('pointermove', move);
-                head.removeEventListener('pointerup', up);
-                if (pos) try { localStorage.setItem(this.KEY_POS, JSON.stringify(pos)); } catch (err) { /* private */ }
-            };
-            head.addEventListener('pointermove', move);
-            head.addEventListener('pointerup', up);
-        });
     },
 
     // ---- Cameras ----
@@ -324,7 +302,7 @@ const Camera = {
             result = await native.tether({
                 camera, name, folder: path, prefix, next, digits,
                 keepOnCard: this.el('cam-card').checked,
-                live: this.el('cam-liveview').checked && !panel.classList.contains('small')
+                live: this.el('cam-liveview').checked && DevDock.showing('cam')
             }, (e) => {
                 if (e.kind === 'connected') {
                     this.connected = true;
@@ -399,6 +377,7 @@ const Camera = {
     },
 
     async addThumb(folder, name) {
+        DevDock.came('cam');
         const strip = this.el('cam-strip');
         const fig = document.createElement('figure');
         const cap = document.createElement('figcaption');

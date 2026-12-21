@@ -56,6 +56,7 @@
     <script src="scan-preview.js"></script>
     <script src="scan.js"></script>
     <script src="camera.js"></script>
+    <script src="devdock.js"></script>
     <script src="places.js"></script>
     <script src="import.js"></script>
     <script src="blank.js"></script>
@@ -1560,314 +1561,342 @@
         </div>
     </div>
 
-    <!-- The scan dock (scan.js): floats over the photos, never in the way -->
-    <div id="scan-panel" class="scan-dock hidden" data-needs="scan" role="dialog" aria-labelledby="scan-title" data-state="setup">
-        <div id="scan-head" class="scan-dock-head" title="Drag to move">
-            <span class="scan-dot" aria-hidden="true"></span>
-            <h2 id="scan-title" class="scan-dock-title">Scan into this project</h2>
-            <button id="scan-details" type="button" class="btn ghost sm scan-details-btn" title="Details: what the scanner is doing" aria-pressed="false">Details</button>
-            <button id="scan-min" type="button" class="btn ghost icon sm" title="Make small" aria-label="Make small">
-                <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14"/></svg>
-            </button>
-            <button id="scan-x" type="button" class="btn ghost icon sm" title="Close (Esc)" aria-label="Close">
-                <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
-            </button>
+    <!-- Scan and Camera (devdock.js): docked to the window's right edge,
+         solid as the sidebar, making room rather than covering the photos.
+         Collapses to a rail (and is one in Adjust, Paint and Crop); each
+         pops out into a small window that stays on top (Pop out) -->
+    <aside id="dev-dock" class="dev-dock hidden" aria-label="Scan and Camera">
+        <div id="dock-tabs" class="seg dock-tabs hidden" role="radiogroup" aria-label="Scanner or camera">
+            <label><input type="radio" name="dock-tab" value="scan" checked><span>Scanner</span></label>
+            <label><input type="radio" name="dock-tab" value="cam"><span>Camera</span></label>
         </div>
-        <form id="scan-form" class="scan-dock-body">
-            <div id="scan-setup" class="scan-body">
-                <section class="scan-sec">
-                    <h3 class="scan-sec-head">Scanner</h3>
-                    <span class="scan-row">
-                        <select id="scan-device" class="field" aria-label="Scanner"></select>
-                        <button id="scan-refresh" type="button" class="btn ghost icon" title="Look for scanners again" aria-label="Look for scanners again">
-                            <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/><path d="M8 16H3v5"/></svg>
-                        </button>
-                    </span>
-                    <div id="scan-problems" class="scan-note"></div>
-                    <div class="seg scan-mode" id="scan-mode-row" role="radiogroup" aria-label="How to scan">
-                        <label id="scan-mode-glass"><input type="radio" name="scan-mode" value="glass" checked><span>Glass</span></label>
-                        <label id="scan-mode-feeder"><input type="radio" name="scan-mode" value="feeder"><span>Feeder</span></label>
-                    </div>
-                    <p class="scan-hint" id="scan-help-glass">Lay prints on the glass, as many as fit. jEditor previews it and boxes each print; each box is saved as its own photo.</p>
-                    <p class="scan-hint hidden" id="scan-help-feeder">Load a stack into the feeder: the whole batch goes through, each photo showing up as it's scanned. Then load the next and Scan more.</p>
-                    <p class="scan-hint hidden" id="scan-help-driver">The scanner's own window opens next: choose the resolution and feeder there.</p>
-                </section>
-                <section class="scan-sec">
-                    <h3 class="scan-sec-head">Save to</h3>
-                    <select id="scan-folder" class="field" aria-label="Folder"></select>
-                    <span class="scan-row">
-                        <input id="scan-prefix" class="field" type="text" spellcheck="false" autocomplete="off" aria-label="Name before the number" title="The name before the number">
-                        <input id="scan-next" class="field scan-num" type="number" min="0" step="1" aria-label="First number" title="The first number">
-                    </span>
-                    <small id="scan-preview" class="scan-preview"></small>
-                </section>
-                <!-- The rest, folded under one line that says what it's set to,
-                     until Change… (audit A5: the scanner, how and where first) -->
-                <details class="scan-more" id="scan-more">
-                <summary class="scan-more-sum"><span id="scan-sum" class="scan-sum"></span><span class="scan-more-go">Change…</span></summary>
-                <section class="scan-sec" id="scan-opts-home"></section>
-                <section class="scan-sec scan-checks">
-                    <h3 class="scan-sec-head">Each photo</h3>
-                    <div class="scan-switches">
-                        <label class="scan-switch" for="scan-autocrop" data-experiment="auto-crop">
-                            <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 2v14a2 2 0 0 0 2 2h14"/><path d="M18 22V8a2 2 0 0 0-2-2H2"/></svg>
-                            <span>Auto crop<small>jEditor finds each print and crops to it.</small></span>
-                            <input id="scan-autocrop" type="checkbox" class="switch">
-                        </label>
-                        <label class="scan-switch" for="scan-upright">
-                            <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2.3 5.7"/><path d="M20 4v7h-7"/></svg>
-                            <span>Turn upright<small>Turns each photo the right way up, when it's sure.</small></span>
-                            <input id="scan-upright" type="checkbox" class="switch">
-                        </label>
-                        <label class="scan-switch" for="scan-show">
-                            <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>
-                            <span>Show each one as it comes in<small>Opens the newest scan large.</small></span>
-                            <input id="scan-show" type="checkbox" class="switch">
-                        </label>
-                    </div>
-                    <div class="scan-hw" id="scan-hw">
-                        <h3 class="scan-sec-head">The scanner</h3>
+        <div id="dock-rail" class="dock-rail">
+            <button id="dock-open" type="button" class="btn ghost icon sm" title="Show it all" aria-label="Show it all">
+                <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="m15 6-6 6 6 6"/></svg>
+            </button>
+            <div class="dock-rail-dev" data-kind="scan">
+                <button type="button" class="dock-rail-show" data-show="scan" title="Show the scanner" aria-label="Show the scanner"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 13h18v6a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1z"/><path d="M5 13 19 6"/><path d="M7 17h5"/></svg><span class="dock-dot" aria-hidden="true"></span></button>
+                <button type="button" class="dock-go" data-go="scan"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 13h18v6a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1z"/><path d="M5 13 19 6"/><path d="M7 17h5"/></svg></button>
+                <span class="dock-count" data-count="scan"></span>
+            </div>
+            <div class="dock-rail-dev" data-kind="cam">
+                <button type="button" class="dock-rail-show" data-show="cam" title="Show the camera" aria-label="Show the camera"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3z"/><circle cx="12" cy="13" r="3"/></svg><span class="dock-dot" aria-hidden="true"></span></button>
+                <button type="button" class="dock-go" data-go="cam"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3z"/><circle cx="12" cy="13" r="3"/></svg></button>
+                <span class="dock-count" data-count="cam"></span>
+            </div>
+        </div>
+        <div id="scan-panel" class="scan-dock hidden" data-needs="scan" role="region" aria-labelledby="scan-title" data-state="setup">
+            <div id="scan-head" class="scan-dock-head">
+                <span class="scan-dot" aria-hidden="true"></span>
+                <h2 id="scan-title" class="scan-dock-title">Scan into this project</h2>
+                <button id="scan-details" type="button" class="btn ghost sm scan-details-btn" title="Details: what the scanner is doing" aria-pressed="false">Details</button>
+                <button id="scan-pop" type="button" class="btn ghost icon sm dock-pop" data-needs="popout" title="Pop out: keeps working with jEditor minimized" aria-label="Pop out">
+                    <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="8" width="13" height="13" rx="2"/><path d="M13 3h8v8"/><path d="m21 3-9 9"/></svg>
+                </button>
+                <button id="scan-min" type="button" class="btn ghost icon sm" title="Collapse to the side" aria-label="Collapse to the side">
+                    <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg>
+                </button>
+                <button id="scan-x" type="button" class="btn ghost icon sm" title="Close (Esc)" aria-label="Close">
+                    <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
+                </button>
+            </div>
+            <form id="scan-form" class="scan-dock-body">
+                <div id="scan-setup" class="scan-body">
+                    <section class="scan-sec">
+                        <h3 class="scan-sec-head">Scanner</h3>
+                        <span class="scan-row">
+                            <select id="scan-device" class="field" aria-label="Scanner"></select>
+                            <button id="scan-refresh" type="button" class="btn ghost icon" title="Look for scanners again" aria-label="Look for scanners again">
+                                <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/><path d="M8 16H3v5"/></svg>
+                            </button>
+                        </span>
+                        <div id="scan-problems" class="scan-note"></div>
+                        <div class="seg scan-mode" id="scan-mode-row" role="radiogroup" aria-label="How to scan">
+                            <label id="scan-mode-glass"><input type="radio" name="scan-mode" value="glass" checked><span>Glass</span></label>
+                            <label id="scan-mode-feeder"><input type="radio" name="scan-mode" value="feeder"><span>Feeder</span></label>
+                        </div>
+                        <p class="scan-hint" id="scan-help-glass">Lay prints on the glass, as many as fit. jEditor previews it and boxes each print; each box is saved as its own photo.</p>
+                        <p class="scan-hint hidden" id="scan-help-feeder">Load a stack into the feeder: the whole batch goes through, each photo showing up as it's scanned. Then load the next and Scan more.</p>
+                        <p class="scan-hint hidden" id="scan-help-driver">The scanner's own window opens next: choose the resolution and feeder there.</p>
+                    </section>
+                    <section class="scan-sec">
+                        <h3 class="scan-sec-head">Save to</h3>
+                        <select id="scan-folder" class="field" aria-label="Folder"></select>
+                        <span class="scan-row">
+                            <input id="scan-prefix" class="field" type="text" spellcheck="false" autocomplete="off" aria-label="Name before the number" title="The name before the number">
+                            <input id="scan-next" class="field scan-num" type="number" min="0" step="1" aria-label="First number" title="The first number">
+                        </span>
+                        <small id="scan-preview" class="scan-preview"></small>
+                    </section>
+                    <!-- The rest, folded under one line that says what it's set to,
+                         until Change… (audit A5: the scanner, how and where first) -->
+                    <details class="scan-more" id="scan-more">
+                    <summary class="scan-more-sum"><span id="scan-sum" class="scan-sum"></span><span class="scan-more-go">Change…</span></summary>
+                    <section class="scan-sec" id="scan-opts-home"></section>
+                    <section class="scan-sec scan-checks">
+                        <h3 class="scan-sec-head">Each photo</h3>
                         <div class="scan-switches">
-                            <label class="scan-switch" for="scan-autosize" id="scan-autosize-row">
-                                <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7V5a2 2 0 0 1 2-2h2M17 3h2a2 2 0 0 1 2 2v2M21 17v2a2 2 0 0 1-2 2h-2M7 21H5a2 2 0 0 1-2-2v-2"/><rect x="7" y="8" width="10" height="8" rx="1"/></svg>
-                                <span>Crops each photo itself<small>Uses the scanner's own crop.</small></span>
-                                <input id="scan-autosize" type="checkbox" class="switch">
+                            <label class="scan-switch" for="scan-autocrop" data-experiment="auto-crop">
+                                <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 2v14a2 2 0 0 0 2 2h14"/><path d="M18 22V8a2 2 0 0 0-2-2H2"/></svg>
+                                <span>Auto crop<small>jEditor finds each print and crops to it.</small></span>
+                                <input id="scan-autocrop" type="checkbox" class="switch">
                             </label>
-                            <label class="scan-switch" for="scan-even" id="scan-even-row">
-                                <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 3v18M12 8h7M12 12h9M12 16h7"/></svg>
-                                <span>Curled photo correction<small>Evens out the edges of curled photos.</small></span>
-                                <input id="scan-even" type="checkbox" class="switch">
+                            <label class="scan-switch" for="scan-upright">
+                                <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2.3 5.7"/><path d="M20 4v7h-7"/></svg>
+                                <span>Turn upright<small>Turns each photo the right way up, when it's sure.</small></span>
+                                <input id="scan-upright" type="checkbox" class="switch">
                             </label>
-                            <label class="scan-switch" for="scan-streaks" id="scan-streaks-row">
-                                <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4v16M12 4v16M17 4v16"/></svg>
-                                <span>Reduce lines and streaks<small>From dust inside the feeder.</small></span>
-                                <input id="scan-streaks" type="checkbox" class="switch">
+                            <label class="scan-switch" for="scan-show">
+                                <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>
+                                <span>Show each one as it comes in<small>Opens the newest scan large.</small></span>
+                                <input id="scan-show" type="checkbox" class="switch">
                             </label>
                         </div>
-                    </div>
-                </section>
-                <details class="scan-adv" id="scan-adv">
-                    <summary>Advanced</summary>
-                    <label class="scan-check" for="scan-driver">
-                        <input id="scan-driver" type="checkbox">
-                        <span>Use the scanner's own window instead<small>Its own settings, like dust removal, if jEditor's aren't enough. Remembered for this scanner.</small></span>
-                    </label>
-                    <label class="scan-check" for="scan-swap" id="scan-swap-row">
-                        <input id="scan-swap" type="checkbox">
-                        <span>This scanner's front and back are swapped<small>Turn on if one-sided scans show the back. Remembered for this scanner.</small></span>
-                    </label>
-                    <div class="scan-own hidden" id="scan-own-row">
-                        <span class="scan-row">
-                            <button id="scan-own" type="button" class="btn secondary sm">Scanner's own settings…</button>
-                            <button id="scan-own-forget" type="button" class="btn ghost sm hidden" title="Go back to the driver's defaults">Forget</button>
-                        </span>
-                        <small id="scan-own-note">Opens the scanner's own window for settings jEditor doesn't have. Save there, and feeder scans use them from then on.</small>
-                    </div>
-                    <label class="scan-check" for="scan-compat" id="scan-compat-row">
-                        <input id="scan-compat" type="checkbox">
-                        <span>Older TWAIN mode<small>Try this if the scanner doesn't respond. Some older drivers need it.</small></span>
-                    </label>
-                </details>
-                </details>
-            </div>
-            <div id="scan-opts" class="scan-opts">
-                <div class="scan-sec-bar">
-                    <h3 class="scan-sec-head">Settings</h3>
-                    <select id="scan-setup-pick" class="field sm" aria-label="Saved setup" title="Saved setups"><option value="">Custom</option></select>
-                    <button id="scan-setup-save" type="button" class="btn ghost sm" title="Save these settings under a name">Save…</button>
-                    <button id="scan-setup-del" type="button" class="btn ghost icon sm" title="Delete this setup" aria-label="Delete this setup">
-                        <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h18"/><path d="M8 6V4h8v2"/><path d="M19 6l-1 14H6L5 6"/></svg>
-                    </button>
+                        <div class="scan-hw" id="scan-hw">
+                            <h3 class="scan-sec-head">The scanner</h3>
+                            <div class="scan-switches">
+                                <label class="scan-switch" for="scan-autosize" id="scan-autosize-row">
+                                    <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7V5a2 2 0 0 1 2-2h2M17 3h2a2 2 0 0 1 2 2v2M21 17v2a2 2 0 0 1-2 2h-2M7 21H5a2 2 0 0 1-2-2v-2"/><rect x="7" y="8" width="10" height="8" rx="1"/></svg>
+                                    <span>Crops each photo itself<small>Uses the scanner's own crop.</small></span>
+                                    <input id="scan-autosize" type="checkbox" class="switch">
+                                </label>
+                                <label class="scan-switch" for="scan-even" id="scan-even-row">
+                                    <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 3v18M12 8h7M12 12h9M12 16h7"/></svg>
+                                    <span>Curled photo correction<small>Evens out the edges of curled photos.</small></span>
+                                    <input id="scan-even" type="checkbox" class="switch">
+                                </label>
+                                <label class="scan-switch" for="scan-streaks" id="scan-streaks-row">
+                                    <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4v16M12 4v16M17 4v16"/></svg>
+                                    <span>Reduce lines and streaks<small>From dust inside the feeder.</small></span>
+                                    <input id="scan-streaks" type="checkbox" class="switch">
+                                </label>
+                            </div>
+                        </div>
+                    </section>
+                    <details class="scan-adv" id="scan-adv">
+                        <summary>Advanced</summary>
+                        <label class="scan-check" for="scan-driver">
+                            <input id="scan-driver" type="checkbox">
+                            <span>Use the scanner's own window instead<small>Its own settings, like dust removal, if jEditor's aren't enough. Remembered for this scanner.</small></span>
+                        </label>
+                        <label class="scan-check" for="scan-swap" id="scan-swap-row">
+                            <input id="scan-swap" type="checkbox">
+                            <span>This scanner's front and back are swapped<small>Turn on if one-sided scans show the back. Remembered for this scanner.</small></span>
+                        </label>
+                        <div class="scan-own hidden" id="scan-own-row">
+                            <span class="scan-row">
+                                <button id="scan-own" type="button" class="btn secondary sm">Scanner's own settings…</button>
+                                <button id="scan-own-forget" type="button" class="btn ghost sm hidden" title="Go back to the driver's defaults">Forget</button>
+                            </span>
+                            <small id="scan-own-note">Opens the scanner's own window for settings jEditor doesn't have. Save there, and feeder scans use them from then on.</small>
+                        </div>
+                        <label class="scan-check" for="scan-compat" id="scan-compat-row">
+                            <input id="scan-compat" type="checkbox">
+                            <span>Older TWAIN mode<small>Try this if the scanner doesn't respond. Some older drivers need it.</small></span>
+                        </label>
+                    </details>
+                    </details>
                 </div>
-                <div class="scan-opts-grid">
-                    <label class="scan-field" for="scan-dpi">Resolution
-                        <select id="scan-dpi" class="field"></select>
+                <div id="scan-opts" class="scan-opts">
+                    <div class="scan-sec-bar">
+                        <h3 class="scan-sec-head">Settings</h3>
+                        <select id="scan-setup-pick" class="field sm" aria-label="Saved setup" title="Saved setups"><option value="">Custom</option></select>
+                        <button id="scan-setup-save" type="button" class="btn ghost sm" title="Save these settings under a name">Save…</button>
+                        <button id="scan-setup-del" type="button" class="btn ghost icon sm" title="Delete this setup" aria-label="Delete this setup">
+                            <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h18"/><path d="M8 6V4h8v2"/><path d="M19 6l-1 14H6L5 6"/></svg>
+                        </button>
+                    </div>
+                    <div class="scan-opts-grid">
+                        <label class="scan-field" for="scan-dpi">Resolution
+                            <select id="scan-dpi" class="field"></select>
+                        </label>
+                        <label class="scan-field" for="scan-color">Color
+                            <select id="scan-color" class="field">
+                                <option value="color">Color</option>
+                                <option value="gray">Grayscale</option>
+                            </select>
+                        </label>
+                        <label class="scan-field" for="scan-sides" id="scan-sides-row">Sides
+                            <select id="scan-sides" class="field">
+                                <option value="front">Front</option>
+                                <option value="back">Back</option>
+                                <option value="both">Both (backs as -b)</option>
+                            </select>
+                        </label>
+                        <label class="scan-field" for="scan-format">File
+                            <select id="scan-format" class="field">
+                                <option value="jpeg">JPEG</option>
+                                <option value="png">PNG (lossless)</option>
+                                <option value="tiff">TIFF (lossless; jEditor can't show it)</option>
+                            </select>
+                        </label>
+                    </div>
+                    <small id="scan-dpi-note" class="scan-hint hidden"></small>
+                    <label class="scan-slider" for="scan-quality" id="scan-quality-row"><span>JPEG quality</span>
+                        <input id="scan-quality" type="range" min="60" max="100" step="1" value="95">
+                        <output id="scan-quality-out">95</output>
                     </label>
-                    <label class="scan-field" for="scan-color">Color
-                        <select id="scan-color" class="field">
-                            <option value="color">Color</option>
-                            <option value="gray">Grayscale</option>
-                        </select>
+                    <label class="scan-slider" for="scan-bright"><span>Brightness</span>
+                        <input id="scan-bright" type="range" min="-100" max="100" step="1" value="0">
+                        <output id="scan-bright-out">0</output>
                     </label>
-                    <label class="scan-field" for="scan-sides" id="scan-sides-row">Sides
-                        <select id="scan-sides" class="field">
-                            <option value="front">Front</option>
-                            <option value="back">Back</option>
-                            <option value="both">Both (backs as -b)</option>
-                        </select>
-                    </label>
-                    <label class="scan-field" for="scan-format">File
-                        <select id="scan-format" class="field">
-                            <option value="jpeg">JPEG</option>
-                            <option value="png">PNG (lossless)</option>
-                            <option value="tiff">TIFF (lossless; jEditor can't show it)</option>
-                        </select>
+                    <label class="scan-slider" for="scan-contrast"><span>Contrast</span>
+                        <input id="scan-contrast" type="range" min="-100" max="100" step="1" value="0">
+                        <output id="scan-contrast-out">0</output>
                     </label>
                 </div>
-                <small id="scan-dpi-note" class="scan-hint hidden"></small>
-                <label class="scan-slider" for="scan-quality" id="scan-quality-row"><span>JPEG quality</span>
-                    <input id="scan-quality" type="range" min="60" max="100" step="1" value="95">
-                    <output id="scan-quality-out">95</output>
-                </label>
-                <label class="scan-slider" for="scan-bright"><span>Brightness</span>
-                    <input id="scan-bright" type="range" min="-100" max="100" step="1" value="0">
-                    <output id="scan-bright-out">0</output>
-                </label>
-                <label class="scan-slider" for="scan-contrast"><span>Contrast</span>
-                    <input id="scan-contrast" type="range" min="-100" max="100" step="1" value="0">
-                    <output id="scan-contrast-out">0</output>
-                </label>
-            </div>
-            <div id="scan-live" class="scan-live">
-                <div id="scan-summary" class="scan-summary"></div>
-                <label class="scan-live-show" for="scan-show-live" title="Opens each new scan large as it comes in (the same as Show each one in the settings)">
+                <div id="scan-live" class="scan-live">
+                    <div id="scan-summary" class="scan-summary"></div>
+                    <div id="scan-strip" class="scan-strip" aria-label="The last photos scanned"></div>
+                    <div id="scan-status" class="scan-status" role="status"></div>
+                </div>
+                <div id="scan-pv" class="scan-pv">
+                    <div id="scan-pv-stage" class="scan-pv-stage">
+                        <div id="scan-pv-bed" class="scan-pv-bed">
+                            <img id="scan-pv-img" alt="" draggable="false" style="filter:url(#scan-pv-adjust)">
+                            <svg width="0" height="0" style="position:absolute" aria-hidden="true"><filter id="scan-pv-adjust" color-interpolation-filters="sRGB"><feComponentTransfer><feFuncR id="scan-adj-r" type="linear" slope="1" intercept="0"/><feFuncG id="scan-adj-g" type="linear" slope="1" intercept="0"/><feFuncB id="scan-adj-b" type="linear" slope="1" intercept="0"/></feComponentTransfer></filter></svg>
+                            <div id="scan-pv-boxes" class="scan-pv-boxes" tabindex="0" aria-label="The scanner's glass: click a print to box it, or drag to draw a box"></div>
+                        </div>
+                        <div class="scan-pv-wait" role="status"><span class="scan-dot" aria-hidden="true"></span><span id="scan-pv-wait"></span></div>
+                    </div>
+                    <div class="scan-pv-side">
+                        <section class="scan-sec">
+                            <div id="scan-pv-count" class="scan-pv-count"></div>
+                            <small class="scan-hint">Click a print to box it, or drag on the glass to draw one. Drag a box to move it, a corner to resize, the round handle to tilt. <kbd>Delete</kbd> removes the selected box.</small>
+                            <div class="scan-pv-tools">
+                                <button id="scan-pv-again" type="button" class="btn secondary sm" title="Scan the glass again, small (after changing the prints)">Preview again</button>
+                                <button id="scan-pv-find" type="button" class="btn ghost sm" title="Put the boxes back where jEditor finds the prints">Find prints</button>
+                                <button id="scan-pv-clear" type="button" class="btn ghost sm">Clear</button>
+                            </div>
+                            <small id="scan-pv-names" class="scan-preview"></small>
+                            <label class="scan-switch" for="scan-pv-keep">
+                                <span>Keep this area<small>Scan more, and next time, scan these boxes with no new preview.</small></span>
+                                <input id="scan-pv-keep" type="checkbox" class="switch" checked>
+                            </label>
+                        </section>
+                        <section class="scan-sec">
+                            <h3 class="scan-sec-head">Glass</h3>
+                            <select id="scan-pv-glass" class="field" aria-label="Glass size" title="How big the scanner's glass is (remembered for this scanner)"></select>
+                        </section>
+                        <section class="scan-sec" id="scan-opts-pv"></section>
+                    </div>
+                </div>
+                <div id="scan-log" class="log-view hidden" aria-label="Details">
+                    <div class="log-view-head">
+                        <span>Details</span>
+                        <span class="scan-grow"></span>
+                        <button type="button" class="btn ghost sm" data-log="copy" title="Copy these lines, to send them on">Copy</button>
+                        <button type="button" class="btn ghost sm" data-log="file" title="Show the whole log in {files}">Log file</button>
+                    </div>
+                    <div class="log-lines" tabindex="0"></div>
+                </div>
+                <div id="scan-kept" class="scan-kept hidden">
+                    <div id="scan-kept-bed" class="scan-kept-bed" aria-hidden="true"></div>
+                    <small id="scan-kept-text" class="scan-hint"></small>
+                    <button id="scan-kept-new" type="button" class="btn ghost sm" title="Preview the glass again, to change the area or box new prints">New preview</button>
+                </div>
+                <!-- Show each new photo: always in view, whatever it's doing -->
+                <label class="scan-live-show dock-show" for="scan-show-live" title="Opens each photo large as it comes in">
                     <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>
-                    <span>Show each one as it comes in</span>
+                    <span>Show each new photo</span>
                     <input id="scan-show-live" type="checkbox" class="switch">
                 </label>
-                <div id="scan-strip" class="scan-strip" aria-label="The last photos scanned"></div>
-                <div id="scan-status" class="scan-status" role="status"></div>
-            </div>
-            <div id="scan-pv" class="scan-pv">
-                <div id="scan-pv-stage" class="scan-pv-stage">
-                    <div id="scan-pv-bed" class="scan-pv-bed">
-                        <img id="scan-pv-img" alt="" draggable="false" style="filter:url(#scan-pv-adjust)">
-                        <svg width="0" height="0" style="position:absolute" aria-hidden="true"><filter id="scan-pv-adjust" color-interpolation-filters="sRGB"><feComponentTransfer><feFuncR id="scan-adj-r" type="linear" slope="1" intercept="0"/><feFuncG id="scan-adj-g" type="linear" slope="1" intercept="0"/><feFuncB id="scan-adj-b" type="linear" slope="1" intercept="0"/></feComponentTransfer></filter></svg>
-                        <div id="scan-pv-boxes" class="scan-pv-boxes" tabindex="0" aria-label="The scanner's glass: click a print to box it, or drag to draw a box"></div>
-                    </div>
-                    <div class="scan-pv-wait" role="status"><span class="scan-dot" aria-hidden="true"></span><span id="scan-pv-wait"></span></div>
-                </div>
-                <div class="scan-pv-side">
-                    <section class="scan-sec">
-                        <div id="scan-pv-count" class="scan-pv-count"></div>
-                        <small class="scan-hint">Click a print to box it, or drag on the glass to draw one. Drag a box to move it, a corner to resize, the round handle to tilt. <kbd>Delete</kbd> removes the selected box.</small>
-                        <div class="scan-pv-tools">
-                            <button id="scan-pv-again" type="button" class="btn secondary sm" title="Scan the glass again, small (after changing the prints)">Preview again</button>
-                            <button id="scan-pv-find" type="button" class="btn ghost sm" title="Put the boxes back where jEditor finds the prints">Find prints</button>
-                            <button id="scan-pv-clear" type="button" class="btn ghost sm">Clear</button>
-                        </div>
-                        <small id="scan-pv-names" class="scan-preview"></small>
-                        <label class="scan-switch" for="scan-pv-keep">
-                            <span>Keep this area<small>Scan more, and next time, scan these boxes with no new preview.</small></span>
-                            <input id="scan-pv-keep" type="checkbox" class="switch" checked>
-                        </label>
-                    </section>
-                    <section class="scan-sec">
-                        <h3 class="scan-sec-head">Glass</h3>
-                        <select id="scan-pv-glass" class="field" aria-label="Glass size" title="How big the scanner's glass is (remembered for this scanner)"></select>
-                    </section>
-                    <section class="scan-sec" id="scan-opts-pv"></section>
-                </div>
-            </div>
-            <div id="scan-log" class="log-view hidden" aria-label="Details">
-                <div class="log-view-head">
-                    <span>Details</span>
+                <div class="scan-dock-foot">
+                    <button id="scan-stop" type="button" class="btn secondary">Stop</button>
+                    <button id="scan-settings" type="button" class="btn ghost">Change settings</button>
                     <span class="scan-grow"></span>
-                    <button type="button" class="btn ghost sm" data-log="copy" title="Copy these lines, to send them on">Copy</button>
-                    <button type="button" class="btn ghost sm" data-log="file" title="Show the whole log in {files}">Log file</button>
+                    <button id="scan-cancel" type="button" class="btn secondary">Cancel</button>
+                    <button id="scan-whole" type="button" class="btn secondary" title="The whole glass as one photo, at the resolution chosen: no preview, no boxes">Scan whole glass</button>
+                    <button id="scan-go" type="submit" class="btn primary">Scan</button>
                 </div>
-                <div class="log-lines" tabindex="0"></div>
-            </div>
-            <div id="scan-kept" class="scan-kept hidden">
-                <div id="scan-kept-bed" class="scan-kept-bed" aria-hidden="true"></div>
-                <small id="scan-kept-text" class="scan-hint"></small>
-                <button id="scan-kept-new" type="button" class="btn ghost sm" title="Preview the glass again, to change the area or box new prints">New preview</button>
-            </div>
-            <div class="scan-dock-foot">
-                <button id="scan-stop" type="button" class="btn secondary">Stop</button>
-                <button id="scan-settings" type="button" class="btn ghost">Change settings</button>
-                <span class="scan-grow"></span>
-                <button id="scan-cancel" type="button" class="btn secondary">Cancel</button>
-                <button id="scan-whole" type="button" class="btn secondary" title="The whole glass as one photo, at the resolution chosen: no preview, no boxes">Scan whole glass</button>
-                <button id="scan-go" type="submit" class="btn primary">Scan</button>
-            </div>
-        </form>
-        <!-- Drag an edge or corner to resize it (scan.js); double-click one for its usual size -->
-        <div class="scan-grip" data-edge="n" aria-hidden="true"></div>
-        <div class="scan-grip" data-edge="s" aria-hidden="true"></div>
-        <div class="scan-grip" data-edge="e" aria-hidden="true"></div>
-        <div class="scan-grip" data-edge="w" aria-hidden="true"></div>
-        <div class="scan-grip" data-edge="nw" aria-hidden="true"></div>
-        <div class="scan-grip" data-edge="ne" aria-hidden="true"></div>
-        <div class="scan-grip" data-edge="sw" aria-hidden="true"></div>
-        <div class="scan-grip" data-edge="se" aria-hidden="true"></div>
-    </div>
-
-    <div id="cam-panel" class="scan-dock cam-dock hidden" data-needs="camera" role="dialog" aria-labelledby="cam-title" data-state="setup">
-        <div id="cam-head" class="scan-dock-head" title="Drag to move">
-            <span class="scan-dot" aria-hidden="true"></span>
-            <h2 id="cam-title" class="scan-dock-title">Camera</h2>
-            <button id="cam-details" type="button" class="btn ghost sm scan-details-btn" title="Details: what the camera is doing" aria-pressed="false">Details</button>
-            <button id="cam-big" type="button" class="btn ghost icon sm" title="Bigger live view" aria-label="Bigger live view" aria-pressed="false">
-                <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 3h6v6"/><path d="M9 21H3v-6"/><path d="M21 3l-7 7"/><path d="M3 21l7-7"/></svg>
-            </button>
-            <button id="cam-min" type="button" class="btn ghost icon sm" title="Make small" aria-label="Make small">
-                <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14"/></svg>
-            </button>
-            <button id="cam-x" type="button" class="btn ghost icon sm" title="Close (Esc)" aria-label="Close">
-                <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
-            </button>
+            </form>
         </div>
-        <form id="cam-form" class="scan-dock-body">
-            <div id="cam-setup" class="scan-body">
-                <label class="scan-field" for="cam-device">Camera
-                    <span class="scan-row">
-                        <select id="cam-device" class="field"></select>
-                        <button id="cam-refresh" type="button" class="btn ghost icon" title="Look for cameras again" aria-label="Look for cameras again">
-                            <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/><path d="M8 16H3v5"/></svg>
-                        </button>
-                    </span>
-                </label>
-                <div id="cam-note" class="scan-note"></div>
-                <label class="scan-field" for="cam-folder">Save into
-                    <select id="cam-folder" class="field"></select>
-                </label>
-                <div class="scan-field">Names
-                    <span class="scan-row">
-                        <input id="cam-prefix" class="field" type="text" spellcheck="false" autocomplete="off" aria-label="Name before the number">
-                        <input id="cam-next" class="field scan-num" type="number" min="0" step="1" aria-label="First number">
-                    </span>
-                    <small id="cam-names" class="scan-preview"></small>
-                </div>
-                <label class="scan-check" for="cam-card">
-                    <input id="cam-card" type="checkbox">
-                    <span>Keep a copy on the camera's card<small>Each photo also stays on the memory card, as a backup. Off: they only come to this PC.</small></span>
-                </label>
-                <label class="scan-check" for="cam-show">
-                    <input id="cam-show" type="checkbox">
-                    <span>Show each photo as it comes in<small>Opens each new photo large.</small></span>
-                </label>
-                <p class="set-help">On the camera: Menu → Network (or Setup) → USB Connection → <b>PC Remote</b>, then plug it into this PC with a USB cable. Photos taken here (F12) or with the camera's own button come straight into the project, RAW files too.</p>
+
+        <div id="cam-panel" class="scan-dock cam-dock hidden" data-needs="camera" role="region" aria-labelledby="cam-title" data-state="setup">
+            <div id="cam-head" class="scan-dock-head">
+                <span class="scan-dot" aria-hidden="true"></span>
+                <h2 id="cam-title" class="scan-dock-title">Camera</h2>
+                <button id="cam-details" type="button" class="btn ghost sm scan-details-btn" title="Details: what the camera is doing" aria-pressed="false">Details</button>
+                <button id="cam-big" type="button" class="btn ghost icon sm" title="Bigger live view" aria-label="Bigger live view" aria-pressed="false">
+                    <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 3h6v6"/><path d="M9 21H3v-6"/><path d="M21 3l-7 7"/><path d="M3 21l7-7"/></svg>
+                </button>
+                <button id="cam-pop" type="button" class="btn ghost icon sm dock-pop" data-needs="popout" title="Pop out: keeps working with jEditor minimized" aria-label="Pop out">
+                    <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="8" width="13" height="13" rx="2"/><path d="M13 3h8v8"/><path d="m21 3-9 9"/></svg>
+                </button>
+                <button id="cam-min" type="button" class="btn ghost icon sm" title="Collapse to the side" aria-label="Collapse to the side">
+                    <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg>
+                </button>
+                <button id="cam-x" type="button" class="btn ghost icon sm" title="Close (Esc)" aria-label="Close">
+                    <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
+                </button>
             </div>
-            <div id="cam-live" class="cam-live">
-                <div id="cam-view" class="cam-view" title="Double-click for a bigger view">
-                    <img id="cam-frame" alt="" draggable="false">
-                    <div id="cam-view-note" class="cam-view-note"></div>
-                    <button id="cam-shoot" type="button" class="cam-shoot" title="Take a photo (F12)" aria-label="Take a photo (F12)"></button>
+            <form id="cam-form" class="scan-dock-body">
+                <div id="cam-setup" class="scan-body">
+                    <label class="scan-field" for="cam-device">Camera
+                        <span class="scan-row">
+                            <select id="cam-device" class="field"></select>
+                            <button id="cam-refresh" type="button" class="btn ghost icon" title="Look for cameras again" aria-label="Look for cameras again">
+                                <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/><path d="M8 16H3v5"/></svg>
+                            </button>
+                        </span>
+                    </label>
+                    <div id="cam-note" class="scan-note"></div>
+                    <label class="scan-field" for="cam-folder">Save into
+                        <select id="cam-folder" class="field"></select>
+                    </label>
+                    <div class="scan-field">Names
+                        <span class="scan-row">
+                            <input id="cam-prefix" class="field" type="text" spellcheck="false" autocomplete="off" aria-label="Name before the number">
+                            <input id="cam-next" class="field scan-num" type="number" min="0" step="1" aria-label="First number">
+                        </span>
+                        <small id="cam-names" class="scan-preview"></small>
+                    </div>
+                    <label class="scan-check" for="cam-card">
+                        <input id="cam-card" type="checkbox">
+                        <span>Keep a copy on the camera's card<small>Each photo also stays on the memory card, as a backup. Off: they only come to this PC.</small></span>
+                    </label>
+                    <label class="scan-check" for="cam-show">
+                        <input id="cam-show" type="checkbox">
+                        <span>Show each photo as it comes in<small>Opens each new photo large.</small></span>
+                    </label>
+                    <p class="set-help">On the camera: Menu → Network (or Setup) → USB Connection → <b>PC Remote</b>, then plug it into this PC with a USB cable. Photos taken here (F12) or with the camera's own button come straight into the project, RAW files too.</p>
                 </div>
-                <div id="cam-summary" class="scan-summary"></div>
-                <div id="cam-strip" class="scan-strip" aria-label="The last photos taken"></div>
-                <div id="cam-status" class="scan-status" role="status"></div>
-            </div>
-            <div id="cam-log" class="log-view hidden" aria-label="Details">
-                <div class="log-view-head">
-                    <span>Details</span>
+                <div id="cam-live" class="cam-live">
+                    <div id="cam-view" class="cam-view" title="Double-click for a bigger view">
+                        <img id="cam-frame" alt="" draggable="false">
+                        <div id="cam-view-note" class="cam-view-note"></div>
+                        <button id="cam-shoot" type="button" class="cam-shoot" title="Take a photo (F12)" aria-label="Take a photo (F12)"></button>
+                    </div>
+                    <div id="cam-summary" class="scan-summary"></div>
+                    <div id="cam-strip" class="scan-strip" aria-label="The last photos taken"></div>
+                    <div id="cam-status" class="scan-status" role="status"></div>
+                </div>
+                <div id="cam-log" class="log-view hidden" aria-label="Details">
+                    <div class="log-view-head">
+                        <span>Details</span>
+                        <span class="scan-grow"></span>
+                        <button type="button" class="btn ghost sm" data-log="copy" title="Copy these lines, to send them on">Copy</button>
+                        <button type="button" class="btn ghost sm" data-log="file" title="Show the whole log in {files}">Log file</button>
+                    </div>
+                    <div class="log-lines" tabindex="0"></div>
+                </div>
+                <!-- Show each new photo: always in view, whatever it's doing -->
+                <label class="scan-live-show dock-show" for="cam-show-live" title="Opens each photo large as it comes in">
+                    <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>
+                    <span>Show each new photo</span>
+                    <input id="cam-show-live" type="checkbox" class="switch">
+                </label>
+                <div class="scan-dock-foot">
+                    <label class="scan-check cam-live-toggle" for="cam-liveview"><input id="cam-liveview" type="checkbox" checked><span>Live view</span></label>
                     <span class="scan-grow"></span>
-                    <button type="button" class="btn ghost sm" data-log="copy" title="Copy these lines, to send them on">Copy</button>
-                    <button type="button" class="btn ghost sm" data-log="file" title="Show the whole log in {files}">Log file</button>
+                    <button id="cam-cancel" type="button" class="btn secondary">Cancel</button>
+                    <button id="cam-stop" type="button" class="btn secondary">Disconnect</button>
+                    <button id="cam-go" type="submit" class="btn primary">Connect</button>
+                    <button id="cam-take" type="button" class="btn primary">Take photo</button>
                 </div>
-                <div class="log-lines" tabindex="0"></div>
-            </div>
-            <div class="scan-dock-foot">
-                <label class="scan-check cam-live-toggle" for="cam-liveview"><input id="cam-liveview" type="checkbox" checked><span>Live view</span></label>
-                <span class="scan-grow"></span>
-                <button id="cam-cancel" type="button" class="btn secondary">Cancel</button>
-                <button id="cam-stop" type="button" class="btn secondary">Disconnect</button>
-                <button id="cam-go" type="submit" class="btn primary">Connect</button>
-                <button id="cam-take" type="button" class="btn primary">Take photo</button>
-            </div>
-        </form>
-    </div>
+            </form>
+        </div>
+    </aside>
 
     <!-- Find anything, Ctrl+K (palette.js) -->
     <div id="palette" class="dialog-overlay palette-overlay hidden">
