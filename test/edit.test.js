@@ -1256,8 +1256,8 @@ const PROJECT = `
                 const ej = await (await (await (await FolderCache.root(app, false)).getFileHandle('edits.json')).getFile()).text();
                 out.chose = [Edits.chosen(), Edits.keeping(), JSON.parse(ej).keep, app.uiPrefs.keepEdits, FirstOpen.asking()];
                 // The project's ⋯ says so, and changes it back
-                const items = app.contextItemsFor(null, false).map(it => it[0]);
-                out.menu = items.includes('Keep edits in jEditor');
+                const tick = (items) => { const it = items.find(it => it[0] === 'Keep edits in jEditor'); return it ? it[3] : 'none'; };
+                out.menu = [tick(Places.cardItems()), tick(app.contextItemsFor(null, false))];
                 // Opened again: not asked, its choice kept
                 step = 'again';
                 const b = await openProject('Party', { 'b.png': await blob('#406080') });
@@ -1275,6 +1275,29 @@ const PROJECT = `
                 await until(() => app.dirHandle && app.dirHandle.name === 'Wedding');
                 await sleep(400);
                 out.back = [shown(), Edits.chosen(), Edits.keeping()];
+                // Ticked and unticked under the project's ⋯: this project
+                // only, not the default nor another project
+                step = 'tick';
+                const click = () => {
+                    app.openContextMenu(Places.cardItems(), 10, 10);
+                    const row = [...document.querySelectorAll('#context-menu [role="menuitemcheckbox"]')].find(b => b.textContent.startsWith('Keep edits in jEditor'));
+                    const was = row && [row.getAttribute('aria-checked'), (row.querySelector('.ctx-note') || {}).textContent];
+                    row.click();
+                    return [...was, Edits.keeping(), app.uiPrefs.keepEdits];
+                };
+                out.ticked = click();
+                out.unticked = click();
+                await Edits.flush();
+                window.showDirectoryPicker = async () => b;
+                await app.browseFolder();
+                await until(() => app.dirHandle && app.dirHandle.name === 'Party');
+                await sleep(400);
+                out.other = Edits.keeping();
+                window.showDirectoryPicker = async () => a;
+                await app.browseFolder();
+                await until(() => app.dirHandle && app.dirHandle.name === 'Wedding');
+                await sleep(400);
+                out.stays = Edits.keeping();
                 step = 'new';
                 await openProject('Garden', { 'c.png': await blob('#408060') });
                 await sleep(400);
@@ -1291,7 +1314,9 @@ const PROJECT = `
         check('save question: a project\'s first time asks, Keep in jEditor first, Not now, Don\'t ask again',
             !r.error && !!r.first && r.first[0] === 'How should Wedding save edits?' && r.first[1] === 'Keep in jEditor' && r.first[2] === 'Into the photos' && r.first[3] === 'Not now' && r.first[4] === 'Don\'t ask again', JSON.stringify(r));
         check('save question: the answer is the project\'s, kept with its edits; the default and the question stay', !!r.chose && JSON.stringify(r.chose) === '[true,false,false,true,true]', JSON.stringify(r.chose));
-        check('save question: the project\'s ⋯ changes it', r.menu === true, JSON.stringify(r.menu));
+        check('save question: the project\'s ⋯ and the grid\'s menu have Keep edits in jEditor, unticked', !!r.menu && JSON.stringify(r.menu) === '[false,false]', JSON.stringify(r.menu));
+        check('save question: the project\'s ⋯ ticks and unticks it, its hint the same both ways', JSON.stringify([r.ticked, r.unticked]) === JSON.stringify([['false', 'Unticked: saved into the photos as you go', true, true], ['true', 'Unticked: saved into the photos as you go', false, true]]), JSON.stringify([r.ticked, r.unticked]));
+        check('save question: ... for that project only (another still keeps its edits), and it stays', r.other === true && r.stays === false, JSON.stringify([r.other, r.stays]));
         check('save question: another project is asked; Don\'t ask again makes it the default and stops asking', r.second === 'How should Party save edits?' && !!r.dontAsk && r.dontAsk[0] && r.dontAsk[1] && r.dontAsk[2] === false, JSON.stringify([r.second, r.dontAsk]));
         check('save question: opened again it isn\'t asked, and keeps its own choice (into the photos)', !!r.back && JSON.stringify(r.back) === '[false,true,false]', JSON.stringify(r.back));
         check('save question: a new project after Don\'t ask again isn\'t asked, and keeps edits (the default)', !!r.fresh && JSON.stringify(r.fresh) === '[false,false,true]', JSON.stringify(r.fresh));

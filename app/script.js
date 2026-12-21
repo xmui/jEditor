@@ -9433,7 +9433,7 @@ const app = {
             ['Full screen', () => this.toggleFullscreen(), false, undefined, 'view.fullscreen'],
             ['—'],
             // How this project saves edits (edits.js: its own choice; first-open.js asks once)
-            ...(Edits.canKeep() ? [[Edits.keeping() ? 'Save edits into the photos as you go' : 'Keep edits in jEditor', () => Edits.setProjectKeeping(!Edits.keeping())]] : []),
+            ...Edits.menuItems(),
             ...(this.dirHandle && !this.readOnlyMode && Edits.count() ? [
                 [`Write edits to file${Edits.count() === 1 ? '' : 's'} (${Edits.count().toLocaleString()} edited)`, () => this.saveOverOriginal(Edits.edited())]
             ] : []),
@@ -9577,6 +9577,7 @@ const app = {
     // action an array: a menu of its own, opened beside the row (in a theme,
     // whose menus are its own, its items are listed in place). key: the
     // command (KEY_COMMANDS) whose key shows at the right, as it's set now.
+    // The eighth, note: a line in small letters under the label.
     // opts.above: x, y is the top-left of the button it opens from; the
     // menu opens upwards from there
     openContextMenu(items, x, y, opts = {}) {
@@ -9609,7 +9610,7 @@ const app = {
 
     // A menu's rows (the right-click menu's, and a menu opened beside one)
     fillMenu(menu, items) {
-        items.forEach(([label, action, danger, checked, key, more, off]) => {
+        items.forEach(([label, action, danger, checked, key, more, off, note]) => {
             // A heading over the items after it
             if (action === null) {
                 const h = document.createElement('div');
@@ -9640,6 +9641,14 @@ const app = {
             if (typeof checked === 'boolean') {
                 btn.setAttribute('role', 'menuitemcheckbox');
                 btn.setAttribute('aria-checked', String(checked));
+            }
+            // A line under it saying what it does, in small letters
+            if (note) {
+                const n = document.createElement('small');
+                n.className = 'ctx-note';
+                n.textContent = note;
+                btn.classList.add('ctx-noted');
+                btn.appendChild(n);
             }
             const keys = key && this.keyBindings && this.keyBindings[key];
             if (keys && keys.length) {
