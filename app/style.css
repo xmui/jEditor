@@ -15009,8 +15009,8 @@ body[data-view="single"] .interface:has(#thumbnail-strip:not(.hidden)) .notes-pa
 :root:not([data-skin]) #btn-notes.has-notes::after {
     content: "";
     position: absolute;
-    top: 6px;
-    right: 6px;
+    top: 4px;
+    right: 3px;
     width: 6px;
     height: 6px;
     border-radius: 50%;
