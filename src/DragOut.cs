@@ -68,10 +68,13 @@ static class DragOut
         finally { Marshal.ReleaseComObject(helper); }
     }
 
-    // The drag itself, till the button's let go or Esc. Copies only
-    public static void Run(ComData data)
+    // The drag itself, till the button's let go or Esc. Copies only → whether
+    // something took them
+    public static bool Run(ComData data)
     {
-        Marshal.ThrowExceptionForHR(DoDragDrop(data, new Source(), DROPEFFECT_COPY, out _));
+        var hr = DoDragDrop(data, new Source(), DROPEFFECT_COPY, out var effect);
+        Marshal.ThrowExceptionForHR(hr);
+        return hr == DRAGDROP_S_DROP && effect != 0;
     }
 
     // What the drag helper takes: 32 bits a pixel, top row first, its
