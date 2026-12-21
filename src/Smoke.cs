@@ -106,6 +106,43 @@ sealed partial class Smoke
         finally { try { Directory.Delete(root, true); } catch (Exception) { } }
     }
 
+    // A folder onto several at once: one that isn't there, and one that goes
+    // half way (its own file is in the copy's way), fail alone; the other has
+    // it whole; stopped, nothing is left
+    static string? CopiedToSeveral()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "jEditor-smoke-several-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            var from = Path.Combine(root, "Order");
+            Directory.CreateDirectory(Path.Combine(from, "Sub"));
+            var bytes = new byte[3_000_000];
+            new Random(1).NextBytes(bytes);
+            foreach (var n in new[] { "1.jpg", "2.jpg", Path.Combine("Sub", "3.jpg") }) File.WriteAllBytes(Path.Combine(from, n), bytes);
+            string a = Path.Combine(root, "a"), b = Path.Combine(root, "b"), c = Path.Combine(root, "c");
+            Directory.CreateDirectory(a);
+            Directory.CreateDirectory(b);
+            var blocked = false;
+            var r = FolderCopy.RunMany(from, [a, Path.Combine(root, "none"), b], (i, _, _) =>
+            {
+                if (blocked) return;
+                blocked = true;
+                File.WriteAllText(Path.Combine(b, "Order", "2.jpg"), "in the way");
+            }, CancellationToken.None);
+            if (r[0].Error is not null || r[0].To is null) return "the good one failed: " + r[0].Error;
+            foreach (var n in new[] { "1.jpg", "2.jpg", Path.Combine("Sub", "3.jpg") })
+                if (!File.ReadAllBytes(Path.Combine(r[0].To!, n)).SequenceEqual(bytes)) return n + " isn't the same";
+            if (r[1].Error is null) return "one that isn't there didn't fail";
+            if (r[2].Error is null || Directory.Exists(Path.Combine(b, "Order"))) return "one that failed half way: " + (r[2].Error ?? "didn't fail");
+            Directory.CreateDirectory(c);
+            using var stop = new CancellationTokenSource();
+            try { FolderCopy.RunMany(from, [c], (_, _, _) => stop.Cancel(), stop.Token); return "Stop didn't stop it"; }
+            catch (OperationCanceledException) { return Directory.Exists(Path.Combine(c, "Order")) ? "Stop left a half copy" : null; }
+        }
+        catch (Exception e) { return e.Message; }
+        finally { try { Directory.Delete(root, true); } catch (Exception) { } }
+    }
+
     // Three test scans after scan_0001…0003: scan_0004…0006, whole JPEGs,
     // nothing half-written left, and all three shown in jEditor
     (bool, string?) Scanned(JsonNode msg)
@@ -214,6 +251,7 @@ sealed partial class Smoke
         var local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
         if (Shell.DefaultStoreDir.StartsWith(local + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
             problems.Add($"the store {Shell.DefaultStoreDir} is under {local}");
+        if (CopiedToSeveral() is string notCopied) problems.Add("a folder onto several drives: " + notCopied);
         if (MovedOrders() is string notMoved) problems.Add("moving 1.50.0's orders: " + notMoved);
         if (msg["steps"] is JsonObject steps)
         {

@@ -585,6 +585,7 @@ sealed class MainForm : Form
             case "undoTransfer":
             case "burn":
             case "copyFolder":
+            case "copyFolderTo":
             case "folderSize":
             case "moveFolder":
             case "cacheDir":
@@ -1042,6 +1043,32 @@ sealed class MainForm : Form
                     }
                     finally { copies.Remove(id); }
                     AppWindows.PostAll(new { type = "drivesChanged" }); // what's on the disc now
+                    break;
+                }
+                case "copyFolderTo":
+                {
+                    // A whole folder into several others at once (onto several
+                    // USB drives): each one's progress, and how each went
+                    var from = Str(msg, "path") ?? "";
+                    var dests = (msg["dests"] as JsonArray ?? []).Select(p => (string?)p ?? "").ToArray();
+                    if (!Path.IsPathFullyQualified(from) || dests.Length == 0 || !dests.All(p => Path.IsPathFullyQualified(p))) { Reply(id, new { error = "Not a folder" }); break; }
+                    using var cancel = new CancellationTokenSource();
+                    copies[id] = cancel;
+                    try
+                    {
+                        var results = await Task.Run(() => FolderCopy.RunMany(from, dests, (i, done, total) =>
+                            BeginInvoke(() => Post(new { type = "copyProgress", copy = id, done, total, i })), cancel.Token));
+                        foreach (var r in results) Log.Write(r.Error is null ? $"Copied {from} to {r.To}" : $"Couldn't copy {from} to {r.Parent}: {r.Error}");
+                        Reply(id, new { results = results.Select(r => new { to = r.To, error = r.Error }).ToArray() });
+                    }
+                    catch (OperationCanceledException) { Reply(id, new { cancelled = true }); }
+                    catch (Exception ex)
+                    {
+                        Log.Write($"Couldn't copy {from}: {ex.Message}");
+                        Reply(id, new { error = ex.Message });
+                    }
+                    finally { copies.Remove(id); }
+                    AppWindows.PostAll(new { type = "drivesChanged" }); // free space
                     break;
                 }
                 case "copyFolder":

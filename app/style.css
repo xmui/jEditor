@@ -4928,6 +4928,44 @@ body:has(#loading-indicator:not(.hidden)) #toast-stack {
     flex-wrap: wrap;
 }
 
+.ex-where-row > label {
+    flex: 0 0 104px;
+    color: var(--text-2);
+    font-size: var(--fs-small);
+}
+
+/* The drives it goes to: all shown (the sheet scrolls, not squeezes them) */
+.ex-to {
+    flex: none;
+}
+
+/* Export to several drives: how far each one's got, then how it went
+   (export-drives.js) */
+/* (under jEditor's questions: one can be asked while it's going) */
+#drives-panel {
+    z-index: calc(var(--z-modal) - 1);
+}
+
+#drives-panel .dialog {
+    width: min(520px, calc(100vw - 2 * var(--gutter)));
+}
+
+.dp-row {
+    cursor: default;
+}
+
+.dp-row:hover {
+    background: none;
+}
+
+.dp-row.failed small {
+    color: var(--danger-text, #ff7b72);
+}
+
+.dp-row small {
+    overflow-wrap: anywhere;
+}
+
 .ex-where-row > .ex-where {
     flex: 1 1 0;
     min-width: 0;

@@ -464,7 +464,7 @@
         log(level, text) {
             log(level === 'error' || level === 'warn' ? level : 'info', text);
         },
-        features: ['reveal', 'windows', 'places', 'flashDrives', 'dragOut', 'folderMove', 'menuBar', 'systemFonts', 'appReset'].concat(mac.updates ? ['updates'] : [], mac.platform === 'mac' ? ['permissions'] : [], ['themes'], mac.platform === 'mac' && mac.photos ? ['photosLibrary', 'photosAdd'] : []),
+        features: ['reveal', 'windows', 'places', 'flashDrives', 'dragOut', 'severalDrives', 'folderMove', 'menuBar', 'systemFonts', 'appReset'].concat(mac.updates ? ['updates'] : [], mac.platform === 'mac' ? ['permissions'] : [], ['themes'], mac.platform === 'mac' && mac.photos ? ['photosLibrary', 'photosAdd'] : []),
         // jEditor's storage on this Mac: one folder per project (see
         // app/folder-cache.js), in the app's own private storage
         async dataDir() {
@@ -588,6 +588,22 @@
             done.copyId = id;
             return done;
         },
+        // The same folder into several at once (dests: paths), read once;
+        // progress(i, done, total) for each. One that fails is left out and
+        // the others go on → [{ to } or { error }] or { cancelled }. The
+        // promise has a copyId, for cancelCopy.
+        // (not in the Tauri app yet: a copy for each there, export-drives.js)
+        ...(mac.tauri ? {} : {
+            copyFolderTo(path, dests, progress) {
+                const id = nextCopy++;
+                copying.set(id, (got, total, moved, i) => { if (progress) progress(i, got, total); });
+                const done = answer('copyFolderTo', { path, dests, copy: id })
+                    .then(msg => (msg.cancelled ? { cancelled: true } : msg.results))
+                    .finally(() => copying.delete(id));
+                done.copyId = id;
+                return done;
+            }
+        }),
         // ---- Moving the projects folder (folderMove; app/folder-move.js) ----
         // What's in a folder: { folders, files, bytes }, and with dest the
         // room there: { free (-1: unknown), drive, sameDrive, refused }
@@ -1101,7 +1117,7 @@
         } else if (msg.type === 'drivesChanged') {
             dispatchEvent(new Event('jeditor-drives')); // places.js
         } else if (msg.type === 'copyProgress') {
-            if (copying.has(msg.copy)) copying.get(msg.copy)(msg.done, msg.total, msg.moved);
+            if (copying.has(msg.copy)) copying.get(msg.copy)(msg.done, msg.total, msg.moved, msg.i);
         } else if (msg.type === 'filesChanged') {
             dispatchEvent(new Event('jeditor-files')); // another window moved photos
         } else if (msg.type === 'photoDrag') {

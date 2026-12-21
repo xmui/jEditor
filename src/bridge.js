@@ -90,7 +90,7 @@
         } else if (msg.type === 'logLines' && onLogLines) {
             onLogLines(msg.lines || []);
         } else if (msg.type === 'copyProgress' && copying.has(msg.copy)) {
-            copying.get(msg.copy)(msg.done, msg.total, msg.moved);
+            copying.get(msg.copy)(msg.done, msg.total, msg.moved, msg.i);
         } else if (msg.type === 'burnProgress' && burning.has(msg.burn)) {
             burning.get(msg.burn)(msg.stage, msg.done, msg.total);
         } else if (msg.type === 'scanned' && onScanned) {
@@ -244,7 +244,7 @@
         // (app/host.js says what each feature covers)
         platform: 'windows',
         // (engine: when jeditor_engine.dll loaded; the app says so, Engine.cs)
-        features: ['recycle', 'reveal', 'places', 'flashDrives', 'windows', 'dragOut', 'scan', 'camera', 'popout', 'backdrop', 'log', 'updates', 'burn', 'themes', 'folderMove', 'cacheFolder', 'menuBar', 'systemFonts', 'appReset'].concat(window.__jeditorEngine ? ['engine'] : [], window.__jeditorEngine && window.__jeditorEngine.heic ? ['engineHeic'] : []),
+        features: ['recycle', 'reveal', 'places', 'flashDrives', 'windows', 'dragOut', 'severalDrives', 'scan', 'camera', 'popout', 'backdrop', 'log', 'updates', 'burn', 'themes', 'folderMove', 'cacheFolder', 'menuBar', 'systemFonts', 'appReset'].concat(window.__jeditorEngine ? ['engine'] : [], window.__jeditorEngine && window.__jeditorEngine.heic ? ['engineHeic'] : []),
         // jEditor's storage on this PC: a folder handle, one subfolder per
         // order (see app/folder-cache.js)
         async dataDir() {
@@ -483,6 +483,24 @@
                 copying.delete(id);
                 if (msg.error) throw new Error(msg.error);
                 return msg.cancelled ? { cancelled: true } : { to: msg.to };
+            });
+            done.copyId = id;
+            return done;
+        },
+        // The same folder into several at once (dests: paths), read once;
+        // progress(i, done, total) for each. One that fails is left out and
+        // the others go on → [{ to } or { error }] or { cancelled }. The
+        // promise has a copyId, for cancelCopy.
+        copyFolderTo(path, dests, progress) {
+            const id = nextId++;
+            copying.set(id, (got, total, moved, i) => { if (progress) progress(i, got, total); });
+            const done = new Promise((resolve) => {
+                pending.set(id, resolve);
+                post({ type: 'copyFolderTo', id, path, dests });
+            }).then(({ msg }) => {
+                copying.delete(id);
+                if (msg.error) throw new Error(msg.error);
+                return msg.cancelled ? { cancelled: true } : msg.results;
             });
             done.copyId = id;
             return done;
