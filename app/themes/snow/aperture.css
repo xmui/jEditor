@@ -116,6 +116,7 @@
     --cap-in-edge: inset 0 0 0 1px #0d0d0d, inset 0 1px 3px rgb(0 0 0 / 0.6);
 }
 :root[data-skin="snow"] #btn-info { --g: url(../snow/glyphs/info-dark.svg); }
+:root[data-skin="snow"] #btn-notes { --g: url(../snow/glyphs/rename-dark.svg); }
 :root[data-skin="snow"] #btn-toggle-view { --g: url(../snow/glyphs/grid-dark.svg); }
 :root[data-skin="snow"] body[data-view="grid"] #btn-toggle-view { --g: url(../snow/glyphs/photo-dark.svg); }
 :root[data-skin="snow"] #btn-refresh { --g: url(../snow/glyphs/refresh-dark.svg); }

@@ -442,6 +442,7 @@
 :root[data-skin="mac84"] .tb-btn.active,
 :root[data-skin="mac84"] .tb-btn[aria-pressed="true"] { background-color: #fff; filter: invert(1); }
 :root[data-skin="mac84"] #btn-info { background-image: url(px/info.png); }
+:root[data-skin="mac84"] #btn-notes { background-image: url(px/rename.png); }
 :root[data-skin="mac84"] #btn-toggle-view { background-image: url(px/grid.png); }
 :root[data-skin="mac84"] body[data-view="grid"] #btn-toggle-view { background-image: url(px/image.png); }
 :root[data-skin="mac84"] #btn-refresh { background-image: url(px/refresh.png); }

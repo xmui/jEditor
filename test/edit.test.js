@@ -1231,6 +1231,171 @@ const PROJECT = `
         await page.close();
     }
 
+    if (wanted('notes')) {
+        console.log('the project\'s notes (notes.js)');
+        const { page, issues } = await open();
+        const r = await page.evaluate(async () => {
+            let step = 'start';
+            try {
+                const out = {};
+                const $ = (id) => document.getElementById(id);
+                const blob = async (color) => { const c = document.createElement('canvas'); c.width = 120; c.height = 90; const g = c.getContext('2d'); g.fillStyle = color; g.fillRect(0, 0, 120, 90); return canvasBlob(c); };
+                const has = (dir, n) => dir.getFileHandle(n).then(() => true, () => false);
+                const text = async (dir, n) => (await (await dir.getFileHandle(n)).getFile()).text();
+                const put = async (dir, n, t) => { const w = await (await dir.getFileHandle(n, { create: true })).createWritable(); await w.write(t); await w.close(); };
+                const type = (t) => { $('notes-text').value = t; $('notes-text').dispatchEvent(new Event('input', { bubbles: true })); };
+                const again = async (dir) => { window.showDirectoryPicker = async () => dir; await app.browseFolder(); await until(() => app.dirHandle && app.dirHandle.name === dir.name && Notes.p && Notes.p.ready); };
+                const choose0 = UI.choose;
+                let asked = [], say = null;
+                UI.choose = async (o) => { asked.push(o.title); return say; };
+                const dot = () => $('btn-notes').classList.contains('has-notes');
+                out.home = $('btn-notes').classList.contains('no-project');
+
+                step = 'kept';
+                const a = await openProject('Smith', { 'a.png': await blob('#806040') });
+                await until(() => Notes.p && Notes.p.ready);
+                out.button = [!$('btn-notes').classList.contains('no-project'), $('btn-notes').getClientRects().length > 0, dot(), $('btn-notes').previousElementSibling.id];
+                $('btn-notes').click();
+                out.open = [Notes.isOpen(), document.activeElement === $('notes-text'), $('btn-notes').getAttribute('aria-expanded')];
+                type('Order 1234\n**Call Anna** about the 8x10s');
+                out.waits = Notes.waiting();
+                await until(() => Notes.p.text === Notes.p.saved);
+                out.kept = [await text(await FolderCache.root(app, false), 'notes.md'), await has(a, 'Notes.md'), dot(), /^Edited today, /.test($('notes-at').textContent)];
+                // Typed and left at once: written to the project it was typed in
+                type('Order 1234\n**Call Anna** about the 8x10s, Tuesday');
+                const b = await openProject('Jones', { 'b.png': await blob('#406080') });
+                await until(() => Notes.p && Notes.p.dir === b && Notes.p.ready);
+                out.other = [Notes.isOpen(), $('notes-text').value, dot()];
+                await again(a);
+                out.back = [$('notes-text').value, dot()];
+
+                step = 'find';
+                Palette.open();
+                Palette.input.value = 'anna tuesday';
+                Palette.search();
+                const hit = Palette.shown.find(x => x.kind === 'notes');
+                out.found = hit && hit.name;
+                Palette.input.value = 'zebra';
+                Palette.search();
+                out.notFound = !Palette.shown.some(x => x.kind === 'notes');
+                Palette.input.value = 'notes';
+                Palette.search();
+                out.commands = Palette.shown.filter(x => x.kind === 'cmd' && /notes/i.test(x.name)).map(x => x.name).sort().join();
+                Palette.close();
+                Notes.toggle(false);
+                Palette.open(); Palette.input.value = 'anna'; Palette.search();
+                Palette.run(Palette.shown.find(x => x.kind === 'notes'));
+                out.picked = [Notes.isOpen(), $('notes-text').value.slice($('notes-text').selectionStart, $('notes-text').selectionEnd)];
+
+                step = 'preview';
+                type('# Order\n- [x] scan\n- **print** <img src=x onerror=alert(1)>\n\nsee https://example.com/a_b_c. and `a*b*c`');
+                $('notes-eye').click();
+                out.html = $('notes-view').innerHTML;
+                $('notes-eye').click();
+                type('Order 1234');
+                await Notes.flush();
+
+                // As a file: one there already is joined, never lost
+                step = 'file';
+                await put(a, 'Notes.md', 'From the lab\n');
+                say = null;
+                await Notes.toFile();
+                out.canceled = [Notes.p.file, await text(a, 'Notes.md')];
+                say = 'ok';
+                await Notes.toFile();
+                out.file = [Notes.p.file, await text(a, 'Notes.md'), await has(await FolderCache.root(app, false), 'notes.md'), /Notes\.md$/.test($('notes-at').textContent)];
+                type('In the file');
+                await Notes.flush();
+                out.typedFile = await text(a, 'Notes.md');
+                out.grid = app.files.map(f => f.name).join();
+                // Changed in another app: read again
+                step = 'outside';
+                await new Promise(res => setTimeout(res, 20));
+                await put(a, 'Notes.md', 'Changed outside');
+                asked = [];
+                dispatchEvent(new Event('focus'));
+                await until(() => $('notes-text').value === 'Changed outside');
+                out.outside = [$('notes-text').value, asked.length];
+                // Changed in both: it asks; closed without an answer, both are there
+                step = 'both';
+                await put(a, 'Notes.md', 'Theirs, longer');
+                type('Mine');
+                say = null;
+                await Notes.flush();
+                out.both = [asked.join(), await text(a, 'Notes.md'), $('notes-text').value];
+                await put(a, 'Notes.md', 'Theirs again');
+                type('Mine wins');
+                say = 'ok';
+                await Notes.flush();
+                out.mine = await text(a, 'Notes.md');
+                // Opened again, it's still the file
+                step = 'file again';
+                await again(b);
+                await again(a);
+                out.still = [Notes.p.file, $('notes-text').value];
+                // Back in jEditor: Notes.md stays, unless it's to go
+                step = 'back';
+                say = 'ok';
+                await Notes.toKept();
+                out.toKept = [Notes.p.file, await has(a, 'Notes.md'), await text(await FolderCache.root(app, false), 'notes.md')];
+                await put(a, 'Notes.md', '');
+                await Notes.toFile();
+                say = 'alt';
+                await Notes.toKept();
+                out.removed = [Notes.p.file, await has(a, 'Notes.md'), await text(await FolderCache.root(app, false), 'notes.md')];
+
+                // The project's menu, Info, N, Esc
+                step = 'ways in';
+                const row = Places.cardItems().find(x => x[0] === 'Notes…');
+                out.menu = !!row && row[4] === 'view.notes';
+                Notes.toggle(false);
+                app.toggleInfoPanel(true, { folder: '' });
+                await until(() => document.querySelector('.info-notes button'));
+                document.querySelector('.info-notes button').click();
+                out.info = [Notes.isOpen(), $('info-panel').classList.contains('hidden')];
+                $('notes-text').dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+                out.esc = !Notes.isOpen();
+                document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'n', bubbles: true, cancelable: true }));
+                out.key = Notes.isOpen();
+
+                // A folder's own .jeditor taken in: its notes join these
+                step = 'merge';
+                const inner = await a.getDirectoryHandle('inner', { create: true });
+                await put(inner, 'notes.md', 'Inside');
+                await Notes.mergeFrom('Day 2', inner);
+                out.merged = $('notes-text').value;
+                // Cleaned up: said, and gone
+                step = 'clean';
+                const confirm0 = UI.confirm;
+                let items = [];
+                UI.confirm = async (o) => { items = o.items; return true; };
+                await app.cleanUpFolder();
+                UI.confirm = confirm0;
+                out.clean = [items.some(x => /Removes the project's notes/.test(x)), $('notes-text').value, dot()];
+                await again(b);
+                await again(a);
+                out.cleaned = $('notes-text').value;
+                UI.choose = choose0;
+                return out;
+            } catch (e) { return { error: step + ': ' + e.message + ' ' + e.stack }; }
+        });
+        const J = JSON.stringify(r), is = (x, y) => JSON.stringify(x) === JSON.stringify(y);
+        const last = 'Order 1234\n**Call Anna** about the 8x10s, Tuesday';
+        check('notes: the button is there with a project open, after Info, and opens the card ready to type in', !r.error && r.home && is(r.button, [true, true, false, 'btn-info']) && is(r.open, [true, true, 'true']), J);
+        check('notes: kept with the project\'s data as typed, not in its folder; a dot on the button; when it was edited', !r.error && r.waits && is(r.kept, ['Order 1234\n**Call Anna** about the 8x10s', false, true, true]), J);
+        check('notes: typed and left at once, they\'re in the project they were typed in; the next has its own', !r.error && is(r.other, [true, '', false]) && is(r.back, [last, true]), J);
+        check('notes: Find anything finds words in them, and opens them there; its own commands too', !r.error && r.found === 'Call Anna about the 8x10s, Tuesday' && r.notFound && r.commands === 'Notes,Notes: Keep in jEditor,Notes: Save as a file in the folder' && is(r.picked, [true, 'Anna']), J);
+        check('notes: Preview reads the Markdown, and nothing in it runs', !r.error && /<h4 class="notes-h1">Order<\/h4>/.test(r.html) && /type="checkbox" disabled="" checked=""> scan/.test(r.html) && /<strong>print<\/strong> &lt;img/.test(r.html) && /href="https:\/\/example\.com\/a_b_c"/.test(r.html) && /<code>a\*b\*c<\/code>/.test(r.html) && !/<img/.test(r.html), r.html || J);
+        check('notes: saved as Notes.md, joined with one that\'s there, once it\'s asked; typed on, the file follows; never in the grid', !r.error && is(r.canceled, [false, 'From the lab\n']) && is(r.file, [true, 'From the lab\n\nOrder 1234\n', false, true]) && r.typedFile === 'In the file' && r.grid === 'a.png', J);
+        check('notes: Notes.md changed in another app is read again, with nothing asked', !r.error && is(r.outside, ['Changed outside', 0]), J);
+        check('notes: changed in both it asks: both kept without an answer, or mine', !r.error && r.both[0] === 'Notes.md was changed in another app' && r.both[1] === 'Theirs, longer\n\nMine\n' && r.both[2] === r.both[1] && r.mine === 'Mine wins' && is(r.still, [true, 'Mine wins']), J);
+        check('notes: back in jEditor, Notes.md stays, or goes if it\'s to', !r.error && is(r.toKept, [false, true, 'Mine wins']) && is(r.removed, [false, false, 'Mine wins']), J);
+        check('notes: in the project\'s ⋯ and Info, on N; Esc closes', !r.error && r.menu && is(r.info, [true, true]) && r.esc && r.key, J);
+        check('notes: a .jeditor taken in brings its notes; Clean up says they go, and they do', !r.error && r.merged === 'Mine wins\n\n## Day 2\n\nInside\n' && is(r.clean, [true, '', false]) && r.cleaned === '', J);
+        check('notes: no JS errors', issues.errors.length === 0, issues.errors.join('; '));
+        await page.close();
+    }
+
     if (wanted('savequestion')) {
         console.log('a project\'s first time: keep edits in jEditor, or into the photos (first-open.js, edits.js)');
         const { page, issues } = await open();

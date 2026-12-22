@@ -103,6 +103,7 @@ const AppReset = {
     async flushEdits() {
         try { if (typeof FolderCache !== 'undefined') await FolderCache.flush(); } catch (e) { /* best effort */ }
         try { if (typeof Edits !== 'undefined' && Edits.flush) await Edits.flush(); } catch (e) { /* best effort */ }
+        if (typeof Notes !== 'undefined') await Notes.flush();
     },
 
     async dropCaches() {

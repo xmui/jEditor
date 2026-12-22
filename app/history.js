@@ -48,6 +48,7 @@ const History = {
         if (btn) btn.setAttribute('aria-expanded', String(open));
         if (open) {
             if (this.app._infoOpen) this.app.toggleInfoPanel(false);
+            if (Notes.isOpen()) Notes.toggle(false);
             this.render();
             const first = this.list.querySelector('[data-step]');
             if (first) first.focus({ preventScroll: true });
