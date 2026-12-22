@@ -5,6 +5,8 @@
 //   cache/thumbs/<hash>.img  grid / film-strip thumbnails
 //   cache/fingerprints.json  duplicate-finder data
 //   flags.json               flags (flags.js)
+//   notes.md                 the project's notes (notes.js); notes.json when
+//                            they're a Notes.md in its folder instead
 //   sortkeys.json            each photo's date taken, for the sort (sort-keys.js)
 //   originals/               photos as they were before a batch Auto crop
 //
@@ -474,6 +476,7 @@ const FolderCache = {
                             if (sub === 'trash') trashed += r.moved;
                             ok = ok && r.ok;
                         }
+                        await Notes.mergeFrom(path, h);
                         // Kept edits (crops, adjustments, paint: its layers moved first)
                         try {
                             const fh = await h.getFileHandle(Edits.FILE);
@@ -570,6 +573,25 @@ const FolderCache = {
         return n;
     },
 
+    // Take a folder of ours away, all of it → whether it was there. One of
+    // its files still being written (Home's pictures of the project are, a
+    // little after it opens) locks it: that's waited for. It never just
+    // stays with nothing said: flags, edits and notes were to go
+    REMOVE_MS: 8000,
+    async remove(dir, name) {
+        const until = Date.now() + this.REMOVE_MS;
+        for (;;) {
+            try {
+                await dir.removeEntry(name, { recursive: true });
+                return true;
+            } catch (e) {
+                if (e.name === 'NotFoundError') return false;
+                if (Date.now() > until) throw new Error('some of it is still in use. Try again in a moment');
+                await new Promise(r => setTimeout(r, 100));
+            }
+        }
+    },
+
     // Delete the order's data (trash, cache, flags, originals): its folder
     // in the app's storage, and any .jeditor or old .jeditor-trash in it
     async cleanUp(app) {
@@ -578,17 +600,11 @@ const FolderCache = {
         if (this.native()) {
             const path = await this.orderPath(app);
             if (path) {
-                try {
-                    await (await this.native().dataDir()).removeEntry(this.storeName(path), { recursive: true });
-                    removed = true;
-                } catch (e) { /* nothing stored */ }
+                if (await this.remove(await this.native().dataDir(), this.storeName(path))) removed = true;
             }
         }
         for (const name of [this.DIR, this.LEGACY_TRASH]) {
-            try {
-                await app.dirHandle.removeEntry(name, { recursive: true });
-                removed = true;
-            } catch (e) { /* not there */ }
+            if (await this.remove(app.dirHandle, name)) removed = true;
         }
         this.reset();
         this._rootFor = app.dirHandle;

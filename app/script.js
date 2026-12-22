@@ -323,6 +323,7 @@ const app = {
         Themes.init(this);
         Fit.init();
         History.init(this);
+        Notes.init(this);
         MenuBar.init(this);
         Tour.init();
         Watch.init(this);
@@ -571,6 +572,7 @@ const app = {
         scan: 'Scan',
         camera: 'Camera (tethered shooting)',
         info: 'Info',
+        notes: 'Notes',
         view: 'Grid / single view',
         refresh: 'Rescan folder',
         crop: 'Crop and straighten',
@@ -612,9 +614,9 @@ const app = {
             // The pill at the top right (the owner's, 19 November): Scan,
             // Camera, Crop and Info, then More; the rest are in More, and
             // a right-click on the pill (or Settings) puts any of them on it
-            order: ['scan', 'camera', 'crop', 'info', 'view', 'refresh', 'adjust', 'paint', 'history', 'fit', 'strip', 'fullscreen', 'dupes', 'convert', 'keys', 'whatsnew', 'customize'],
+            order: ['scan', 'camera', 'crop', 'info', 'notes', 'view', 'refresh', 'adjust', 'paint', 'history', 'fit', 'strip', 'fullscreen', 'dupes', 'convert', 'keys', 'whatsnew', 'customize'],
             placement: { // 'main' | 'more' | 'hidden'
-                scan: 'main', camera: 'main', info: 'main', view: 'more', refresh: 'more', crop: 'main', adjust: 'more', paint: 'more', history: 'more',
+                scan: 'main', camera: 'main', info: 'main', notes: 'main', view: 'more', refresh: 'more', crop: 'main', adjust: 'more', paint: 'more', history: 'more',
                 fit: 'more', strip: 'more', fullscreen: 'more', dupes: 'more', convert: 'more', keys: 'more', whatsnew: 'more', customize: 'main'
             },
             // Adjust's and Paint's bar (MODE_BAR): what's on it, in order
@@ -1424,7 +1426,7 @@ const app = {
     // (The folder list's narrowest is what its top row needs: the modes,
     // its button and Find anything, beside the Mac's lights too; narrow,
     // its names end in … and its counts go: style.css)
-    SIDEBARS: { rail: [200, 520], adjust: [260, 560], paint: [220, 560] },
+    SIDEBARS: { rail: [200, 520], adjust: [260, 560], paint: [220, 560], notes: [240, 640] },
 
     // The sidebars that hide: dragged in past half its narrowest, one snaps
     // hidden, and a thin line is left at the window's edge (.side-edge,
@@ -2231,6 +2233,7 @@ const app = {
                 // Flags saved with the order, then keep an eye on the folder
                 // (not the Photos library's: it isn't a folder)
                 await Flags.load();
+                Notes.load();
                 if (!this.library) Watch.start();
                 const nested = this._nestedJeditor || [];
                 this._nestedJeditor = null;
@@ -2261,6 +2264,7 @@ const app = {
                 Folders.showEmptyHeader();
                 Recents.remember(this.dirHandle);
                 await Flags.load();
+                Notes.load();
                 Watch.start();
             } else {
                 const library = this.library;
@@ -2710,6 +2714,7 @@ const app = {
             requestAnimationFrame(() => dispatchEvent(new Event('resize')));
         }
         if (open && History.isOpen()) History.toggle(false);
+        if (open && Notes.isOpen()) Notes.toggle(false);
         this._infoOpen = open;
         this._infoTarget = open ? target : null;
         if (open) this.refreshInfoPanel();
@@ -2775,6 +2780,16 @@ const app = {
             const dd = document.createElement('dd');
             dd.textContent = v == null ? '—' : v;
             if (cls) dd.className = cls;
+            // The project's notes: a click opens them
+            if (cls === 'info-notes') {
+                dd.textContent = '';
+                const b = document.createElement('button');
+                b.type = 'button';
+                b.className = 'link-btn';
+                b.textContent = v;
+                b.addEventListener('click', () => Notes.toggle(true));
+                dd.appendChild(b);
+            }
             list.appendChild(dt);
             list.appendChild(dd);
         });
@@ -2856,6 +2871,7 @@ const app = {
                 rows.push(['Whole project', `${plural(this.files.length, 'photo')} · ${this.formatBytes(this.photoStats(this.files).bytes)}`]);
             }
         }
+        if (!files && whole && Notes.can()) rows.push(['Notes', Notes.has() ? 'Open' : 'Add', 'info-notes']);
         // The current filter or search, if any
         if (Flags.active()) rows.push(['Showing', `${this.viewFiles().length.toLocaleString()} matching the ${Flags.filter ? 'filter' : 'search'}`]);
         // What jEditor itself keeps in the folder (worked out in the background)
@@ -3514,6 +3530,7 @@ const app = {
         if (!this.dirHandle && !this.files.length) return;
         try { await Flags.save(); } catch (e) { /* best-effort */ }
         try { await Edits.flush(); } catch (e) { /* best-effort */ }
+        await Notes.flush();
         await FolderCache.flush();
         this.cleanupURLs();
         FolderCache.reset();
@@ -3540,6 +3557,7 @@ const app = {
         Watch.stop();
         Flags.reset();
         Edits.reset();
+        Notes.reset();
 
         // Revoke all existing object URLs to free memory
         if (this.files) {
@@ -4601,6 +4619,7 @@ const app = {
             ...(edited ? [`Discards the edits kept in jEditor on ${edited} photo${edited === 1 ? '' : 's'} (the photos stay as they are on disk).`] : []),
             ...(inTrash ? [`Empties ${FolderCache.native() ? 'jEditor\'s trash' : 'the trash'}: ${inTrash} deleted photo${inTrash === 1 ? '' : 's'} will be gone for good.`] : []),
             ...(flagged ? [`Removes the flags (stars, rescan flags, color labels) from ${flagged} photo${flagged === 1 ? '' : 's'}.`] : []),
+            ...(Notes.has() && !Notes.p.file ? ['Removes the project\'s notes.'] : []),
             'Removes cached thumbnails and duplicate data (rebuilt when needed), and the originals kept for undoing Auto crop.'
         ];
         const native = FolderCache.native();
@@ -4616,9 +4635,11 @@ const app = {
         if (!ok) return;
         this.beginTask('cleanup', 'Cleaning up folder…');
         try {
+            await Notes.flush();
             await FolderCache.cleanUp(this);
             Flags.clearAll();
             Edits.clearAll();
+            await Notes.clear();
             // Trash undo steps can't be undone any more, and flags are gone
             this._undoStack = (this._undoStack || []).filter(e => !['trash', 'flags', 'auto-crop', 'edits', 'saved-edits'].includes(e.type));
             // (and what was undone: its copies in originals/ are gone too)
@@ -5920,6 +5941,7 @@ const app = {
         ['view.zoomOut', 'global', 'View', 'Zoom out', ['-']],
         ['view.zoomFit', 'global', 'View', 'Zoom to fit', ['0']],
         ['view.info', 'global', 'View', 'Info: the photo, or the folder or selection in the grid', ['I']],
+        ['view.notes', 'global', 'View', 'Notes: a scratchpad for this project', ['N']],
         ['view.fullscreen', 'global', 'View', 'Full screen', ['F']],
         ['view.slideshow', 'global', 'View', 'Slideshow', []],
         ['app.dupes', 'global', 'App', 'Find duplicates (WIP)', ['D']],
@@ -6176,6 +6198,7 @@ const app = {
             'view.zoomOut': () => this.zoomBy(0.8),
             'view.zoomFit': () => this.zoomBy(0),
             'view.info': () => this.toggleInfoPanel(),
+            'view.notes': () => Notes.can() ? Notes.toggle() : false,
             'view.fullscreen': () => this.toggleFullscreen(),
             'view.slideshow': () => this.startSlideshow(),
             'app.dupes': () => this.openDupes(),
@@ -9453,7 +9476,7 @@ const app = {
             ['Full screen', () => this.toggleFullscreen(), false, undefined, 'view.fullscreen'],
             ['—'],
             // How this project saves edits (edits.js: its own choice; first-open.js asks once)
-            ...(Edits.canKeep() ? [[Edits.keeping() ? 'Save edits into the photos as you go' : 'Keep edits in jEditor', () => Edits.setProjectKeeping(!Edits.keeping())]] : []),
+            ...Edits.menuItems(),
             ...(this.dirHandle && !this.readOnlyMode && Edits.count() ? [
                 [`Write edits to file${Edits.count() === 1 ? '' : 's'} (${Edits.count().toLocaleString()} edited)`, () => this.saveOverOriginal(Edits.edited())]
             ] : []),
@@ -9597,6 +9620,7 @@ const app = {
     // action an array: a menu of its own, opened beside the row (in a theme,
     // whose menus are its own, its items are listed in place). key: the
     // command (KEY_COMMANDS) whose key shows at the right, as it's set now.
+    // The eighth, note: a line in small letters under the label.
     // opts.above: x, y is the top-left of the button it opens from; the
     // menu opens upwards from there
     openContextMenu(items, x, y, opts = {}) {
@@ -9629,7 +9653,7 @@ const app = {
 
     // A menu's rows (the right-click menu's, and a menu opened beside one)
     fillMenu(menu, items) {
-        items.forEach(([label, action, danger, checked, key, more, off]) => {
+        items.forEach(([label, action, danger, checked, key, more, off, note]) => {
             // A heading over the items after it
             if (action === null) {
                 const h = document.createElement('div');
@@ -9660,6 +9684,14 @@ const app = {
             if (typeof checked === 'boolean') {
                 btn.setAttribute('role', 'menuitemcheckbox');
                 btn.setAttribute('aria-checked', String(checked));
+            }
+            // A line under it saying what it does, in small letters
+            if (note) {
+                const n = document.createElement('small');
+                n.className = 'ctx-note';
+                n.textContent = note;
+                btn.classList.add('ctx-noted');
+                btn.appendChild(n);
             }
             const keys = key && this.keyBindings && this.keyBindings[key];
             if (keys && keys.length) {

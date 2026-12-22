@@ -56,8 +56,9 @@ const Stored = {
             const info = await this.readJson(h, 'order.json') || {};
             const flags = await this.readJson(h, Flags.FILE);
             const edits = await this.readJson(h, Edits.FILE);
+            const notes = await h.getFileHandle(Notes.FILE).then(() => true, () => false);
             out.push({
-                key, handle: h,
+                key, handle: h, notes,
                 path: typeof info.path === 'string' ? info.path : null,
                 name: typeof info.name === 'string' ? info.name : key,
                 openedAt: +info.openedAt || 0,
@@ -139,6 +140,7 @@ const Stored = {
             const u = o.usage;
             const parts = [o.openedAt ? `Opened ${Recents.when(o.openedAt).replace(/^[A-Z]/, c => c.toLowerCase())}` : null, fmt(u.bytes)];
             if (u.cache.bytes) parts.push(`cache ${fmt(u.cache.bytes)}`);
+            if (o.notes) parts.push('notes');
             if (o.flags) parts.push(`${o.flags} flag${o.flags === 1 ? '' : 's'}`);
             if (u.originals.n) parts.push(`${u.originals.n} Auto crop original${u.originals.n === 1 ? '' : 's'}`);
             if (u.trash.n) parts.push(`${u.trash.n} deleted photo${u.trash.n === 1 ? '' : 's'}`);
@@ -190,18 +192,19 @@ const Stored = {
 
     async removeCache(o, current) {
         if (current) await FolderCache.flush();
-        try { await o.handle.removeEntry('cache', { recursive: true }); } catch (e) { if (e.name !== 'NotFoundError') throw e; }
+        await FolderCache.remove(o.handle, 'cache');
         if (current) FolderCache.reset();
     },
 
     async removeAll(o, current) {
         if (current) await FolderCache.flush();
-        await (await FolderCache.native().dataDir()).removeEntry(o.key, { recursive: true });
+        await FolderCache.remove(await FolderCache.native().dataDir(), o.key);
         if (current) {
             // As Clean up does: the open order's flags and trash are gone
             FolderCache.reset();
             Flags.clearAll();
             Edits.clearAll();
+            await Notes.clear();
             this.app._undoStack = (this.app._undoStack || []).filter(e =>
                 !(e.type === 'trash' && e.items.some(it => !it.recycled)) && !['flags', 'auto-crop', 'edits', 'saved-edits', 'convert'].includes(e.type));
             this.app._usage = null;
@@ -216,6 +219,8 @@ const Stored = {
         const items = [];
         if (edits) items.push(`${edits} edit${edits === 1 ? '' : 's'} not saved into the photos yet (kept with Keep edits in jEditor) are lost.`);
         if (flags) items.push(`${flags} flag${flags === 1 ? '' : 's'} (stars, rescan flags, color labels) are lost.`);
+        const notes = orders.filter(o => o.notes).length;
+        if (notes) items.push(orders.length === 1 ? 'Its notes are lost.' : `The notes of ${notes} project${notes === 1 ? '' : 's'} are lost.`);
         if (trash) items.push(`${trash} deleted photo${trash === 1 ? '' : 's'} kept by jEditor will be gone for good.`);
         if (originals) items.push(`${originals} Auto crop original${originals === 1 ? '' : 's'} will be gone, so those crops can't be undone.`);
         items.push('The cache goes too (made again if the project is opened).');

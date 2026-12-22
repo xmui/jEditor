@@ -92,6 +92,7 @@ const ASSETS = [
     './edits.js',
     './unsaved.js',
     './history.js',
+    './notes.js',
     './watch.js',
     './recents.js',
     './import.js',

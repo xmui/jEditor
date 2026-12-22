@@ -156,6 +156,7 @@
     color: #111;
 }
 :root[data-skin="snow"] #btn-info { --l: "Info"; }
+:root[data-skin="snow"] #btn-notes { --l: "Notes"; }
 :root[data-skin="snow"] header .tb-btn::after { content: var(--l, ""); white-space: nowrap; }
 :root[data-skin="snow"] #btn-toggle-view { --l: "Grid"; }
 :root[data-skin="snow"] body[data-view="grid"] #btn-toggle-view { --l: "Photo"; }
@@ -610,6 +611,7 @@
 :root[data-skin="snow"] .tb-btn[aria-pressed="true"] > svg,
 :root[data-skin="snow"] .tb-btn.active > svg { background: var(--g, none) no-repeat center / 16px 17px, var(--cap-in); box-shadow: var(--cap-in-edge); }
 :root[data-skin="snow"] #btn-info { --g: url(glyphs/info.svg); }
+:root[data-skin="snow"] #btn-notes { --g: url(glyphs/rename.svg); }
 :root[data-skin="snow"] #btn-toggle-view { --g: url(glyphs/grid.svg); }
 :root[data-skin="snow"] body[data-view="grid"] #btn-toggle-view { --g: url(glyphs/photo.svg); }
 :root[data-skin="snow"] #btn-refresh { --g: url(glyphs/refresh.svg); }

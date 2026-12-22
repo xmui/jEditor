@@ -55,6 +55,7 @@ const MenuBar = {
             '—',
             ['Sidebar', 'folders.rail', { project: true }],
             ['Info', 'view.info', { project: true }],
+            ['Notes', 'view.notes', { project: true }],
             ['Sort by', () => MenuBar.sortRows(), { project: true }],
             ['Show on thumbnails', () => MenuBar.markRows(), { rows: true }],
             ['Rescan folder', 'app.refresh', { project: true }],

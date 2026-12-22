@@ -1292,7 +1292,7 @@ const PHOTO_SCENES = fs.readFileSync(path.join(__dirname, 'scenes.js'), 'utf8');
         check('Settings on the pill, once (pill 3): moved there and to its end, before More; taken off after, it stays off', r.gearMigrated && r.gearStaysOff, JSON.stringify([r.gearMigrated, r.gearStaysOff]));
         check('More expander shows/hides extras', r.extrasHiddenCollapsed && r.extrasShownExpanded);
         // (Adjust, newer than that saved order, goes after Crop, and Paint after it)
-        check('reorder + hide + promote via prefs', r.reordered === 'crop,info,view' && r.refreshHidden && r.fullscreenMain,
+        check('reorder + hide + promote via prefs', r.reordered === 'crop,info,notes' && r.refreshHidden && r.fullscreenMain,
             JSON.stringify({ o: r.reordered, h: r.refreshHidden, f: r.fullscreenMain }));
         check('vertical pill + scale + persistence', r.vertical && r.persisted && parseFloat(r.scaleApplied) === 1.2,
             JSON.stringify({ v: r.vertical, p: r.persisted, z: r.scaleApplied }));
@@ -6465,10 +6465,10 @@ const PHOTO_SCENES = fs.readFileSync(path.join(__dirname, 'scenes.js'), 'utf8');
             app.setView('grid');
             out.barOffAtFirst = noNag();
 
-            // Kept, as Settings → Saving has it to start with; no setting in the menus
-            step = 'Kept, with no setting in the menus';
+            // Kept, as Settings → Saving has it to start with; ticked in the grid's menu
+            step = 'Kept, ticked in the grid\'s menu';
             keepEdits(true);
-            out.menuUnticked = !app.buildContextItems(null, false).find(it => /Keep edits/.test(it[0]));
+            out.menuTicked = (app.buildContextItems(null, false).find(it => it[0] === 'Keep edits in jEditor') || [])[3] === true;
             out.on = Edits.on() && noNag();
 
             // Batch Auto crop: kept as edits, nothing written
@@ -6639,7 +6639,7 @@ const PHOTO_SCENES = fs.readFileSync(path.join(__dirname, 'scenes.js'), 'utf8');
         check('kept edits: the steps all ran', !r.crash, `${r.crash} — toasts: ${r.toasts}`);
         if (r.crash) { await page.close(); } else {
         const inside = (d) => d[0] < 900 && d[1] < 700 && d[0] > 450 && d[1] > 300;
-        check('kept edits: kept to start with, no setting in the menus, no bar counting edits', r.barOffAtFirst && r.menuUnticked && r.on, JSON.stringify(r));
+        check('kept edits: kept to start with, ticked in the grid\'s menu, no bar counting edits', r.barOffAtFirst && r.menuTicked && r.on, JSON.stringify(r));
         check('kept edits: batch Auto crop keeps crops as edits, nothing written', r.autoKept && /check them, then Export/.test(r.autoToast), r.autoToast);
         check('kept edits: a dot on edited photos, nothing nagging; Write edits to files on the grid\'s right-click', r.badges && r.barCount === 2 && r.noNagEdited && r.saveInMenu, JSON.stringify([r.barCount, r.noNagEdited, r.saveInMenu]));
         check('kept edits: thumbnail and viewer show the photo as it will be saved', r.thumbAspect > 1.33 && r.tileShows && inside(r.shown), `${r.thumbAspect} ${r.tileShows} ${r.shown}`);

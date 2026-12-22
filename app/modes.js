@@ -433,7 +433,11 @@ const Modes = {
         });
     },
 
-    holdClose(on) {
+    // (on: Adjust or Paint is open; left out, it's looked at again, as notes
+    // typed and not written yet hold it too, for a moment: notes.js)
+    holdClose(on = this._heldMode) {
+        this._heldMode = on;
+        on = !!on || Notes.waiting();
         const n = Host.get();
         if (!n || !n.holdClose || this._held === on) return;
         this._held = on;
@@ -478,6 +482,7 @@ const Modes = {
             }
         }
         await Edits.flush().catch(() => { });
+        await Notes.flush();
         return true;
     },
 
