@@ -101,6 +101,7 @@ const ASSETS = [
     './themes.js',
     './disc.js',
     './export.js',
+    './export-drives.js',
     './convert.js',
     './icon.png',
     './icon-192.png',

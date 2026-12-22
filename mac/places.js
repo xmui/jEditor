@@ -318,14 +318,8 @@ function freeDir(dir, name) {
 
 const size = (n) => n >= 2 ** 30 ? `${(n / 2 ** 30).toFixed(1)} GB` : `${Math.round(n / 2 ** 20)} MB`;
 
-// progress(done, total) in bytes as it goes; stop.stopped ends it. A copy
-// that fails or is stopped is removed, so no half folder is left. → its path
-async function copyFolder(from, destParent, progress, stop) {
-    from = path.resolve(from);
-    destParent = path.resolve(destParent);
-    if (!fs.existsSync(from)) throw new Error('The folder isn\'t there any more');
-    if (!fs.existsSync(destParent)) throw new Error('The folder to copy it into isn\'t there');
-    if (destParent === from || destParent.startsWith(from + path.sep)) throw new Error('A folder can\'t be copied into itself');
+// What there is to copy in a folder: { dirs, files: [{ p, size }], total }
+async function toCopy(from) {
     const dirs = [], files = [];
     const walk = async (dir) => {
         for (const e of await fs.promises.readdir(dir, { withFileTypes: true })) {
@@ -340,7 +334,94 @@ async function copyFolder(from, destParent, progress, stop) {
         }
     };
     await walk(from);
-    const total = files.reduce((n, f) => n + f.size, 0);
+    return { dirs, files, total: files.reduce((n, f) => n + f.size, 0) };
+}
+
+// The same folder into several others at once (a project onto several USB
+// drives): read once, written to up to three at a time. One that fails
+// (pulled out, full) is left out from there on, its half copy removed, and
+// the others go on. progress(i, done, total): which one, how far it's got.
+// → [{ to } or { error }]; stopped: every copy's removed, and it throws
+async function copyFolderTo(from, parents, progress, stop) {
+    from = path.resolve(from);
+    if (!fs.existsSync(from)) throw new Error('The folder isn\'t there any more');
+    const { dirs, files, total } = await toCopy(from);
+    const all = parents.map(p => ({ parent: path.resolve(p), to: null, error: null, out: null }));
+    let done = 0, last = 0;
+    const drop = async (t) => {
+        if (t.out) await t.out.close().catch(() => { });
+        t.out = null;
+        if (t.to) await fs.promises.rm(t.to, { recursive: true, force: true }).catch(() => { });
+        t.to = null;
+    };
+    const each = async (what) => {
+        const queue = all.filter(t => !t.error);
+        await Promise.all([0, 1, 2].map(async () => {
+            for (let t = queue.shift(); t; t = queue.shift()) {
+                try { await what(t); } catch (e) { t.error = e.message; await drop(t); }
+            }
+        }));
+    };
+    const say = () => all.forEach((t, i) => { if (!t.error) progress(i, done, total); });
+    const check = () => { if (stop.stopped) throw Object.assign(new Error('Stopped'), { stopped: true }); };
+    try {
+        await each(async (t) => {
+            if (!fs.existsSync(t.parent)) throw new Error('The folder to copy it into isn\'t there');
+            if (t.parent === from || t.parent.startsWith(from + path.sep)) throw new Error('A folder can\'t be copied into itself');
+            const room = await space(t.parent);
+            if (room.total && room.free < total) throw new Error(`Not enough room: it needs ${size(total)}, and ${size(room.free)} is free`);
+            const to = freeDir(t.parent, path.basename(from));
+            await fs.promises.mkdir(to);
+            t.to = to;
+            for (const d of dirs) await fs.promises.mkdir(path.join(to, path.relative(from, d)), { recursive: true });
+        });
+        say();
+        const buf = Buffer.allocUnsafe(1 << 20);
+        for (const f of files) {
+            check();
+            if (all.every(t => t.error)) break;
+            const rel = path.relative(from, f.p);
+            const src = await fs.promises.open(f.p, 'r');
+            try {
+                await each(async (t) => { t.out = await fs.promises.open(path.join(t.to, rel), 'wx'); });
+                for (;;) {
+                    const { bytesRead: n } = await src.read(buf, 0, buf.length, null);
+                    if (!n) break;
+                    check();
+                    // (a write can take part of it: till it's all in)
+                    await each(async (t) => { for (let at = 0; at < n;) at += (await t.out.write(buf, at, n - at, null)).bytesWritten; });
+                    done += n;
+                    if (Date.now() - last > 250) { last = Date.now(); say(); }
+                }
+            } finally {
+                await src.close();
+            }
+            const st = await fs.promises.stat(f.p);
+            await each(async (t) => {
+                const out = t.out;
+                t.out = null;
+                await out.close();
+                await fs.promises.utimes(path.join(t.to, rel), st.atime, st.mtime);
+            });
+        }
+        done = total;
+        say();
+        return all.map(t => (t.error ? { error: t.error } : { to: t.to }));
+    } catch (e) {
+        await Promise.all(all.map(drop));
+        throw e;
+    }
+}
+
+// progress(done, total) in bytes as it goes; stop.stopped ends it. A copy
+// that fails or is stopped is removed, so no half folder is left. → its path
+async function copyFolder(from, destParent, progress, stop) {
+    from = path.resolve(from);
+    destParent = path.resolve(destParent);
+    if (!fs.existsSync(from)) throw new Error('The folder isn\'t there any more');
+    if (!fs.existsSync(destParent)) throw new Error('The folder to copy it into isn\'t there');
+    if (destParent === from || destParent.startsWith(from + path.sep)) throw new Error('A folder can\'t be copied into itself');
+    const { dirs, files, total } = await toCopy(from);
     const room = await space(destParent);
     if (room.total && room.free < total) throw new Error(`Not enough room: it needs ${size(total)}, and ${size(room.free)} is free`);
     const to = freeDir(destParent, path.basename(from));
@@ -385,4 +466,4 @@ function watchDrives(listener) {
     }
 }
 
-module.exports = { drives, home, listDir, listProjects, count, LIMIT, makeFolder, renameFolder, eject, copyFolder, watchDrives };
+module.exports = { drives, home, listDir, listProjects, count, LIMIT, makeFolder, renameFolder, eject, copyFolder, copyFolderTo, watchDrives };

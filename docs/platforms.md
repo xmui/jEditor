@@ -22,6 +22,7 @@ Checked by `test/parity.test.js`: each ✓ must match the app's `features` list,
 | `reveal` | Show in Explorer / Finder / Files | ✓ | ✓ | ✓ | | browser |
 | `places` | Sidebar: projects, pinned folders, drives; photos dragged onto one move there on the same drive and are copied onto another, as the system does (Ctrl copies, Shift moves) | ✓ | ✓ | ✓ | | browser |
 | `dragOut` | Photos dragged out of jEditor as files, into Explorer, Finder or another app (the file as it is on disk) | ✓ | ✓ | ✓ | | browser (a page can't hand the system real files to drag) |
+| `severalDrives` | Export to a drive: tick several USB drives or cards and the same photos, or folder, go onto each at once, with a report and Eject all | ✓ | ✓ | ✓ | | browser (a page can't list the drives) |
 | `flashDrives` | What's opened from a USB stick or a memory card isn't kept in Recent or on Home, unless the drive's right-click menu ticks Show in Recents and Home (remembered by the volume's id) | ✓ | ✓ | ✓ | | browser (a page can't tell what kind of drive a folder is on) |
 | `windows` | Several windows, Split, moving photos between them | ✓ | ✓ | ✓ | | browser |
 | `updates` | Finds and installs a new version | ✓ | ✓ | ✓ | always current | browser (the web is always current) |

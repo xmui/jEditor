@@ -548,6 +548,19 @@ setTimeout(() => { console.log('  FAIL  timed out (a permission prompt, or a fol
             return job;
         }, { many, backup });
         check('Stop ends a copy and leaves nothing half done', stopped.cancelled === true && !fs.existsSync(path.join(backup, 'Many')), JSON.stringify(stopped) + ' ' + fs.readdirSync(backup).join());
+        // Onto several at once: one that isn't there fails alone; the others
+        // have it all, each file as it was; Stop leaves nothing on any
+        const several = await page.evaluate(async (p) => {
+            const seen = [];
+            const r = await JEditorNative.copyFolderTo(p.jones, [p.one, p.gone, p.two], (i, d, t) => seen.push([i, d, t]));
+            let job = null, asked = false;
+            job = JEditorNative.copyFolderTo(p.many, [p.one, p.two], () => { if (!asked && job) { asked = true; JEditorNative.cancelCopy(job.copyId); } });
+            return { r, seen: [...new Set(seen.map(x => x[0]))].sort().join(), stopped: await job };
+        }, { jones, many, one: fs.mkdtempSync(path.join(tmp, 'one-')), two: fs.mkdtempSync(path.join(tmp, 'two-')), gone: path.join(tmp, 'not-there') });
+        const c1 = path.join('Ceremony', 'c1.jpg');
+        const whole = (to) => !!to && fs.readFileSync(path.join(to, c1)).equals(fs.readFileSync(path.join(jones, c1))) && Math.abs(fs.statSync(path.join(to, c1)).mtimeMs - fs.statSync(path.join(jones, c1)).mtimeMs) < 2000;
+        check('a folder onto several drives at once: one that fails is named, the others have it whole', several.r.length === 3 && whole(several.r[0].to) && /isn't there/.test(several.r[1].error) && whole(several.r[2].to) && several.seen === '0,2', JSON.stringify(several));
+        check('... Stop leaves nothing half done on any', several.stopped.cancelled === true && !fs.existsSync(path.join(path.dirname(several.r[0].to), 'Many')) && !fs.existsSync(path.join(path.dirname(several.r[2].to), 'Many')), JSON.stringify(several.stopped));
         // A folder handle for a path: written into (a project's data put with its copy)
         const handled = await page.evaluate(async (p) => {
             const dir = await JEditorNative.folderHandle(p.to);

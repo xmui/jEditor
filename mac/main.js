@@ -824,6 +824,24 @@ async function handle(rec, type, data) {
                 copies.delete(data.copy);
             }
         }
+        case 'copyFolderTo': {
+            // Into several at once (USB drives): each one's progress, how each went
+            const stop = { stopped: false };
+            copies.set(data.copy, stop);
+            try {
+                const results = await places.copyFolderTo(data.path, data.dests || [], (i, done, total) => {
+                    wc.send('jeditor', { type: 'copyProgress', copy: data.copy, done, total, i });
+                }, stop);
+                for (const r of results) log('info', r.to ? `Copied ${data.path} to ${r.to}` : `Couldn't copy ${data.path}: ${r.error}`);
+                drivesChanged();
+                return { results };
+            } catch (e) {
+                if (e.stopped) return { cancelled: true };
+                throw e;
+            } finally {
+                copies.delete(data.copy);
+            }
+        }
         case 'folderSize': {
             // What a move would take, and the room where it'd go (folderMove)
             const out = await move.size(data.path);

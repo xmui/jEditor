@@ -8961,77 +8961,14 @@ const app = {
             this.beginTask('export', `Exporting 0/${list.length}`);
             let done = 0, failed = 0, skipped = 0, stopped = false;
             const exported = [];
-            const written = new Set(); // names used by this export (lower case)
-            const there = (name) => written.has(name.toLowerCase()) ? true : dir.getFileHandle(name).then(() => true, () => false);
+            const place = { dir, where, written: new Set(), rule: { clash } };
             for (const [i, f] of list.entries()) {
                 try {
-                    // A RAW: from its own JPEG, written as a JPEG (or the
-                    // format chosen). A HEIC: decoded (a PNG, or a JPEG when
-                    // edited), written as a JPEG (or the format chosen), with
-                    // the HEIC's EXIF
-                    const heif = Codec.isHeif(f.name);
-                    const raw = Raw.is(f.name) || heif;
-                    const file = raw ? await this.readImage(f) : await f.handle.getFile();
-                    let out = f._edit ? await this.renderEdited(f, file) : file;
-                    const from = heif ? (out.type === 'image/jpeg' ? 'jpeg' : 'png') : raw ? 'jpeg' : this.formatOf(f.name);
-                    const to = format === 'same' ? (heif ? 'jpeg' : from) : format;
-                    // As it is, unless its metadata or colour has to change
-                    // and can't be in place
-                    let again = maxEdge > 0 || to !== from || meta === 'none';
-                    if (!again && (meta === 'nogps' || colour === 'srgb')) {
-                        const bytes = new Uint8Array(await out.arrayBuffer());
-                        if (colour === 'srgb' && ImageMeta.hasProfile(bytes)) again = true;
-                        else if (meta === 'nogps') {
-                            const clean = ImageMeta.withoutLocation(bytes);
-                            if (clean) out = new Blob([clean], { type: out.type });
-                            else again = true;
-                        }
-                    }
-                    // Smaller, another format, or its metadata or colour: drawn again and written as that
-                    let bmp = null, scale = 1;
-                    if (again) {
-                        // (a JPEG XL or TIFF, as written or edited, decoded by the codecs).
-                        // Its colour as it is when its profile goes with it, else made sRGB
-                        const original = new Uint8Array(await (heif ? await f.handle.getFile() : file).arrayBuffer());
-                        const carries = colour === 'keep' && meta !== 'none' && !raw && to === from && (to === 'jpeg' || to === 'png')
-                            && ImageMeta.canCarryProfile(to === 'png' ? 'image/png' : 'image/jpeg', original) && ImageMeta.hasProfile(original);
-                        const coded = Codec.decoded('x.' + (f._edit ? Codec.of(f.name) || from : from));
-                        const src = coded ? await Codec.showable(out instanceof File ? out : new File([out], f.name)) : out;
-                        bmp = await createImageBitmap(src, carries ? { colorSpaceConversion: 'none' } : undefined);
-                        if (maxEdge > 0) scale = Math.min(1, maxEdge / Math.max(bmp.width, bmp.height));
-                        const canvas = document.createElement('canvas');
-                        canvas.width = Math.round(bmp.width * scale);
-                        canvas.height = Math.round(bmp.height * scale);
-                        canvas.getContext('2d').drawImage(bmp, 0, 0, canvas.width, canvas.height);
-                        out = await this.encodeAs(canvas, to === 'gif' ? 'jpeg' : to, original, { quality, meta, colour });
-                        canvas.width = canvas.height = 0;
-                        bmp.close();
-                    }
-                    if (!out) throw new Error('encode failed');
-                    const ext = to === 'gif' && again ? 'jpg' : to === from && !raw ? null : Codec.ext(to === 'gif' ? 'jpeg' : to);
-                    const own = raw && to === 'jpeg' ? Raw.jpegName(f.name)
-                        : !ext ? f.name : f.name.replace(/\.[^.]+$/, '') + '.' + ext;
-                    let name = this.exportName(pattern, { own, i, total: list.length, project, date: file.lastModified });
-                    // A name already there: skipped, kept beside it ("name (2).jpg"),
-                    // or written over. Two of this export's own never share one
-                    if (clash === 'skip' && await there(name)) { skipped++; continue; }
-                    // (asked about one that was there before this export; "for all" answers the rest)
-                    let both = clash === 'both';
-                    if (clash === 'ask' && !written.has(name.toLowerCase()) && await there(name)) {
-                        const a = await this.askExisting(name, where, list.length - i - 1);
-                        if (!a) { stopped = true; break; }
-                        both = a.answer === 'both';
-                        if (a.all) clash = a.answer;
-                    }
-                    if (both || written.has(name.toLowerCase())) {
-                        const stem = name.replace(/\.[^.]+$/, ''), ext2 = (name.match(/\.[^.]+$/) || [''])[0];
-                        for (let k = 2; await there(name) && k < 10000; k++) name = `${stem} (${k})${ext2}`;
-                    }
-                    written.add(name.toLowerCase());
-                    const h = await dir.getFileHandle(name, { create: true });
-                    const w = await h.createWritable();
-                    await w.write(out);
-                    await w.close();
+                    const copy = await this.exportMake(f, { i, total: list.length, maxEdge, format, quality, meta, colour, pattern, project });
+                    const name = await this.exportPlace(place, copy.name, list.length - i - 1);
+                    if (name === false) { skipped++; continue; }
+                    if (name === null) { stopped = true; break; }
+                    await this.exportWrite(dir, name, copy.out);
                     done++;
                     // Exported (with its edit as it is: no longer unsaved)
                     exported.push(f);
@@ -9054,6 +8991,89 @@ const app = {
             this.endTask('export');
             this.showToast('Export failed: ' + e.message);
         }
+    },
+
+    // One photo's copy, made as Export's choices say → { out (a blob), name }
+    async exportMake(f, { i = 0, total = 1, maxEdge = 0, format = 'same', quality = 95, meta = 'all', colour = 'keep', pattern = null, project = '' } = {}) {
+        // A RAW: from its own JPEG, written as a JPEG (or the
+        // format chosen). A HEIC: decoded (a PNG, or a JPEG when
+        // edited), written as a JPEG (or the format chosen), with
+        // the HEIC's EXIF
+        const heif = Codec.isHeif(f.name);
+        const raw = Raw.is(f.name) || heif;
+        const file = raw ? await this.readImage(f) : await f.handle.getFile();
+        let out = f._edit ? await this.renderEdited(f, file) : file;
+        const from = heif ? (out.type === 'image/jpeg' ? 'jpeg' : 'png') : raw ? 'jpeg' : this.formatOf(f.name);
+        const to = format === 'same' ? (heif ? 'jpeg' : from) : format;
+        // As it is, unless its metadata or colour has to change
+        // and can't be in place
+        let again = maxEdge > 0 || to !== from || meta === 'none';
+        if (!again && (meta === 'nogps' || colour === 'srgb')) {
+            const bytes = new Uint8Array(await out.arrayBuffer());
+            if (colour === 'srgb' && ImageMeta.hasProfile(bytes)) again = true;
+            else if (meta === 'nogps') {
+                const clean = ImageMeta.withoutLocation(bytes);
+                if (clean) out = new Blob([clean], { type: out.type });
+                else again = true;
+            }
+        }
+        // Smaller, another format, or its metadata or colour: drawn again and written as that
+        let bmp = null, scale = 1;
+        if (again) {
+            // (a JPEG XL or TIFF, as written or edited, decoded by the codecs).
+            // Its colour as it is when its profile goes with it, else made sRGB
+            const original = new Uint8Array(await (heif ? await f.handle.getFile() : file).arrayBuffer());
+            const carries = colour === 'keep' && meta !== 'none' && !raw && to === from && (to === 'jpeg' || to === 'png')
+                && ImageMeta.canCarryProfile(to === 'png' ? 'image/png' : 'image/jpeg', original) && ImageMeta.hasProfile(original);
+            const coded = Codec.decoded('x.' + (f._edit ? Codec.of(f.name) || from : from));
+            const src = coded ? await Codec.showable(out instanceof File ? out : new File([out], f.name)) : out;
+            bmp = await createImageBitmap(src, carries ? { colorSpaceConversion: 'none' } : undefined);
+            if (maxEdge > 0) scale = Math.min(1, maxEdge / Math.max(bmp.width, bmp.height));
+            const canvas = document.createElement('canvas');
+            canvas.width = Math.round(bmp.width * scale);
+            canvas.height = Math.round(bmp.height * scale);
+            canvas.getContext('2d').drawImage(bmp, 0, 0, canvas.width, canvas.height);
+            out = await this.encodeAs(canvas, to === 'gif' ? 'jpeg' : to, original, { quality, meta, colour });
+            canvas.width = canvas.height = 0;
+            bmp.close();
+        }
+        if (!out) throw new Error('encode failed');
+        const ext = to === 'gif' && again ? 'jpg' : to === from && !raw ? null : Codec.ext(to === 'gif' ? 'jpeg' : to);
+        const own = raw && to === 'jpeg' ? Raw.jpegName(f.name)
+            : !ext ? f.name : f.name.replace(/\.[^.]+$/, '') + '.' + ext;
+        return { out, name: this.exportName(pattern, { own, i, total, project, date: file.lastModified }) };
+    },
+
+    // What a copy's called in a folder it goes into: `place` { dir, where,
+    // written (names this export has used there, lower case), rule: { clash } }.
+    // A name already there is skipped (false), kept beside it ("name
+    // (2).jpg"), written over, or asked about (null: the export stops). Two
+    // of one export's own never share a name
+    async exportPlace(place, name, rest) {
+        const { dir, where, written, rule } = place;
+        const there = (n) => written.has(n.toLowerCase()) ? true : dir.getFileHandle(n).then(() => true, () => false);
+        if (rule.clash === 'skip' && await there(name)) return false;
+        // (asked about one that was there before this export; "for all" answers the rest)
+        let both = rule.clash === 'both';
+        if (rule.clash === 'ask' && !written.has(name.toLowerCase()) && await there(name)) {
+            const a = await this.askExisting(name, where, rest);
+            if (!a) return null;
+            both = a.answer === 'both';
+            if (a.all) rule.clash = a.answer;
+        }
+        if (both || written.has(name.toLowerCase())) {
+            const stem = name.replace(/\.[^.]+$/, ''), ext = (name.match(/\.[^.]+$/) || [''])[0];
+            for (let k = 2; await there(name) && k < 10000; k++) name = `${stem} (${k})${ext}`;
+        }
+        written.add(name.toLowerCase());
+        return name;
+    },
+
+    async exportWrite(dir, name, out) {
+        const h = await dir.getFileHandle(name, { create: true });
+        const w = await h.createWritable();
+        await w.write(out);
+        await w.close();
     },
 
     // A copy's name is already in the folder: replace it, keep both (the

@@ -69,7 +69,7 @@ const Palette = {
         'app.capture': 'tether shoot take photo cable',
         'dock.camera': 'take photo cable',
         'window.new': 'open another second',
-        'export.drive': 'usb stick flash memory card copy put on',
+        'export.drive': 'several usb stick flash memory card copy put on',
         'export.disc': 'cd dvd disk write',
         'rename.several': 'batch rename all pattern number sequence',
         'start.canvas': 'blank image draw',
@@ -202,7 +202,7 @@ const Palette = {
             if (ctx === 'photos') {
                 const files = a.selection.size ? [...a.selection] : null;
                 add('menu.export', 'Export…', 'export', () => Export.open({ files }));
-                if (onDisk) add('export.drive', 'Export to a USB drive or card…', 'export to drive', () => Export.open({ files, tab: 'usb' }));
+                if (onDisk) add('export.drive', Host.has('severalDrives') ? 'Export to USB drives or cards…' : 'Export to a USB drive or card…', 'export to drive', () => Export.open({ files, tab: 'usb' }));
                 if (onDisk && Host.has('burn')) add('export.disc', 'Burn to a CD or DVD…', 'burn to disc', () => Disc.open(path));
                 if (a.pasteFromMenu) add('menu.paste', 'Paste image', 'paste image from another app clipboard', () => a.pasteFromMenu(), this.keyOf('edit.pasteImage'));
                 if (inProject && !a.readOnlyMode) add('rename.several', 'Rename several…', 'rename several photos', () => a.openRename(files || []));

@@ -2651,6 +2651,116 @@ async function newPage(context, baseUrl, host = null) {
         await context.close();
     }
 
+    console.log('drives: export to several at once (export-drives.js)');
+    {
+        const context = await browser.newContext();
+        const { page, errors } = await newPage(context, baseUrl);
+        const r = await page.evaluate(async () => {
+            let step = 'start';
+            try {
+                const out = {};
+                const BS = String.fromCharCode(92);
+                const $ = (id) => document.getElementById(id);
+                JEditorNative.features.push('severalDrives');
+                window.__drives = [['E', 'Anna'], ['F', 'Ben'], ['G', 'Cleo'], ['H', 'Small']].map(([l, n]) =>
+                    ({ path: l + ':' + BS, name: `${n} (${l}:)`, kind: 'usb', total: 64e9, free: n === 'Small' ? 1000 : 60e9, id: 'vol-' + l }));
+                const dir = await makeOrder('Alpha', 5);
+                await openOrder(dir);
+                await Places.refresh();
+                const usb = async (l) => (await navigator.storage.getDirectory()).getDirectoryHandle('usb-' + l, { create: true });
+                const names = async (d) => { const n = []; for await (const [k, h] of d.entries()) if (h.kind === 'file' && (await h.getFile()).size) n.push(k); return n.sort().join(); };
+                for (const l of 'EFGH') await usb(l);
+                const files = app.files.filter(f => /^photo[1-5]\.jpg$/.test(f.name));
+                out.n = files.length;
+                // Cleo's drive: pulled out at the third photo, a half file left on it
+                const handle0 = JEditorNative.folderHandle;
+                let broken = true;
+                const wrap = (d) => ({
+                    getDirectoryHandle: async (n, o) => wrap(await d.getDirectoryHandle(n, o)),
+                    getFileHandle: async (n, o) => {
+                        const h = await d.getFileHandle(n, o);
+                        return broken && o && o.create && n === 'photo3.jpg' ? { createWritable: async () => { throw new Error('The drive was taken out.'); } } : h;
+                    }
+                });
+                JEditorNative.folderHandle = async (p) => (p.startsWith('G:') ? wrap(await handle0(p)) : handle0(p));
+                // How often each photo's read from disk
+                let reads = 0;
+                for (const f of files) { const get = f.handle.getFile.bind(f.handle); Object.defineProperty(f.handle, 'getFile', { value: () => { reads++; return get(); }, configurable: true }); }
+
+                Palette.ctx = 'photos';
+                out.found = Palette.collect().filter(x => x.action === 'export.drive').map(x => x.name).join();
+                step = 'sheet';
+                await Export.openDrive({ drive: window.__drives[0], files });
+                const ticks = () => [...document.querySelectorAll('[name="ex-to"]')].map(b => b.checked ? 1 : 0).join('');
+                const tick = async (i) => { document.querySelectorAll('[name="ex-to"]')[i].click(); await new Promise(res => setTimeout(res, 60)); };
+                out.one = [ticks(), $('ex-title').textContent, $('ex-go').textContent, !!document.querySelector('[data-act="where-new"]')];
+                await tick(0);
+                out.none = [ticks(), $('ex-go').disabled, $('ex-note').textContent];
+                await tick(1);
+                out.other = [ticks(), $('ex-title').textContent, document.querySelector('.ex-where').textContent];
+                await tick(0); await tick(2);
+                out.three = [ticks(), $('ex-title').textContent, $('ex-go').textContent, $('ex-go').disabled, [...document.querySelectorAll('.ex-where-acts button')].map(b => b.textContent + b.disabled).join()];
+                out.allShown = document.querySelector('.ex-to').scrollHeight - document.querySelector('.ex-to').clientHeight < 3;
+                await tick(3);
+                out.small = [$('ex-go').disabled, $('ex-note').textContent];
+                await tick(3);
+                const field = $('ex-many-folder');
+                const type = (v) => { field.value = v; field.dispatchEvent(new Event('input', { bubbles: true })); };
+                type('a/b');
+                out.badName = $('ex-go').disabled;
+                type('Wedding');
+                out.where = [$('ex-go').disabled, $('ex-note').textContent, field.isConnected];
+
+                step = 'export';
+                reads = 0;
+                Export.clash = 'skip'; // (a half file isn't "already there" on Retry)
+                await Export.go();
+                out.reads = reads;
+                const wed = async (l) => names(await (await usb(l)).getDirectoryHandle('Wedding'));
+                out.on = [await wed('E'), await wed('F'), await wed('G')];
+                const rows = () => [...document.querySelectorAll('.dp-row')].map(x => x.textContent);
+                out.report = [$('dp-title').textContent, rows(), $('dp-acts').textContent];
+                step = 'retry';
+                broken = false;
+                document.querySelector('[data-dp="retry"]').click();
+                await wait(() => !ExportDrives.busy() && $('dp-title').textContent === 'Exported to 3 drives');
+                out.again = [await wed('G'), rows()[2]];
+                step = 'eject';
+                document.querySelector('[data-dp="eject"]').click();
+                await wait(() => window.__drives.length === 1);
+                out.left = window.__drives.map(d => d.name).join() + !!$('drives-panel');
+
+                // The project as a folder, one of them full
+                step = 'folder';
+                window.__drives = [['E', 'Anna'], ['F', 'Ben']].map(([l, n]) => ({ path: l + ':' + BS, name: `${n} (${l}:)`, kind: 'usb', total: 64e9, free: 60e9 }));
+                await Places.refresh();
+                let asked = null;
+                JEditorNative.copyFolderTo = (p, dests, progress) => {
+                    asked = [p, ...dests];
+                    const done = (async () => { progress(0, 50, 100); return [{ to: dests[0] + 'Alpha' }, { error: 'The disk is full' }]; })();
+                    done.copyId = 7;
+                    return done;
+                };
+                await Export.openDrive({ drive: window.__drives[0], folder: Places.current() });
+                await tick(1);
+                await Export.go();
+                out.folder = [asked.join(), $('dp-title').textContent, rows()];
+                return out;
+            } catch (e) { return { error: step + ': ' + e.message + ' ' + e.stack }; }
+        });
+        const J = JSON.stringify(r), five = 'photo1.jpg,photo2.jpg,photo3.jpg,photo4.jpg,photo5.jpg';
+        check('several drives: To lists them, the one it was opened for ticked; with one ticked the sheet is as it was', !r.error && r.one.join('|') === '1000|Export to Anna (E:)|Export to Anna (E:)|true' && r.allShown && r.none[1] && /Tick the drives/.test(r.none[2]) && r.other.join('|') === '0100|Export to Ben (F:)|Ben (F:)', J);
+        check('several drives: three ticked, Choose… off; one without the room is named; a folder name is checked', !r.error && r.three.join('|') === '1110|Export to 3 drives|Export to 3 drives|false|Choose…true' && r.small[0] && /Small \(H:\)/.test(r.small[1]) && r.badName && !r.where[0] && /“Wedding” on each drive/.test(r.where[1]) && r.where[2], J);
+        check('several drives: 5 photos to 3 drives, one pulled out half way: the other two get all 5', !r.error && r.n === 5 && r.on[0] === five && r.on[1] === five && r.on[2] === 'photo1.jpg,photo2.jpg', J);
+        check('... each photo read once, not once a drive', r.reads === 5, J);
+        check('... the report names the one that failed, with Retry, and offers Eject all', !r.error && r.report[0] === 'Cleo (G:) failed' && /5 photos copied.*Done$/.test(r.report[1][0]) && /Failed: The drive was taken out\. 2 of 5 photos copied.*Retry$/.test(r.report[1][2]) && r.report[2] === 'Eject allDone', J);
+        check('... Retry puts the rest on it, the half written one too; Eject all ejects those three', !r.error && r.again[0] === five && /5 photos copied/.test(r.again[1]) && r.left === 'Small (H:)false', J);
+        check('several drives: a folder goes to each in one copy; one that\'s full is named, the other is done', !r.error && r.folder[0] === 'D:\\Orders\\Alpha,E:\\,F:\\' && r.folder[1] === 'Ben (F:) failed' && /Copied.*Done/.test(r.folder[2][0]) && /The disk is full/.test(r.folder[2][1]), J);
+        check('several drives: Find anything has it', r.found === 'Export to USB drives or cards…', J);
+        check('several drives: no JS errors', errors.length === 0, errors.join('; '));
+        await context.close();
+    }
+
     console.log('drives: a project copied to a USB drive, a card imported, a disc burned');
     {
         const context = await browser.newContext();

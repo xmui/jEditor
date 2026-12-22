@@ -206,8 +206,8 @@ const Export = {
 
     // A drive or disc as a choice: its name, room left (a bar) and whether
     // what goes fits
-    item(name, value, checked, { label = '', icon = '', sub = '', used = null, fits = null } = {}) {
-        return `<label class="ex-item"><input type="radio" name="${name}" value="${this.esc(value)}"${checked ? ' checked' : ''}>` +
+    item(name, value, checked, { type = 'radio', label = '', icon = '', sub = '', used = null, fits = null } = {}) {
+        return `<label class="ex-item"><input type="${type}" name="${name}" value="${this.esc(value)}"${checked ? ' checked' : ''}>` +
             `<span class="ex-icon">${icon}</span><span class="ex-name"><span>${this.esc(label)}</span><small>${this.esc(sub)}</small></span>` +
             (used !== null ? `<span class="ex-bar${used > 90 ? ' low' : ''}"><span style="width:${used}%"></span></span>` : '') +
             (fits === null ? '' : `<span class="ex-fit ${fits ? 'ok' : 'no'}">${fits ? 'Fits' : 'Not enough room'}</span>`) + '</label>';
@@ -806,6 +806,16 @@ const Export = {
     // ---- Choices ----
 
     async changed(t) {
+        if (t.name === 'ex-to') return this.tickDrive(t.value, t.checked);
+        if (t.id === 'ex-many-folder') {
+            // (only the line by the buttons changes: the field keeps its caret)
+            this.sheet.folderName = t.value;
+            const r = this.sheetBody();
+            this.ready = r.ready;
+            this.el('ex-go').disabled = !r.ready;
+            this.el('ex-note').textContent = r.note || '';
+            return;
+        }
         if (t.name === 'ex-drive') this.drive = t.value;
         else if (t.name === 'ex-usb-what') this.usbWhat = t.value === 'all' ? 'all' : 'selected';
         else if (t.name === 'ex-burner') { this.burner = t.value; this.erase = false; }
@@ -902,20 +912,65 @@ const Export = {
     // follow Existing files (photos) or keep both (a folder: "Italy 2024
     // (2)"); nothing is written over without asking. Dragging onto a drive
     // in the sidebar skips this: the top of the drive (folders.js, places.js).
+    //
+    // With more than one drive in (severalDrives), To lists them, the one it
+    // was opened for ticked. Tick several and the same goes onto each at once
+    // (export-drives.js): to its top, or a folder of one name made on each.
     SHEET_SECS: ['naming', 'format', 'size', 'meta', 'after'],
 
     // { drive, files } or { drive, folder (a path) }
     async openDrive({ drive, files = null, folder = null } = {}) {
         if (!drive) return;
-        const native = this.native();
-        let dest = drive.path;
-        const last = (this.saved().onDrive || {})[Places.key(drive.path)];
-        if (last && Places.within(last, drive.path)) {
-            const there = await Promise.resolve(native && native.exists ? native.exists([last]) : [false]).catch(() => [false]);
-            if (there && there[0]) dest = last;
-        }
+        const dest = await this.startOn(drive);
         const path = folder || (Host.has('places') ? Places.current() : null);
-        await this.open({ path, files, tab: 'copies', where: 'drive:' + drive.path, sheet: { drive, kind: files && files.length ? 'photos' : 'folder', folder: path, dest } });
+        await this.open({ path, files, tab: 'copies', where: 'drive:' + drive.path, sheet: { drive, kind: files && files.length ? 'photos' : 'folder', folder: path, dest, to: new Set([Places.key(drive.path)]), folderName: '' } });
+    },
+
+    // Where it starts on a drive: the last folder used there, or its top
+    async startOn(drive) {
+        const native = this.native();
+        const last = (this.saved().onDrive || {})[Places.key(drive.path)];
+        if (!last || !Places.within(last, drive.path)) return drive.path;
+        const there = await Promise.resolve(native && native.exists ? native.exists([last]) : [false]).catch(() => [false]);
+        return there && there[0] ? last : drive.path;
+    },
+
+    // The drives in To, when there's a choice of them
+    toDrives() {
+        const drives = Host.has('severalDrives') ? this.usb() : [];
+        return drives.length > 1 ? drives : [];
+    },
+
+    ticked() {
+        return this.toDrives().filter(d => this.sheet.to.has(Places.key(d.path)));
+    },
+
+    // A drive ticked or not. One left: it's that drive's sheet, as ever
+    async tickDrive(path, on) {
+        const s = this.sheet;
+        const k = Places.key(path);
+        if (on) s.to.add(k); else s.to.delete(k);
+        const now = this.ticked();
+        if (now.length === 1 && Places.key(now[0].path) !== Places.key(s.drive.path)) {
+            s.drive = now[0];
+            s.dest = now[0].path;
+            const dest = await this.startOn(now[0]);
+            if (this.sheet !== s) return;
+            if (s.drive === now[0]) s.dest = dest;
+        }
+        this.render();
+    },
+
+    toList(need) {
+        const drives = this.toDrives();
+        if (!drives.length) return '';
+        return '<div class="ex-list ex-to" role="group" aria-label="To">' + drives.map(d => {
+            const used = d.total ? Math.min(100, Math.max(0, Math.round((1 - d.free / d.total) * 100))) : null;
+            return this.item('ex-to', d.path, this.sheet.to.has(Places.key(d.path)), {
+                type: 'checkbox', label: d.name, icon: Places.icons.usb, used, fits: need && d.free && need > d.free ? false : null,
+                sub: d.total ? `${this.fmt(d.free)} free of ${this.fmt(d.total)}` : ''
+            });
+        }).join('') + '</div>';
     },
 
     // The drive as it is now (its room), if it's still plugged in
@@ -949,7 +1004,8 @@ const Export = {
         panel.classList.add('ex-sheet');
         panel.classList.remove('ex-wide');
         this.el('ex-tabs').classList.add('hidden');
-        this.el('ex-title').textContent = `Export to ${s.drive.name}`;
+        const several = this.ticked().length;
+        this.el('ex-title').textContent = `Export to ${several > 1 ? `${several} drives` : s.drive.name}`;
         const body = this.el('ex-body');
         const keep = document.activeElement && body.contains(document.activeElement) ? document.activeElement.id : null;
         const r = this.sheetBody();
@@ -966,8 +1022,10 @@ const Export = {
 
     sheetBody() {
         const s = this.sheet;
-        const d = this.sheetDrive();
-        if (!d) return { html: `<div class="ex-empty">${this.esc(s.drive.name)} isn't plugged in any more. Plug it in again, or close this.</div>`, ready: false, go: 'Export' };
+        const choice = this.toDrives(), to = this.ticked();
+        const many = to.length > 1;
+        const d = many ? to[0] : this.sheetDrive();
+        if (!d && !choice.length) return { html: `<div class="ex-empty">${this.esc(s.drive.name)} isn't plugged in any more. Plug it in again, or close this.</div>`, ready: false, go: 'Export' };
         const photos = s.kind === 'photos';
         let what, bytes = 0;
         if (photos) {
@@ -980,9 +1038,16 @@ const Export = {
             what = `Folder “${Places.baseName(s.folder)}”${c ? ` (${c.n.toLocaleString()} photo${c.n === 1 ? '' : 's'})` : ''}`;
         }
         const need = bytes && (!photos || (this.format === 'same' && !this.size)) ? Math.ceil(bytes * 1.02) + 8 * 1024 * 1024 : 0;
-        const fits = !(need && d.free && need > d.free);
+        const small = (choice.length ? to : [d]).filter(x => need && x.free && need > x.free);
+        const fits = !small.length;
         let html = `<p class="ex-lead ex-what"><b>${this.esc(what)}</b>${bytes ? `, about ${this.fmt(bytes)}` : ''}</p>`;
-        html += `<div class="ex-row ex-where-row"><span>Where</span><span class="ex-where" title="${this.esc(s.dest)}">${this.esc(this.destLabel())}</span>` +
+        html += this.toList(need);
+        if (choice.length && !to.length) return { html, ready: false, go: 'Export', note: 'Tick the drives it goes to.' };
+        if (many) html += '<div class="ex-row ex-where-row"><label for="ex-many-folder">Where</label>' +
+            `<input type="text" id="ex-many-folder" class="field" value="${this.esc(s.folderName)}" placeholder="The top of each drive" spellcheck="false" autocomplete="off">` +
+            '<span class="ex-where-acts"><button type="button" class="btn secondary sm" disabled title="Choose… picks a folder on one drive: tick just one for it">Choose…</button></span></div>' +
+            '<p class="ex-eg">Leave it empty, or name a folder: it\'s made on each drive. Choose… is for one drive.</p>';
+        else html += `<div class="ex-row ex-where-row"><span>Where</span><span class="ex-where" title="${this.esc(s.dest)}">${this.esc(this.destLabel())}</span>` +
             '<span class="ex-where-acts"><button type="button" class="btn secondary sm" data-act="where-choose" title="Another folder on the drive">Choose…</button>' +
             '<button type="button" class="btn secondary sm" data-act="where-new" title="A new folder here, to export into">New folder</button></span></div>';
         if (photos) {
@@ -994,24 +1059,26 @@ const Export = {
             const chev = '<svg class="i sm ex-chev" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg>';
             html += '<div class="ex-secs">';
             for (const [k, label] of this.SECS) {
-                if (!this.SHEET_SECS.includes(k)) continue;
+                if (!this.SHEET_SECS.includes(k) || (many && k === 'after')) continue;
                 const open = this.open_.has(k);
                 html += `<div class="ex-sec${open ? ' open' : ''}"><button type="button" class="ex-sec-head" data-act="sec" data-sec="${k}" aria-expanded="${open}">${chev}<b>${label}</b><em>${open ? '' : this.esc(this.says(k, ctx))}</em></button>` +
                     (open ? `<div class="ex-sec-body">${this.secBody(k, ctx)}</div>` : '') + '</div>';
             }
             html += '</div>';
         } else {
-            html += this.ejectBox();
+            if (!many) html += this.ejectBox();
             const c = this.folderCount();
             if (c && c.project) html += `<label class="ex-check"><input type="checkbox" id="ex-with-data"${this.withData ? ' checked' : ''}> Take its flags and edits too, for jEditor on another computer</label>`;
         }
-        const problem = photos ? this.patternProblem() : null;
-        const into = this.destLabel();
-        const note = !fits ? `It needs about ${this.fmt(need)}; ${d.name} has ${this.fmt(d.free)} free.`
+        const name = many ? s.folderName.trim() : '';
+        const problem = (photos ? this.patternProblem() : null) || (name ? Places.nameProblem(name, '') : null);
+        const into = many ? (name ? `“${name}” on each drive` : 'the top of each drive') : this.destLabel();
+        const note = !fits ? small.length > 1 ? `It needs about ${this.fmt(need)}: ${small.map(x => x.name).join(', ')} haven't the room.`
+            : `It needs about ${this.fmt(need)}; ${small[0].name} has ${this.fmt(small[0].free)} free.`
             : problem ? problem
             : photos ? `Into ${into}. The originals aren't changed.`
             : `Into ${into}, as a folder named “${Places.baseName(s.folder)}”, as it is on disk. A folder there with that name is kept: this one goes beside it.`;
-        return { html, ready: fits && !problem, go: `Export to ${d.name}`, note };
+        return { html, ready: fits && !problem, go: many ? `Export to ${to.length} drives` : `Export to ${d.name}`, note };
     },
 
     // Choose…: another folder on the drive
@@ -1052,6 +1119,16 @@ const Export = {
 
     async goDrive() {
         const s = this.sheet, app = this.app;
+        const to = this.ticked();
+        if (to.length > 1) {
+            const o = { drives: to, folderName: s.folderName.trim() };
+            if (s.kind === 'photos') Object.assign(o, { files: this.files.slice(), opts: { maxEdge: this.size || 0, format: this.format, quality: this.quality,
+                meta: this.meta, colour: this.colour, pattern: this.pattern, project: this.name() }, clash: this.clash });
+            else Object.assign(o, { folder: s.folder, withData: this.withData });
+            if (ExportDrives.busy()) return ExportDrives.show();
+            this.close();
+            return ExportDrives.start(o);
+        }
         const d = this.sheetDrive();
         if (!d) return;
         // Remembered for this drive: Where starts there next time
