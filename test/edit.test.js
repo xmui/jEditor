@@ -244,6 +244,7 @@ const PROJECT = `
                 det.open = true;
                 det.dispatchEvent(new Event('toggle'));
                 await until(() => Adjust.fullCanvas && Adjust._fullKey === Adjust.fullKey());
+                await Adjust._fullPromise; // the key is set when it starts being made
                 out.full = Adjust.fullCtx.getImageData(200, 240, 1, 1).data[1] > 80;
                 // Before and after: Before is the photo with no spots or
                 // dust taken out, After with them, in the same place, at
@@ -251,6 +252,7 @@ const PROJECT = `
                 step = 'before';
                 const fullAt = async (x, y) => {
                     await until(() => Adjust.fullCanvas && Adjust._fullKey === Adjust.fullKey());
+                    await Adjust._fullPromise; // the key is set when it starts being made
                     return Adjust.fullCtx.getImageData(x, y, 1, 1).data[1];
                 };
                 const look = async () => {
