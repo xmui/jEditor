@@ -41,6 +41,7 @@ const MENUS = [
     ['start.js', 'list.map(rec', { not: 'which project opens first: Settings: Startup' }],
     ['flags.js', 'this.listItems(', 'Flags.listItems('],
     ['unsaved.js', 'items, r.left', 'Unsaved.menuItems()'],
+    ['notes.js', 'this.menuItems()', 'Notes.menuItems()'],
     ['places.js', "[['New project…'", 'Places.newProject()'],
     ['places.js', 'items, e.clientX', 'Places.cardItems()'],
     ['places.js', 'this.cardItems()', 'Places.cardItems()'],

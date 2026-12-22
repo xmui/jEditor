@@ -177,6 +177,7 @@ const Updates = {
         }
         try { await Flags.save(); } catch (e) { /* best-effort */ }
         try { await Edits.flush(); } catch (e) { /* best-effort */ }
+        await Notes.flush();
         await FolderCache.flush();
     }
 };

@@ -543,11 +543,36 @@ async function newPage(context, baseUrl, host = null) {
             await done;
             out.afterNames = await stores(data);
             out.flagsGone = !app.files.some(f => f._flags);
+            // A file in there still being written (Home's pictures) locks the
+            // folder: waited for; never let go, Clean up says it failed
+            const clean = async () => {
+                const d = app.cleanUpFolder();
+                await wait(() => !document.getElementById('ui-dialog').classList.contains('hidden'));
+                document.getElementById('uid-ok').click();
+                await d;
+            };
+            const hold = async () => {
+                Flags.apply('star', [app.files[0]]);
+                await Flags.save();
+                return (await (await store()).getFileHandle('busy.jpg', { create: true })).createWritable();
+            };
+            let w = await hold();
+            setTimeout(() => w.close(), 500);
+            await clean();
+            out.waited = await stores(data);
+            w = await hold();
+            const ms = FolderCache.REMOVE_MS;
+            FolderCache.REMOVE_MS = 300;
+            await clean();
+            FolderCache.REMOVE_MS = ms;
+            out.held = [(await stores(data)).length, toasts(), app.files.some(f => f._flags)];
+            await w.close();
             return out;
         });
         check('flags are there when the order is opened again', r.kept);
         check('one stored folder per order', r.stores === 2, String(r.stores));
         check('Clean up talks about the project, not .jeditor', /Clean up this project/.test(r.dialog) && !/\.jeditor/.test(r.dialog), r.dialog.slice(0, 160));
+        check('Clean up waits for a file still being written there; when it can\'t, it says so and the flags stay', r.waited.length === 1 && r.held[0] === 2 && /Clean up failed: some of it is still in use/.test(r.held[1]) && r.held[2], JSON.stringify([r.waited, r.held]));
         check('Clean up removes the order\'s stored folder', r.afterNames.length === 1 && r.afterNames[0].startsWith('Other-') && r.flagsGone, r.afterNames.join());
         check('clean up suite: no JS errors', errors.length === 0, errors.join('; '));
         await context.close();

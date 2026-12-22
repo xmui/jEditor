@@ -19,8 +19,8 @@
 const Palette = {
     STORE: 'jeditor.palette', // { id: [times picked, last picked (ms)] }
     KEEP: 200,                // picks remembered
-    LIMIT: { cmd: 8, photo: 6, folder: 5, project: 5 },
-    GROUPS: { cmd: 'Commands', photo: 'Photos', folder: 'Folders', project: 'Projects' },
+    LIMIT: { cmd: 8, photo: 6, folder: 5, project: 5, notes: 1 },
+    GROUPS: { cmd: 'Commands', photo: 'Photos', folder: 'Folders', project: 'Projects', notes: 'Notes' },
 
     // Commands left out: moving about the grid, and keys only a key can use
     SKIP: new Set(['nav.up', 'nav.down', 'view.back', 'view.open', 'app.debug', 'app.palette', 'edit.pasteImage',
@@ -60,6 +60,7 @@ const Palette = {
         'app.refresh': 'reload',
         'view.fullscreen': 'full screen',
         'view.info': 'details metadata exif dpi',
+        'view.notes': 'note memo scratchpad text markdown comment',
         'menu.export': 'save as jpeg jpg png webp tiff share',
         'menu.open': 'browse project',
         'project.new': 'create folder start make',
@@ -232,6 +233,7 @@ const Palette = {
         if (ctx === 'photos') {
             this.addFolders(out);
             this.addPhotos(out);
+            this.addNotes(out);
         }
         return out;
     },
@@ -270,6 +272,7 @@ const Palette = {
                         [`Eject ${d.name}`, () => Places.eject(d.path, d.name)]]);
                 }
             }
+            if (Notes.can()) from('notes', () => Notes.menuItems(), { group: 'Notes' });
             if (typeof Unsaved !== 'undefined') from('unsaved', () => Unsaved.menuItems());
             for (const kind of this.flagKinds()) from('flags', () => Flags.listItems(kind), { group: Flags.label(kind) });
             if (Flags.filter) from('flags', () => [['Show every photo', () => Flags.setFilter(null)]]);
@@ -296,7 +299,7 @@ const Palette = {
     },
 
     // The toolbar's buttons that a command here already does
-    BUTTONS: { scan: 'dock.scan', camera: 'dock.camera', info: 'view.info', view: 'view.toggle', refresh: 'app.refresh', crop: 'edit.crop', adjust: 'edit.adjust',
+    BUTTONS: { scan: 'dock.scan', camera: 'dock.camera', info: 'view.info', notes: 'view.notes', view: 'view.toggle', refresh: 'app.refresh', crop: 'edit.crop', adjust: 'edit.adjust',
         paint: 'edit.paint', history: 'edit.history', fullscreen: 'view.fullscreen', dupes: 'app.dupes', convert: 'app.convert', keys: 'app.shortcuts',
         whatsnew: 'menu.whatsnew', customize: 'app.settings' },
 
@@ -321,6 +324,7 @@ const Palette = {
     // More words for what the menus have, by name
     WORDS: {
         'keep edits in jeditor': 'save edits into the photos as you go project',
+        'save as a file in the folder': 'notes.md markdown',
         'clean up folder': 'tidy cleanup cache empty trash finish',
         'check for updates': 'upgrade new version latest',
         'restore color': 'faded old scan',
@@ -469,6 +473,25 @@ const Palette = {
         }
     },
 
+    // The project's notes, found by what's in them (notes.js)
+    addNotes(out) {
+        if (!Notes.has()) return;
+        const text = Notes.p.text;
+        const item = { kind: 'notes', id: 'notes', name: '', low: '', more: text.toLowerCase(), sub: '' };
+        item.run = () => Notes.toggle(true, { find: item.find || '' });
+        out.push(item);
+    },
+
+    // Every word in them: the line with the first is what's shown → how good a match
+    scoreNotes(item, words) {
+        if (words.join('').length < 2 || !words.every(w => item.more.includes(w))) return 0;
+        const lines = Notes.has() ? Notes.p.text.split('\n') : [];
+        const line = lines.find(l => words.every(w => l.toLowerCase().includes(w))) || lines.find(l => l.toLowerCase().includes(words[0])) || '';
+        item.name = line.replace(/^\s*(?:#+|>|[-*+]|\d+[.)])\s+(\[[ xX]\]\s*)?/, '').replace(/\*\*|__|~~|`/g, '').trim().slice(0, 120) || 'Notes';
+        item.find = line.toLowerCase().includes(words.join(' ')) ? words.join(' ') : words[0];
+        return 60;
+    },
+
     addPhotos(out) {
         for (const f of this.app.files) {
             const dir = Folders.dirOf(f);
@@ -551,6 +574,7 @@ const Palette = {
     },
 
     score(item, words) {
+        if (item.kind === 'notes') return this.scoreNotes(item, words);
         let total = 0;
         for (const w of words) {
             // Photos match by name and folder, not by a letter here and
@@ -616,7 +640,7 @@ const Palette = {
 
     matches(q) {
         const words = q.split(/\s+/).filter(Boolean);
-        const by = { cmd: [], photo: [], folder: [], project: [] };
+        const by = { cmd: [], photo: [], folder: [], project: [], notes: [] };
         for (const item of this.items) {
             const s = this.score(item, words);
             if (s) by[item.kind].push([s, item]);
@@ -678,6 +702,7 @@ const Palette = {
         search: '<circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/>',
         copy: '<rect x="8" y="8" width="13" height="13" rx="2"/><path d="M4 16V5a1 1 0 0 1 1-1h11"/>',
         app: '<circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9 7 7M17 17l2.1 2.1M4.9 19.1 7 17M17 7l2.1-2.1"/>',
+        notes: '<path d="M18 5l-2.4-2.4A2 2 0 0 0 14.2 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2"/><path d="M21.4 12.6a2.1 2.1 0 0 0-3-3l-4 4a2 2 0 0 0-.5.9l-.8 2.8a.5.5 0 0 0 .6.6l2.8-.8a2 2 0 0 0 .9-.5z"/><path d="M8 8h5M8 12h3"/>',
         photo: '<rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-3.1-3.1a2 2 0 0 0-2.8 0L6 21"/>',
         folder: '<path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/>',
         project: '<rect x="3" y="7" width="14" height="14" rx="2"/><path d="M7 3h12a2 2 0 0 1 2 2v12"/>'
@@ -686,7 +711,7 @@ const Palette = {
     // A command's picture: by what it does, else by its group
     iconFor(item) {
         const id = item.action || '';
-        const by = [[/rotateLeft|rotate180|crop\.rotateLeft/, 'rotL'], [/rotate/, 'rotR'], [/flip/, 'flip'], [/upright/, 'rotR'],
+        const by = [[/notes/, 'notes'], [/rotateLeft|rotate180|crop\.rotateLeft/, 'rotL'], [/rotate/, 'rotR'], [/flip/, 'flip'], [/upright/, 'rotR'],
             [/crop|Crop/, 'crop'], [/\.star$/, 'star'], [/^flag\./, 'flag'], [/trash|clear$|dupes\.apply|^row\.(.*: )?delete/, 'trash'],
             [/undo|redo|history|reset|cancel/, 'undo'], [/moveTo|copyTo|folders\.|menu\.open/, 'folder'], [/rename/, 'rename'],
             [/^adjust|edit\.adjust|mode\.adjust|Adjust|whiteBalance|sync/i, 'adjust'], [/^paint|edit\.paint|mode\.paint/, 'paint'],
