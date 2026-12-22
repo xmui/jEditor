@@ -324,7 +324,6 @@ const Palette = {
     // More words for what the menus have, by name
     WORDS: {
         'keep edits in jeditor': 'save edits into the photos as you go project',
-        'save edits into the photos as you go': 'keep edits in jeditor project',
         'save as a file in the folder': 'notes.md markdown',
         'clean up folder': 'tidy cleanup cache empty trash finish',
         'check for updates': 'upgrade new version latest',

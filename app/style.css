@@ -2738,6 +2738,21 @@ body.slideshow #image-container:has(.slide-ctl.show) {
     transform: rotate(-45deg);
 }
 
+/* A line in small letters under a row's label (Keep edits in jEditor) */
+:is(#context-menu, .ctx-fly) button.ctx-noted {
+    flex-wrap: wrap;
+    align-content: center;
+    row-gap: 1px;
+    padding-top: 6px;
+    padding-bottom: 6px;
+}
+.ctx-note {
+    flex: 0 0 100%;
+    color: var(--text-3);
+    font-size: var(--fs-caption);
+    letter-spacing: 0;
+}
+
 /* Read out, not shown */
 .sr-only {
     position: absolute;
@@ -12627,6 +12642,11 @@ body.touring .controls.idle button { pointer-events: auto; }
 }
 :root:not([data-skin]) :is(#context-menu, .ctx-fly) button[aria-checked="true"]::before {
     left: 19px;
+}
+
+/* The line under a row's label: close under it */
+:root:not([data-skin]) :is(#context-menu, .ctx-fly) button.ctx-noted {
+    row-gap: 1px;
 }
 
 /* Keys: there, but quiet */

@@ -20,7 +20,8 @@
 // Without a project (a photo opened on its own, read-only folders) there's
 // nowhere to keep them, so a turn or a crop is written straight away.
 // Each project chooses, the first time it's opened (first-open.js asks:
-// keep, in edits.json beside the edits), and its ⋯ changes it later.
+// keep, in edits.json beside the edits), and its ⋯ in the sidebar and the
+// grid's right-click menu change it later (menuItems).
 // Settings → Projects → Saving holds the default for a project that hasn't
 // chosen (uiPrefs.keepEdits). Not keeping: a turn or a crop is written
 // straight away in a project too,
@@ -145,6 +146,14 @@ const Edits = {
         this.saveSoon();
         if (typeof Unsaved !== 'undefined') Unsaved.soon();
         if (!quiet && was !== on) this.app.showToast(on ? 'This project keeps its edits in jEditor; the photos stay as they are' : 'This project saves edits into the photos as you go', 3000);
+    },
+
+    // Its row in the project's ⋯ (places.js) and the grid's right-click menu:
+    // the same words whichever way it's set, ticked while they're kept
+    menuItems() {
+        if (!this.canKeep()) return [];
+        const on = this.keeping();
+        return [['Keep edits in jEditor', () => this.setProjectKeeping(!on), false, on, undefined, undefined, false, 'Unticked: saved into the photos as you go']];
     },
 
     // The default (Settings → Saving)
