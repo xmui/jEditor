@@ -192,13 +192,13 @@ const Stored = {
 
     async removeCache(o, current) {
         if (current) await FolderCache.flush();
-        try { await o.handle.removeEntry('cache', { recursive: true }); } catch (e) { if (e.name !== 'NotFoundError') throw e; }
+        await FolderCache.remove(o.handle, 'cache');
         if (current) FolderCache.reset();
     },
 
     async removeAll(o, current) {
         if (current) await FolderCache.flush();
-        await (await FolderCache.native().dataDir()).removeEntry(o.key, { recursive: true });
+        await FolderCache.remove(await FolderCache.native().dataDir(), o.key);
         if (current) {
             // As Clean up does: the open order's flags and trash are gone
             FolderCache.reset();
