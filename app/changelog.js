@@ -19,6 +19,7 @@ const CHANGELOG = [
         // { big } a big upgrade, { polish } polish or a fix
         version: '2.1.0', date: '2026-12-15',
         items: [
+            { polish: 'Adjust\'s panel is calmer and fits more: its four parts are one switch, the sliders sit closer together, and Look and the quick fixes are soft pills. The levels\' end handles show whole, a color wheel\'s lightness slider sits under its own wheel, and the curve is redrawn when you go from light to dark.' },
             { polish: 'The film strip is slimmer and shows every photo whole, at its own shape, close together on the photo\'s own background, so the photo above it is bigger. Drag its edge for a taller one, and double-click the edge for its usual height.' },
             { polish: 'Your accent color shows where you are, everywhere: the mode you\'re in, the folder the grid shows, a panel\'s tab. Words to press are that color too, icons are one even weight, and the panels\' headings are easier to pick out.' },
             { polish: 'Menus are as compact as the pills they open beside, so a long one fits a small window, and Export\'s list is tighter too. Comfortable (Settings → Appearance → Density) and touch screens keep the taller rows.' },

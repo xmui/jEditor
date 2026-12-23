@@ -1591,6 +1591,53 @@ const PHOTO_SCENES = fs.readFileSync(path.join(__dirname, 'scenes.js'), 'utf8');
         await page.close();
     }
 
+    console.log('Adjust: a calm panel, its parts in line');
+    {
+        const { page, issues } = await newPage(browser, `${baseUrl}/index.html`);
+        await page.setViewportSize({ width: 1400, height: 900 });
+        const r = await page.evaluate(async () => {
+            const wait = (ms) => new Promise(res => setTimeout(res, ms));
+            const near = (a, b, d = 1.5) => Math.abs(a - b) <= d;
+            document.getElementById('main-interface').classList.remove('hidden');
+            app.files = [makeFakeFile('a.jpg', await makeRealJpeg(600, 400), 'image/jpeg')];
+            app.renderThumbnails();
+            app.openSingle(app.files[0]);
+            await wait(300);
+            await app.enterAdjust();
+            for (let i = 0; i < 100 && !Adjust.ready; i++) await wait(30);
+            const $ = (id) => document.getElementById(id), box = (e) => e.getBoundingClientRect(), out = {};
+            const say = async (density) => {
+                app.uiPrefs.density = density;
+                app.applyAppearance();
+                await wait(150);
+                const rows = [...document.querySelectorAll('#adj-light .adj-row')];
+                return { panel: Math.round(box($('adj-panel')).width), row: Math.round(box(rows[1]).top - box(rows[0]).top) };
+            };
+            out.comfortable = await say('comfortable');
+            out.compact = await say('compact');
+            // The levels' end handles: whole, at the histogram's own edges, and dragged from there
+            const cv = $('adj-levels'), h = box($('adj-hist')), c = box(cv);
+            out.levels = near(Adjust.levelAt(cv, h.left), 0, 0.01) && near(Adjust.levelAt(cv, h.right), 1, 0.01) && h.left - c.left >= 6 && c.right - h.right >= 6 && c.right <= box($('adj-panel')).right;
+            // A wheel's lightness under its own wheel
+            document.querySelector('.adj-sec[data-reset="grading"]').open = true;
+            await wait(100);
+            out.wheels = [...document.querySelectorAll('#adj-wheels .adj-wheel')].map(w => { const a = box(w.querySelector('canvas')), b = box(w.querySelector('.adj-range')); return near(a.left + a.width / 2, b.left + b.width / 2, 3) && b.width > 50; });
+            // Light to dark: the curve is drawn again
+            document.querySelector('.adj-sec[data-reset="curve"]').open = true;
+            app.uiPrefs.theme = 'light'; app.applyAppearance(); await wait(150);
+            const a = $('adj-curve').toDataURL();
+            app.uiPrefs.theme = 'dark'; app.applyAppearance(); await wait(150);
+            out.redrawn = a !== $('adj-curve').toDataURL();
+            return out;
+        });
+        check('Compact: the panel is slimmer and its sliders closer; Comfortable keeps its sizes', r.compact.panel === 280 && r.compact.row === 26 && r.comfortable.panel === 300 && r.comfortable.row === 32, JSON.stringify(r));
+        check('the levels\' end handles are whole and at the histogram\'s edges', r.levels, JSON.stringify(r));
+        check('a wheel\'s lightness slider is under its wheel', r.wheels.length > 2 && r.wheels.every(Boolean), JSON.stringify(r));
+        check('light to dark: the curve is drawn again', r.redrawn, JSON.stringify(r));
+        check('calm panel: no JS errors', issues.errors.length === 0, issues.errors.join('; '));
+        await page.close();
+    }
+
     console.log('the film strip shows whole photos at their own shapes');
     {
         const { page, issues } = await newPage(browser, `${baseUrl}/index.html`);
