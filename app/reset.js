@@ -140,6 +140,9 @@ const AppReset = {
             }
             keys.forEach(k => this.forget(k));
         } catch (e) { /* private */ }
+        // (a project opened just before may still be being added to Recent:
+        // let it finish first, or it's back after the reset)
+        if (typeof Recents !== 'undefined' && Recents.saving) await Recents.within_(Recents.saving, 5000);
         try {
             const db = typeof Recents !== 'undefined' && Recents._db ? await Recents._db : null;
             if (db) db.close();

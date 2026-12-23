@@ -56,6 +56,17 @@ const Recents = {
         });
     },
 
+    // Change one that's in Recent, as it is now (fn: it → what to keep),
+    // read and written in one go. One taken off meanwhile stays off: written
+    // back from a copy read earlier, it returned. → whether it was there
+    async update(id, fn) {
+        return !!(await this.tx('readwrite', s => {
+            const req = s.get(id);
+            req.onsuccess = () => { if (req.result) s.put(fn(req.result)); };
+            return req;
+        }));
+    },
+
     // Folders and the photo, newest first
     async all() {
         const all = await this.tx('readonly', s => s.getAll());
@@ -184,7 +195,8 @@ const Recents = {
             }
         }
         if (!target) return 0;
-        await this.tx('readwrite', s => s.put({ ...target, thumbs, count }));
+        // (taken off Recent while its pictures were made: it stays off)
+        if (!await this.update(target.id, r => ({ ...r, thumbs, count }))) return 0;
         if (target.path) await this.keepThumbsOnDisk(target.path, thumbs, 'store');
         await this.render();
         return thumbs.length;
@@ -268,8 +280,7 @@ const Recents = {
             if (!thumbs.length && !empty) continue;
             const now = (await this.all()).find(r => r.id === rec.id);
             if (!now || (now.thumbs && now.thumbs.length)) continue;
-            await this.tx('readwrite', s => s.put({ ...now, thumbs, empty: !thumbs.length && empty }));
-            found = true;
+            if (await this.update(rec.id, r => ({ ...r, thumbs, empty: !thumbs.length && empty }))) found = true;
         }
         if (found) await this.render();
     },
@@ -455,18 +466,33 @@ const Recents = {
     // The same folder under a new name (renamed in the sidebar: places.js),
     // where it was in the list
     async replace(id, handle) {
-        const rec = (await this.all()).find(r => r.id === id);
-        if (!rec || !handle) return;
+        if (!handle) return;
         const path = await this.pathOf(handle);
-        await this.tx('readwrite', s => s.put({ ...rec, handle, name: handle.name, ...(path ? { path } : {}) }));
+        if (!await this.update(id, r => ({ ...r, handle, name: handle.name, ...(path ? { path } : {}) }))) return;
         await this.writeDisk();
         await this.render();
     },
 
     async forget(id) {
+        const rec = (await this.all()).find(r => r.id === id);
+        // Opened just before, it may still be being added (save): taken off
+        // again once that's done. In the same line, so opening it after
+        // this keeps it
+        if (rec && rec.kind !== 'photo') this.saving = (this.saving || Promise.resolve()).then(() => this.stayOff(rec)).catch(() => { });
         await this.tx('readwrite', s => s.delete(id));
         await this.writeDisk();
         this.render();
+    },
+
+    async stayOff(rec) {
+        const back = [];
+        for (const r of await this.list()) {
+            if (r.id === rec.id || await this.sameFolder(r, rec.handle || { name: rec.name }, rec.path)) back.push(r.id);
+        }
+        if (!back.length) return;
+        await this.tx('readwrite', s => back.forEach(id => s.delete(id)));
+        await this.writeDisk();
+        await this.render();
     },
 
     // ---- Kept on disk too (the apps) ----
@@ -491,8 +517,19 @@ const Recents = {
         return this.within_(native.dataDir(), this.DISK_MS, null);
     },
 
-    // Write what's in Recent now (folders with a path; never the photo)
-    async writeDisk() {
+    // Write what's in Recent now (folders with a path; never the photo).
+    // One write at a time, each of the list as it is at its turn: two at
+    // once, the older list could land last, with a project taken off in it
+    writeDisk() {
+        return this.diskTurn(() => this.writeList());
+    },
+
+    diskTurn(fn) {
+        this.writing = (this.writing || Promise.resolve()).then(fn);
+        return this.writing;
+    },
+
+    async writeList() {
         try {
             const dir = await this.diskDir();
             if (!dir) return;
@@ -510,7 +547,11 @@ const Recents = {
     // Reset jEditor (reset.js): Recent forgotten on disk too, or it would
     // come back from the file at the next start. Recent is then rebuilt from
     // nothing (an empty file, so not from the projects' order.json either)
-    async clearDisk() {
+    clearDisk() {
+        return this.diskTurn(() => this.writeEmpty());
+    },
+
+    async writeEmpty() {
         try {
             const dir = await this.diskDir();
             if (!dir) return;
@@ -585,8 +626,7 @@ const Recents = {
     // Clear cache (folder-move.js): the stacks' pictures go, so they lie
     // on the table as ghost stacks until they're made again
     async clearThumbs() {
-        const all = await this.all();
-        await this.tx('readwrite', s => all.forEach(r => { if (r.thumbs && r.thumbs.length) s.put({ ...r, thumbs: [] }); }));
+        for (const r of await this.all()) if (r.thumbs && r.thumbs.length) await this.update(r.id, now => ({ ...now, thumbs: [] }));
         await this.render();
     },
 
@@ -756,7 +796,7 @@ const Recents = {
             }
             if (path) {
                 // Kept with its path from now on (so Recent knows it again)
-                if (!rec.path) await this.tx('readwrite', s => s.put({ ...rec, path }));
+                if (!rec.path) await this.update(rec.id, r => ({ ...r, path }));
                 if (typeof Modes !== 'undefined') Modes.next = 'photos';
                 const ok = await this.within_(native.openPath(path), 15000, 'late');
                 // (a big folder still opening, where the app waits for it: fine)

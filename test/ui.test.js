@@ -7440,10 +7440,15 @@ const PHOTO_SCENES = fs.readFileSync(path.join(__dirname, 'scenes.js'), 'utf8');
                 folderPath: async () => null,
                 log: (level, text) => lines.push(text)
             });
-            Recents.tx = async (mode, fn) => { fn({ put: (r) => saved.push(r.path) }); return true; };
+            const old = { id: 'b', name: 'vandenberg', handle: never('vandenberg') };
+            Recents.tx = async (mode, fn) => {
+                const req = fn({ get: (id) => ({ result: id === 'b' ? old : undefined }), put: (r) => saved.push(r.path) });
+                if (req && req.onsuccess) req.onsuccess();
+                return req ? req.result : true;
+            };
             try {
                 await Recents.open({ id: 'a', name: 'Smith', handle: never('Smith'), path: '\\\\mc-S1-labnas1\\general\\Smith' });
-                await Recents.open({ id: 'b', name: 'vandenberg', handle: never('vandenberg') });
+                await Recents.open(old);
             } finally {
                 FolderCache.native = was.native;
                 Recents.tx = was.tx;
@@ -7523,6 +7528,75 @@ const PHOTO_SCENES = fs.readFileSync(path.join(__dirname, 'scenes.js'), 'utf8');
         check('... then from recent.json, which follows Recent: a project taken off stays off', JSON.stringify(durable.afterForget) === '["vandenberg"]'
             && durable.second === 1 && JSON.stringify(durable.namesAgain) === '["vandenberg"]', JSON.stringify(durable));
         check('... Reset jEditor forgets it on disk too (Recents.clearDisk): nothing comes back, not even from the projects\' folders', durable.afterReset === 0, JSON.stringify(durable));
+        // Taken off Recent while something's still being kept for it, each held
+        // up on purpose: its pictures being made, its open being added, and
+        // two writes of recent.json at once. It came back (a flaky run here
+        // showed it: guard-failing, back after the wipe)
+        const late = await page.evaluate(async () => {
+            const out = {};
+            const sleep = (ms) => new Promise(res => setTimeout(res, ms));
+            const opfs = await navigator.storage.getDirectory();
+            const store = await opfs.getDirectoryHandle('appstore', { create: true });
+            const names = async () => (await Recents.list()).map(r => r.name).join();
+            const disk = async () => JSON.parse(await (await (await store.getFileHandle('recent.json')).getFile()).text()).folders.map(f => f.name).join();
+            const gate = () => { const g = { held: 0 }; g.wait = new Promise(res => { g.open = res; }); return g; };
+            const reached = async (g) => { for (let i = 0; i < 100 && !g.held; i++) await sleep(20); return g.held > 0; };
+            const dir = app.dirHandle, was = { native: FolderCache.native, same: Recents.sameFolder, list: Recents.list };
+            const id = async () => (await Recents.list())[0].id;
+            FolderCache.native = () => ({ dataDir: async () => store, folderPath: async () => 'Z:\\late', log: () => { } });
+            try {
+                if (Recents.saving) await Recents.saving;
+                await Recents.save(dir);
+                out.start = await names();
+                // Its pictures, found their stack, then it's taken off
+                for (let i = 0; i < 100 && !app.files[0].thumbnailUrl; i++) await sleep(50);
+                let g = gate();
+                Recents.sameFolder = async function (...a) { const r = await was.same.apply(this, a); g.held++; await g.wait; return r; };
+                const thumbs = Recents.putThumbs(dir, [app.files[0].thumbnailUrl]);
+                out.held = [await reached(g)];
+                Recents.sameFolder = was.same;
+                await Recents.forget(await id());
+                g.open();
+                await thumbs;
+                out.pictures = await names();
+                // Opened again, being added, then taken off
+                await Recents.save(dir);
+                g = gate();
+                Recents.sameFolder = async function (...a) { const r = await was.same.apply(this, a); g.held++; await g.wait; return r; };
+                const adding = Recents.remember(dir);
+                out.held.push(await reached(g));
+                Recents.sameFolder = was.same;
+                await Recents.forget(await id());
+                g.open();
+                await adding;
+                await Recents.saving;
+                out.adding = await names();
+                out.addingDisk = await disk();
+                // ...and opened after it was taken off: kept
+                await Recents.remember(dir);
+                out.again = await names();
+                // An older write of the list, held up with it still in
+                g = gate();
+                Recents.list = async function () { const l = await was.list.call(this); g.held++; await g.wait; return l; };
+                const older = Recents.writeDisk();
+                out.held.push(await reached(g));
+                Recents.list = was.list;
+                const off = Recents.forget(await id());
+                await sleep(300);
+                g.open();
+                await Promise.all([older, off]);
+                out.disk = await disk();
+            } finally {
+                Recents.sameFolder = was.same;
+                Recents.list = was.list;
+                await Recents.saving;
+                FolderCache.native = was.native;
+            }
+            return out;
+        });
+        check('... taken off Recent while its pictures are being kept: it stays off', late.start === 'guard-failing' && late.held[0] && late.pictures === '', JSON.stringify(late));
+        check('... or while its open is still being added: off, on disk too; opened again after, it\'s kept', late.held[1] && late.adding === '' && late.addingDisk === '' && late.again === 'guard-failing', JSON.stringify(late));
+        check('... two writes of recent.json at once: the last one\'s list is what\'s kept', late.held[2] && late.disk === '', JSON.stringify(late));
         check('home suite: no JS errors', issues.errors.length === 0, issues.errors.join('; '));
         await page.close();
     }
