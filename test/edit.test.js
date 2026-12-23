@@ -4476,6 +4476,83 @@ const PROJECT = `
         await page.close();
     }
 
+    // ---- Export: copies made ahead ----
+    if (wanted('exportahead')) {
+        console.log('export: copies made two at a time, written in order, encoded off the page (script.js: exportAhead, codec.js: ofCanvas)');
+        const { page, issues } = await open();
+        const r = await page.evaluate(async () => {
+            try {
+                const out = {};
+                // The same bytes as the canvas gives by itself, see-through or not
+                const c = document.createElement('canvas'); c.width = 300; c.height = 200;
+                const g = c.getContext('2d');
+                for (let i = 0; i < 40; i++) { g.fillStyle = `hsla(${i * 37}, 80%, 50%, ${(i % 7) / 7})`; g.fillRect(i * 7, i * 3, 60, 50); }
+                out.worker = await Codec.canvasReady();
+                out.same = [];
+                for (const [type, q] of [['image/jpeg', 0.95], ['image/png'], ['image/webp', 0.8]]) {
+                    const [a, b] = await Promise.all([new Promise(res => c.toBlob(res, type, q)), Codec.ofCanvas(c, type, q)]);
+                    const [x, y] = [new Uint8Array(await a.arrayBuffer()), new Uint8Array(await b.arrayBuffer())];
+                    out.same.push(a.type === b.type && x.length === y.length && x.every((v, i) => v === y[i]));
+                }
+                // The workers failing: made on the page instead
+                const run = Codec.run;
+                Codec.run = async () => { throw new Error('no worker'); };
+                const back = await Codec.ofCanvas(c, 'image/png');
+                Codec.run = run;
+                out.fallback = !!back && back.type === 'image/png' && back.size > 100;
+
+                // How they're made: `took` is how long each write takes
+                const go = async (files, { wanted, bad = -1, stopAt = 99 } = {}) => {
+                    const log = { at: 0, most: 0, together: [], begun: [], taken: [], failed: [], ahead: 0 };
+                    const on = new Set();
+                    const copies = app.exportAhead(files, async (f, i) => {
+                        on.add(f.name); log.begun.push(i);
+                        log.most = Math.max(log.most, on.size);
+                        if (on.size > 1) log.together.push(...on);
+                        await sleep(i % 2 ? 5 : 25); // (the odd ones overtake)
+                        on.delete(f.name);
+                        if (i === bad) throw new Error('bad');
+                        return i;
+                    }, wanted);
+                    for (let i = 0; i < files.length && i < stopAt; i++) {
+                        if (wanted && !wanted(i)) continue;
+                        try { log.taken.push(await copies.take(i)); } catch (e) { log.failed.push(i); }
+                        await sleep(15);
+                        log.ahead = Math.max(log.ahead, log.begun.length - log.taken.length - log.failed.length);
+                    }
+                    copies.stop();
+                    const n = log.begun.length;
+                    await sleep(80);
+                    log.after = log.begun.length - n;
+                    return log;
+                };
+                const f = (i, o) => ({ name: `f${i}.jpg`, size: 5e6, ...o });
+                const ten = Array.from({ length: 10 }, (_, i) => f(i));
+                const plain = await go(ten);
+                out.plain = [plain.taken.join(), plain.most, plain.ahead <= 3, plain.begun.length];
+                const one = await go(ten, { bad: 4 });
+                out.bad = [one.taken.join(), one.failed.join()];
+                const some = await go(ten, { wanted: (i) => i % 3 !== 1 });
+                out.some = [some.taken.join(), some.begun.slice().sort((a, b) => a - b).join()];
+                const stopped = await go(ten, { stopAt: 3 });
+                out.stopped = [stopped.taken.join(), stopped.after];
+                const layers = { paint: { layers: [{ id: 'a', rev: 'b' }] } };
+                const mixed = await go([f(0), f(1, { size: 50e6 }), f(2), f(3, { _edit: layers }), f(4), f(5)]);
+                out.mixed = [mixed.taken.join(), mixed.most, mixed.together.includes('f1.jpg'), mixed.together.includes('f3.jpg')];
+                return out;
+            } catch (e) { return { error: e.message + ' ' + e.stack }; }
+        });
+        check('export: a picture encoded off the page is the same, byte for byte (JPEG, PNG, WebP)', r.worker && String(r.same) === 'true,true,true', JSON.stringify(r));
+        check('export: with no worker, it\'s encoded on the page', r.fallback, JSON.stringify(r));
+        check('export: copies are made two at a time, no more than three ahead, and taken in order', r.plain && r.plain[0] === '0,1,2,3,4,5,6,7,8,9' && r.plain[1] === 2 && r.plain[2] && r.plain[3] === 10, JSON.stringify(r.plain || r));
+        check('export: one that fails is that one\'s failure; the rest go on', JSON.stringify(r.bad) === '["0,1,2,3,5,6,7,8,9","4"]', JSON.stringify(r.bad || r));
+        check('export: only what\'s wanted is made', JSON.stringify(r.some) === '["0,2,3,5,6,8,9","0,2,3,5,6,8,9"]', JSON.stringify(r.some || r));
+        check('export: stopped, nothing more is begun', JSON.stringify(r.stopped) === '["0,1,2",0]', JSON.stringify(r.stopped || r));
+        check('export: a huge photo and a painted one are each made alone', JSON.stringify(r.mixed) === '["0,1,2,3,4,5",2,false,false]', JSON.stringify(r.mixed || r));
+        check('export (made ahead): no JS errors', issues.errors.length === 0, issues.errors.join('; '));
+        await page.close();
+    }
+
     // ---- Paint: adjustment layers ----
     if (wanted('paintadj')) {
         console.log('paint: adjustment layers (paint-editor.js, paint.js)');

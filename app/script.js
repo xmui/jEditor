@@ -8962,9 +8962,10 @@ const app = {
             let done = 0, failed = 0, skipped = 0, stopped = false;
             const exported = [];
             const place = { dir, where, written: new Set(), rule: { clash } };
+            const copies = this.exportAhead(list, (f, i) => this.exportMake(f, { i, total: list.length, maxEdge, format, quality, meta, colour, pattern, project }));
             for (const [i, f] of list.entries()) {
                 try {
-                    const copy = await this.exportMake(f, { i, total: list.length, maxEdge, format, quality, meta, colour, pattern, project });
+                    const copy = await copies.take(i);
                     const name = await this.exportPlace(place, copy.name, list.length - i - 1);
                     if (name === false) { skipped++; continue; }
                     if (name === null) { stopped = true; break; }
@@ -8978,6 +8979,7 @@ const app = {
                 }
                 this.updateTask('export', `Exporting ${done + failed + skipped}/${list.length}`);
             }
+            copies.stop();
             this.endTask('export');
             if (exported.length) Unsaved.exported(exported, where);
             const left = skipped ? `, ${skipped} skipped (already there)` : '';
@@ -8991,6 +8993,45 @@ const app = {
             this.endTask('export');
             this.showToast('Export failed: ' + e.message);
         }
+    },
+
+    // The copies of `files`, by make(f, i), the next ones made while one is
+    // written: two at a time, and no more than three waiting. They're taken
+    // in order (take(i)), so names, questions and writing go one by one as
+    // ever. Made alone: a huge photo (two would take gigabytes), and a
+    // painted one (its layers take as much).
+    // wanted(i): whether i will be asked for
+    exportAhead(files, make, wanted = () => true) {
+        const made = new Map(), going = new Set();
+        let next = 0, stopped = false;
+        const alone = (f) => Paint.has(f._edit) || (f.size || 0) > (/\.(jpe?g|webp|avif|jxl|heic|heif)$/i.test(f.name) ? 20 : 60) * 1024 * 1024;
+        const start = (i) => {
+            const p = Promise.resolve().then(() => make(files[i], i));
+            going.add(i);
+            made.set(i, p);
+            const end = () => { going.delete(i); fill(); };
+            p.then(end, end); // (one that fails says so when it's taken)
+            return p;
+        };
+        const fill = () => {
+            while (!stopped && going.size < 2 && made.size < 3) {
+                while (next < files.length && !wanted(next)) next++;
+                if (next >= files.length) return;
+                if (going.size && (alone(files[next]) || [...going].some(k => alone(files[k])))) return;
+                start(next++);
+            }
+        };
+        return {
+            take(i) {
+                for (const k of made.keys()) if (k < i) made.delete(k);
+                const p = made.get(i) || start(i);
+                made.delete(i);
+                next = Math.max(next, i + 1);
+                fill();
+                return p;
+            },
+            stop() { stopped = true; made.clear(); }
+        };
     },
 
     // One photo's copy, made as Export's choices say → { out (a blob), name }
@@ -9122,7 +9163,7 @@ const app = {
     // 'nogps', 'none') and `colour` ('srgb': no profile goes with it)
     async encodeAs(canvas, to, original, { quality = 95, meta = 'all', colour = 'keep' } = {}) {
         const w = canvas.width, h = canvas.height;
-        const blobOf = (type, q) => new Promise(r => canvas.toBlob(r, type, q));
+        const blobOf = (type, q) => Codec.ofCanvas(canvas, type, q);
         let tiff = meta === 'none' ? null : ImageMeta.exifOf(original);
         if (tiff && meta === 'nogps') { tiff = new Uint8Array(tiff); ImageMeta.zeroGps(tiff, 0, tiff.length); }
         if (to === 'avif' || to === 'jxl' || to === 'tiff') return Codec.file(await blobOf('image/png'), to, to === 'tiff' ? Codec.FORMATS[to].quality : quality, tiff);
@@ -9164,7 +9205,7 @@ const app = {
         const canvas = await CropEditor.renderSnapshot(coded ? await this.readImage(f) : data, edit, type, original);
         if (!canvas) return data;
         const w = canvas.width, h = canvas.height;
-        const blob = await new Promise(r => canvas.toBlob(r, type, quality));
+        const blob = await Codec.ofCanvas(canvas, type, quality);
         canvas.width = canvas.height = 0;
         if (!blob) throw new Error('encoding failed');
         // AVIF and JPEG XL: written by the codecs, in their own format, with their EXIF

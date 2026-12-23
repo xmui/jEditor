@@ -98,15 +98,20 @@ const ExportDrives = {
     async photos(targets) {
         const job = this.job, app = job.app, files = job.files;
         const sent = new Set();
+        const wanted = (i) => targets.filter(t => t.state === 'going' && !t.done.has(i));
+        const copies = app.exportAhead(files, async (f, i) => {
+            const copy = await app.exportMake(f, { ...job.opts, i, total: files.length });
+            // Read here, once: a file as it is on disk would be read again for each drive
+            copy.out = new Blob([await copy.out.arrayBuffer()], { type: copy.out.type });
+            return copy;
+        }, (i) => wanted(i).length > 0);
         for (const [i, f] of files.entries()) {
-            const to = targets.filter(t => t.state === 'going' && !t.done.has(i));
+            const to = wanted(i);
             if (job.stop) break;
             if (!to.length) continue;
             let copy = null;
             try {
-                copy = await app.exportMake(f, { ...job.opts, i, total: files.length });
-                // Read here, once: a file as it is on disk would be read again for each drive
-                copy.out = new Blob([await copy.out.arrayBuffer()], { type: copy.out.type });
+                copy = await copies.take(i);
             } catch (e) {
                 console.error('Export failed:', f.name, e);
                 for (const t of to) t.bad++;
@@ -135,6 +140,7 @@ const ExportDrives = {
             });
             this.draw();
         }
+        copies.stop();
         if (sent.size) Unsaved.exported([...sent], targets.filter(t => t.done.size).map(t => t.drive.name).join(', '));
     },
 
