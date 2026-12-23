@@ -11109,10 +11109,10 @@ body.sb-drop.drag-over #main-interface:not(.hidden)::after {
 }
 /* The clearer the glass (Settings → Glass strength), the bolder its icons */
 :root:not([data-skin]) :is(.toolbar, .file-info, .mode-file, .mode-head-acts, .mode-row, .adj-zoom, .crop-zoom, .adj-panel, .paint-panel, .paint-tools, .paint-options, .paint-zoom, .picked-bar, .task-pill, .toast, .sb-picker, .popover) .i {
-    stroke-width: calc(1.75 + 0.5 * var(--glass-u));
+    stroke-width: calc(1.6 + 0.3 * var(--glass-u));
 }
 :root:not([data-skin]) :is(.toolbar, .file-info, .mode-file, .mode-head-acts, .mode-row, .adj-zoom, .crop-zoom, .adj-panel, .paint-panel, .paint-tools, .paint-options, .paint-zoom, .picked-bar, .task-pill, .toast, .sb-picker, .popover) .i.sm {
-    stroke-width: calc(2 + 0.5 * var(--glass-u));
+    stroke-width: calc(1.8 + 0.3 * var(--glass-u));
 }
 /* The accent's own buttons (Done, the tool in hand) are solid: no scrim */
 :root:not([data-skin]) :is(.toolbar, .file-info, .mode-file, .mode-head-acts, .mode-row, .adj-zoom, .crop-zoom, .adj-panel, .paint-panel, .paint-tools, .paint-options, .paint-zoom, .picked-bar, .task-pill, .toast, .sb-picker, .popover) :is(.btn.primary, .paint-tool[aria-pressed="true"]) {
@@ -15406,10 +15406,10 @@ body[data-view="single"] .interface:has(#thumbnail-strip:not(.hidden)) .notes-pa
 /* Icons: the same weight in menus, dialogs and the sidebar as on the
    toolbars, which draw theirs bolder on clear glass */
 :root:not([data-skin]) .i {
-    stroke-width: 1.9;
+    stroke-width: 1.8;
 }
 :root:not([data-skin]) .i.sm {
-    stroke-width: 2.1;
+    stroke-width: 2;
 }
 
 /* A dialog's buttons end where what's above them does */
@@ -15513,4 +15513,57 @@ body[data-view="single"] .interface:has(#thumbnail-strip:not(.hidden)) .notes-pa
 /* A menu's keys: quiet, and still easy to read */
 :root:not([data-skin]) :is(#context-menu, .ctx-fly) .ctx-key {
     opacity: 1;
+}
+
+/* ==========================================================================
+   Blue for "this one", icons and headings (jEditor's own look). The accent
+   says where you are, everywhere: the mode, the row in the sidebar, a
+   panel's tab, the layer. Words to press are the accent too. Everything
+   else is plain, so the photos have the color.
+   ========================================================================== */
+
+/* The mode you're in */
+:root:not([data-skin]) .mode-row .mode-seg > button.on,
+:root:not([data-skin]) .mode-row .mode-seg > button.on:hover {
+    color: var(--accent-text);
+}
+
+/* (floating over photos on dark glass: paler, to show over a bright one) */
+:root:not([data-skin])[data-theme="dark"] .mode-row.float .mode-seg > button.on,
+:root:not([data-skin])[data-theme="dark"] .mode-row.float .mode-seg > button.on:hover {
+    color: color-mix(in oklab, var(--accent) 38%, #fff);
+}
+
+/* What the grid shows */
+:root:not([data-skin]) .folder-rail .fr-row {
+    border-radius: var(--r-pill);
+}
+:root:not([data-skin]) .folder-rail .fr-row.active {
+    background: var(--accent-soft);
+}
+:root:not([data-skin]) .folder-rail .fr-row.active :is(.fr-icon, .sb-icon) {
+    color: var(--accent-text);
+}
+
+/* The project's name heads the sidebar */
+:root:not([data-skin]) .sb-card-name span {
+    font-size: 15px;
+    letter-spacing: -0.01em;
+}
+
+/* The name first, then its number and the order, quieter by weight */
+:root:not([data-skin]) :is(#file-count, .sort-control select) {
+    font-weight: 450;
+}
+
+/* A panel's headings: the words' own color and size, a little stronger */
+:root:not([data-skin]) :is(.adj-sec > summary > span:first-of-type, .adj-sub, .adj-sub > span, .paint-sec-head > span:first-child) {
+    color: var(--text-1);
+    font-size: 13px;
+    font-weight: var(--fw-semibold);
+}
+
+/* Words to press in a panel */
+:root:not([data-skin]) :is(.adj-sec-acts, .adj-sub-acts, .paint-colors) > .btn.ghost:not(:disabled) {
+    color: var(--accent-text);
 }

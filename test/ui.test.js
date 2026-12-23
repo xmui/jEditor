@@ -1563,6 +1563,34 @@ const PHOTO_SCENES = fs.readFileSync(path.join(__dirname, 'scenes.js'), 'utf8');
 
     // The ring, the tick, the flags and the shadow sit on the photo, not on
     // the corners of the square round it (script.js: fitTile)
+    console.log('the accent shows where you are');
+    {
+        const { page, issues } = await newPage(browser, `${baseUrl}/index.html`);
+        const r = await page.evaluate(() => {
+            const out = {};
+            // A color as the browser paints it
+            const px = (c) => { const x = Object.assign(document.createElement('canvas'), { width: 1, height: 1 }).getContext('2d'); x.fillStyle = c; x.fillRect(0, 0, 1, 1); return [...x.getImageData(0, 0, 1, 1).data].slice(0, 3); };
+            const lum = (v) => v.map(n => (n /= 255) <= 0.03928 ? n / 12.92 : ((n + 0.055) / 1.055) ** 2.4).reduce((t, n, i) => t + n * [0.2126, 0.7152, 0.0722][i], 0);
+            // The parts as the page makes them, with no photo open
+            const make = (outer, inner, html) => { const o = document.createElement('div'); o.className = outer; o.innerHTML = html; document.body.appendChild(o); return o.querySelector(inner); };
+            const tool = make('paint-tools', '.paint-tool', '<button class="paint-tool" aria-pressed="true"></button>');
+            const mode = make('folder-rail', '.on', '<div class="mode-row"><div class="mode-seg"><button class="on"></button></div></div>');
+            tool.style.transition = mode.style.transition = 'none';
+            for (const theme of ['light', 'dark']) {
+                app.uiPrefs.theme = theme;
+                app.applyAppearance();
+                const cs = getComputedStyle(tool), a = lum(px(cs.color)), b = lum(px(cs.backgroundColor));
+                const c = px(getComputedStyle(mode).color);
+                out[theme] = { icon: px(cs.color).join(), contrast: +((Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05)).toFixed(1), modeIsBlue: c[2] > c[0] + 40 };
+            }
+            return out;
+        });
+        check('the tool in hand: white on the accent, light and dark', ['light', 'dark'].every(t => r[t].icon === '255,255,255' && r[t].contrast >= 4.5), JSON.stringify(r));
+        check('the mode you\'re in is the accent', r.light.modeIsBlue && r.dark.modeIsBlue, JSON.stringify(r));
+        check('accent: no JS errors', issues.errors.length === 0, issues.errors.join('; '));
+        await page.close();
+    }
+
     console.log('menus: compact ones are as tight as the pills');
     {
         const { page, issues } = await newPage(browser, `${baseUrl}/index.html`);
