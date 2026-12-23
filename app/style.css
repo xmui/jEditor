@@ -11145,32 +11145,52 @@ body.sb-drop.drag-over #main-interface:not(.hidden)::after {
    ========================================================================== */
 
 :root:not([data-skin]) {
-    --rail-w: 232px;
+    --rail-w: 240px;
+    --rail-in: 8px; /* the card, in from the window's edges */
+    --rail-r: 18px; /* its corners: round the switch in its top one */
     /* What's beside it starts this far in: the sidebar, then the gutter */
     --rail-room: calc(var(--rail-now) + var(--gutter));
 }
 
 :root:not([data-skin])[data-density="comfortable"] {
-    --rail-w: 256px;
+    --rail-w: 264px;
 }
 
 :root:not([data-skin]) .folder-rail {
     top: 0;
     left: 0;
     bottom: 0;
-    padding: var(--sp-3) var(--sp-2) var(--sp-2);
+    padding: var(--sp-3) var(--sp-2) calc(var(--rail-in) + var(--sp-2)) calc(var(--rail-in) + var(--sp-1));
     border: 0;
-    border-right: 1px solid var(--sidebar-line);
     border-radius: 0;
-    background: var(--sidebar-bg);
+    background: none;
     box-shadow: none;
     backdrop-filter: none;
     -webkit-backdrop-filter: none;
+    isolation: isolate;
+}
+
+/* The sidebar floats: a round-cornered card a little in from the window's
+   edges. The sidebar's own box is still the full height at the window's
+   edge, so everything beside it, and the Mac's lights, stay where they
+   were; the card is drawn inside it, under what's in it. */
+:root:not([data-skin]) .folder-rail::after {
+    content: "";
+    position: absolute;
+    inset: var(--rail-in) 0 var(--rail-in) var(--rail-in);
+    z-index: -1;
+    border: 1px solid var(--sidebar-line);
+    border-radius: var(--rail-r);
+    background: var(--sidebar-bg);
+    background-clip: padding-box;
+    box-shadow: var(--shadow-1);
+    pointer-events: none;
 }
 
 :root:not([data-skin]) .folder-rail > .side-grip {
-    top: 0;
-    bottom: 0;
+    top: calc(var(--rail-in) + var(--rail-r));
+    bottom: calc(var(--rail-in) + var(--rail-r));
+    border-radius: 3px;
 }
 
 /* The pills start beside it, the file pill centred over what's beside it */
@@ -11219,8 +11239,8 @@ body[data-view="single"]:has(#main-interface.rail-open:not(.hidden)) :is(#toast-
     height: calc(var(--ctl-lg) * var(--ui-scale, 1));
     margin: calc(var(--gutter) + var(--mac-drag)) 0 var(--sp-2);
     /* The lights: from max(12px, the gutter), 54px wide, then 4px (the
-       sidebar's own 8px in already) */
-    padding: 0 0 0 calc(max(12px, var(--gutter)) + 50px);
+       sidebar's own padding in already) */
+    padding: 0 0 0 calc(max(12px, var(--gutter)) + 58px - var(--rail-in) - var(--sp-1));
     overflow: hidden;
 }
 
@@ -11243,16 +11263,16 @@ body[data-view="single"]:has(#main-interface.rail-open:not(.hidden)) :is(#toast-
     min-width: 0;
 }
 
-/* They need 214px inside the sidebar (the Mac's is 232px wide). A
+/* They need 212px inside the sidebar (the Mac's is 240px wide). A
    narrower one: Find anything goes first (⌘F), then its own button (⌘B,
    or its edge) */
-@container rail (max-width: 213px) {
+@container rail (max-width: 211px) {
     :root[data-platform="mac"]:not([data-skin]):not(.fullscreen):not(.native-toolbar) #mode-row-find {
         display: none;
     }
 }
 
-@container rail (max-width: 183px) {
+@container rail (max-width: 181px) {
     :root[data-platform="mac"]:not([data-skin]):not(.fullscreen):not(.native-toolbar) #mode-row-side {
         display: none;
     }
@@ -11268,6 +11288,14 @@ body[data-view="single"]:has(#main-interface.rail-open:not(.hidden)) :is(#toast-
 
 :root[data-platform="mac"]:not([data-skin]) {
     --sidebar-bg: color-mix(in srgb, var(--sidebar-solid) 74%, transparent);
+    --rail-in: 6px;
+    --rail-r: 16px;
+}
+
+/* The window's material shows through the card alone: round it, the canvas */
+:root[data-platform="mac"]:not([data-skin]) .folder-rail::after {
+    box-shadow: 0 0 0 24px var(--bg-canvas);
+    clip-path: inset(calc(-1 * var(--rail-in)) 0 calc(-1 * var(--rail-in)) calc(-1 * var(--rail-in)));
 }
 
 :root[data-platform="mac"]:not([data-skin]) .interface.rail-open {
@@ -11879,16 +11907,15 @@ body[data-view="single"]:has(#main-interface.rail-open:not(.hidden)) :is(#toast-
 
 /* Phones: the sidebar over the grid, with a shadow, as before */
 @media (max-width: 767px) {
-    :root:not([data-skin]) .folder-rail {
+    :root:not([data-skin]) .folder-rail::after {
         box-shadow: var(--shadow-4);
+        clip-path: none;
     }
     /* ...and from under the top row, whose pills keep the window's whole
        width (beside the sidebar there's no room for them: fit.js) and the
        button that closes it */
     :root:not([data-skin]):not([data-platform="mac"]) .folder-rail {
-        top: calc(var(--top-row) + var(--sp-3));
-        border-top: 1px solid var(--sidebar-line);
-        border-top-right-radius: var(--r-lg);
+        top: calc(var(--top-row) + var(--sp-3) - var(--rail-in));
     }
     :root:not([data-skin]) .interface.rail-open .folder-bar {
         left: calc(var(--gutter) / var(--ui-scale, 1));

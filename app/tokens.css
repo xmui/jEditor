@@ -128,7 +128,7 @@
     --switch-off: rgb(255 255 255 / 0.24);
     /* The docked sidebar (style.css): a quiet tint against the window's
        edge, a hairline down it, and one soft highlight on the chosen row */
-    --sidebar-solid: #121214;
+    --sidebar-solid: #17171a;
     --sidebar-bg: var(--sidebar-solid);
     --sidebar-line: rgb(255 255 255 / 0.08);
     --sidebar-hover: rgb(255 255 255 / 0.05);
@@ -257,7 +257,7 @@
     --seg-bg: rgb(0 0 0 / 0.06);
     --seg-active: #ffffff;
     --switch-off: rgb(0 0 0 / 0.24);
-    --sidebar-solid: #efeff1;
+    --sidebar-solid: #f4f4f7;
     --sidebar-line: rgb(0 0 0 / 0.09);
     --sidebar-hover: rgb(0 0 0 / 0.04);
     --sidebar-sel: rgb(0 0 0 / 0.075);
