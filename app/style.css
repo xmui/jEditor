@@ -12974,9 +12974,11 @@ body.touring .controls.idle button { pointer-events: auto; }
     --lift-up: 0 0 0 0.5px rgb(255 255 255 / 0.18), 0 4px 8px rgb(0 0 0 / 0.5), 0 18px 34px -8px #000;
 }
 
-/* Closer together as the photos get smaller */
+/* The same gap at every size: one that shrank with the photos had every tile
+   in the folder sized again at each step of the size slider, which ran at
+   half its speed */
 :root:not([data-skin]) .grid-view {
-    gap: clamp(8px, calc(var(--grid-item-size, 150px) * 0.08), 16px);
+    gap: 12px;
 }
 
 /* Where the photo's corner is in its square */
