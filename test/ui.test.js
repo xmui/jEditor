@@ -1561,6 +1561,55 @@ const PHOTO_SCENES = fs.readFileSync(path.join(__dirname, 'scenes.js'), 'utf8');
         await page.close();
     }
 
+    // The ring, the tick, the flags and the shadow sit on the photo, not on
+    // the corners of the square round it (script.js: fitTile)
+    console.log('grid: what marks a photo is on the photo itself');
+    {
+        const { page, issues } = await newPage(browser, `${baseUrl}/index.html`);
+        const r = await page.evaluate(async () => {
+            const sleep = (ms) => new Promise(res => setTimeout(res, ms));
+            const until = async (f) => { for (let i = 0; i < 150 && !f(); i++) await sleep(20); };
+            const dir = makeDir('Shapes');
+            for (const [n, w, h] of [['tall.jpg', 200, 300], ['wide.jpg', 300, 150]]) dir._files.set(n, makeHandle(n, await makeRealJpeg(w, h, { color: '#37a' }), 'image/jpeg'));
+            dir.values = async function* () { yield* dir._files.values(); };
+            window.showDirectoryPicker = async () => dir;
+            await app.browseFolder();
+            app.setView('grid');
+            const file = (n) => app.files.find(f => f.name === n), tile = (n) => file(n)._gridEl;
+            await until(() => app.files.length === 2 && tile('tall.jpg') && tile('tall.jpg')._shape && tile('wide.jpg')._shape);
+            const box = (n) => {
+                const t = tile(n).getBoundingClientRect(), i = tile(n).querySelector('img').getBoundingClientRect(), b = tile(n).querySelector('.tile-flags');
+                const f = b && b.getBoundingClientRect();
+                return { shape: +(i.width / i.height).toFixed(2), full: Math.abs(Math.max(i.width, i.height) - t.width) < 1, flag: f && [Math.round(i.right - f.right), Math.round(f.top - i.top)].join() };
+            };
+            for (const n of ['tall.jpg', 'wide.jpg']) { file(n)._flags = { star: true }; Flags.decorate(tile(n), file(n)); }
+            app.selection = new Set([file('tall.jpg')]);
+            app.updateSelectionUI();
+            await sleep(300);
+            const out = { tall: box('tall.jpg'), wide: box('wide.jpg') };
+            const img = tile('tall.jpg').querySelector('img');
+            out.ring = getComputedStyle(img).outlineStyle === 'solid' && getComputedStyle(tile('tall.jpg')).boxShadow === 'none';
+            // Turned on its side while the turned one is made
+            app.turnThumb(img, 90);
+            await sleep(300);
+            out.turned = box('tall.jpg');
+            app.turnThumb(img, 0);
+            await sleep(300);
+            out.back = box('tall.jpg');
+            // Squares filled: the square's corners are the photo's
+            app.elements.gridView.classList.remove('thumb-contain');
+            await sleep(50);
+            out.filled = box('tall.jpg');
+            return out;
+        });
+        check('grid: a photo fills its square one way and keeps its own shape', r.tall.shape === 0.67 && r.wide.shape === 2 && r.tall.full && r.wide.full, JSON.stringify(r));
+        check('grid: the flags are in the photo\'s corner, the ring round the photo', r.tall.flag === '6,6' && r.wide.flag === '6,6' && r.ring, JSON.stringify(r));
+        check('grid: they follow a photo turned on its side, and back', r.turned.shape === 1.5 && r.turned.flag === '6,6' && r.back.shape === 0.67 && r.back.flag === '6,6', JSON.stringify(r));
+        check('grid: with squares filled they\'re in the square\'s corner', r.filled.shape === 1 && r.filled.flag === '6,6', JSON.stringify(r));
+        check('grid marks: no JS errors', issues.errors.length === 0, issues.errors.join('; '));
+        await page.close();
+    }
+
     console.log('motion: a photo selected bounces (motion.js)');
     {
         const { page, issues } = await newPage(browser, `${baseUrl}/index.html`);

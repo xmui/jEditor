@@ -127,7 +127,8 @@ const Motion = {
         const c = document.createElement('canvas');
         c.className = n.className;
         c.style.cssText = n.style.cssText;
-        Object.assign(c.style, { width: '100%', height: '100%', display: 'block', objectFit: document.getElementById('grid-view').classList.contains('thumb-contain') ? 'contain' : 'cover' });
+        Object.assign(c.style, { display: 'block', // (its size is the tile's: style.css)
+            objectFit: document.getElementById('grid-view').classList.contains('thumb-contain') ? 'contain' : 'cover' });
         if (n.complete && n.naturalWidth) {
             c.width = n.naturalWidth;
             c.height = n.naturalHeight;
