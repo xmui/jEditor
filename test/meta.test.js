@@ -362,6 +362,8 @@ const PAGE = `
             document.getElementById('meta-dates-ok').click();
             await until(() => !document.getElementById('meta-dates'));
             await until(async () => (await fieldsOf('s3.jpg')).taken);
+            // (one of several being written: the form's back once they all are)
+            await until(() => document.getElementById('meta-form'));
             const order = app.viewFiles().map(f => f.name).filter(n => /^s\d/.test(n));
             const got = await Promise.all(order.map(async n => (await fieldsOf(n)).taken));
             out.inOrder = got.join(',') === '1962-12-25T09:00:00,1962-12-25T09:01:00,1962-12-25T09:02:00';
