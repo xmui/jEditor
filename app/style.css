@@ -15720,3 +15720,103 @@ body[data-view="single"] .interface:has(#thumbnail-strip:not(.hidden)) .notes-pa
         width: 40px;
     }
 }
+
+/* ==========================================================================
+   Paint's panel, to match (jEditor's own look): a layer is a plain row, the
+   one you're on a soft blue pill of a card, as in the sidebar; the colors
+   are round, as the accent's in Settings are
+   ========================================================================== */
+
+:root:not([data-skin]) .paint-layer {
+    border-color: transparent;
+    border-radius: 12px;
+    background: none;
+}
+:root:not([data-skin]) .paint-layer:hover {
+    background: var(--bg-hover);
+}
+:root:not([data-skin]) .paint-layer[aria-selected="true"] {
+    background: var(--accent-soft);
+}
+:root:not([data-skin]) .paint-layer canvas {
+    border-radius: 6px;
+}
+
+:root:not([data-skin]) .paint-swatch {
+    border-color: color-mix(in srgb, var(--text-1) 20%, transparent);
+    border-radius: 50%;
+}
+:root:not([data-skin]) .paint-swatch.paint-bg {
+    margin-left: -18px;
+}
+/* (the background color sits half under the brush's) */
+:root:not([data-skin]) .paint-swatch.paint-fg {
+    z-index: 1;
+    box-shadow: 0 0 0 2px var(--bg-surface);
+}
+:root:not([data-skin]) .paint-palette {
+    gap: 7px;
+}
+:root:not([data-skin]) .paint-palette button {
+    border-color: color-mix(in srgb, var(--text-1) 20%, transparent);
+    border-radius: 50%;
+}
+:root:not([data-skin]) .paint-palette .paint-palette-add {
+    border-color: var(--border);
+}
+
+/* The blend: a soft pill, as Adjust's Look is */
+:root:not([data-skin]) #paint-layer-blend {
+    border-color: transparent;
+    background-color: var(--seg-bg);
+}
+:root:not([data-skin]) #paint-layer-blend:hover {
+    background-color: var(--bg-pressed);
+}
+
+/* (its eye on the line its name is on) */
+:root:not([data-skin]) .paint-eye {
+    display: grid;
+    place-items: center;
+}
+
+/* The tool's options: the same switches and pills as everywhere, what's on
+   raised */
+:root:not([data-skin]) :is(.paint-toggles, .paint-seg) {
+    border-radius: var(--r-pill);
+    background: var(--seg-bg);
+}
+:root:not([data-skin]) :is(.paint-toggle, .paint-seg button) {
+    border-radius: var(--r-pill);
+}
+:root:not([data-skin]) .paint-options .paint-font-btn {
+    padding-inline: var(--sp-3);
+    border-color: transparent;
+    border-radius: var(--r-pill);
+    background: var(--seg-bg);
+}
+:root:not([data-skin]) :is(.paint-toggle[aria-pressed="true"], .paint-seg button[aria-checked="true"]) {
+    background: var(--seg-active);
+}
+
+@media not all and (pointer: coarse) {
+    :root:not([data-skin])[data-density="compact"] .paint-panel {
+        padding: 8px 12px 12px;
+        border-radius: 18px;
+    }
+    :root:not([data-skin])[data-density="compact"] .paint-layer {
+        min-height: 38px;
+        padding: 3px 6px;
+    }
+    :root:not([data-skin])[data-density="compact"] .paint-layer canvas {
+        width: 42px;
+        height: 30px;
+    }
+    :root:not([data-skin])[data-density="compact"] .paint-swatch.paint-fg {
+        width: 30px;
+        height: 30px;
+    }
+    :root:not([data-skin])[data-density="compact"] .paint-tools {
+        padding: 3px;
+    }
+}

@@ -1638,6 +1638,36 @@ const PHOTO_SCENES = fs.readFileSync(path.join(__dirname, 'scenes.js'), 'utf8');
         await page.close();
     }
 
+    console.log('Paint: its panel matches Adjust\'s');
+    {
+        const { page, issues } = await newPage(browser, `${baseUrl}/index.html`);
+        await page.setViewportSize({ width: 1400, height: 900 });
+        const r = await page.evaluate(async () => {
+            const wait = (ms) => new Promise(res => setTimeout(res, ms));
+            document.getElementById('main-interface').classList.remove('hidden');
+            app.files = [makeFakeFile('a.jpg', await makeRealJpeg(600, 400), 'image/jpeg')];
+            app.renderThumbnails();
+            app.openSingle(app.files[0]);
+            await wait(300);
+            Modes.go('paint');
+            const rows = () => [...document.querySelectorAll('#paint-layer-list .paint-layer')];
+            for (let i = 0; i < 100 && !rows().length; i++) await wait(50);
+            document.getElementById('paint-layer-add').click();
+            await wait(200);
+            const box = (e) => e.getBoundingClientRect(), mid = (e) => box(e).top + box(e).height / 2;
+            const out = { width: Math.round(box(document.getElementById('paint-panel')).width), rows: rows().map(l => Math.round(box(l).height)) };
+            // The eye, the thumbnail and the name on one line
+            out.line = Math.max(...rows().map(l => { const at = [l.querySelector('.paint-eye svg'), l.querySelector('canvas'), l.querySelector('.paint-layer-name')].map(mid); return Math.max(...at) - Math.min(...at); }));
+            out.one = rows().filter(l => getComputedStyle(l).backgroundColor !== 'rgba(0, 0, 0, 0)').length;
+            out.round = [...document.querySelectorAll('.paint-swatch, #paint-palette button')].every(b => getComputedStyle(b).borderRadius === '50%' && Math.abs(box(b).width - box(b).height) < 1);
+            return out;
+        });
+        check('a layer is one line, the one you\'re on the only one filled in', r.rows.length >= 3 && r.rows.every(h => h === 38) && r.line <= 1.5 && r.one === 1, JSON.stringify(r));
+        check('as wide as Adjust\'s, its colors round', r.width === 280 && r.round, JSON.stringify(r));
+        check('Paint\'s panel: no JS errors', issues.errors.length === 0, issues.errors.join('; '));
+        await page.close();
+    }
+
     console.log('the film strip shows whole photos at their own shapes');
     {
         const { page, issues } = await newPage(browser, `${baseUrl}/index.html`);
