@@ -241,15 +241,20 @@ const Adjust = {
         const zero = () => put(range.def || 0);
         lab.addEventListener('dblclick', zero);
         input.addEventListener('dblclick', zero);
+        // Only what's different is set: every row is synced at each step of
+        // any slider
+        let lo = null, hi = null;
         row._sync = () => {
             const v = get();
-            input.value = v;
-            if (document.activeElement !== num) num.value = range.step < 1 ? v.toFixed(2) : Math.round(v);
+            if (input.value !== String(v)) input.value = v;
+            const text = range.step < 1 ? v.toFixed(2) : String(Math.round(v));
+            if (document.activeElement !== num && num.value !== text) num.value = text;
             const pos = (x) => ((x - range.min) / (range.max - range.min)) * 100;
             const def = range.def || 0;
             const zeroAt = pos(Math.max(range.min, Math.min(range.max, def)));
-            row.style.setProperty('--lo', `${Math.min(zeroAt, pos(v))}%`);
-            row.style.setProperty('--hi', `${Math.max(zeroAt, pos(v))}%`);
+            const l = Math.min(zeroAt, pos(v)), h = Math.max(zeroAt, pos(v));
+            if (l !== lo) row.style.setProperty('--lo', `${lo = l}%`);
+            if (h !== hi) row.style.setProperty('--hi', `${hi = h}%`);
             row.classList.toggle('changed', v !== def);
         };
         if (!opts.get) this.sliders[key] = row;
@@ -2177,19 +2182,27 @@ const Adjust = {
         this.drawCurve();
     },
 
+    // Words put in only when they're different: the same words again are
+    // still a change to the page, and the browser works out the styles of
+    // much of the window for each (~6 ms a step of a slider, before this)
+    setText(id, text) {
+        const el = this.el(id);
+        if (el.textContent !== text) el.textContent = text;
+    },
+
     // Every control showing the settings
     sync() {
         for (const row of Object.values(this.sliders)) row._sync();
         for (const row of this.mixerSliders.concat(this.extraRows || [])) row._sync();
         for (const b of this.root.querySelectorAll('.adj-chan .adj-tab')) b.setAttribute('aria-selected', String(b.dataset.chan === this.channel));
         for (const b of this.root.querySelectorAll('.adj-mix-tabs .adj-tab')) b.setAttribute('aria-selected', String(b.dataset.mix === this.mixer));
-        this.el('adj-look-name').textContent = this.shownLookName();
+        this.setText('adj-look-name', this.shownLookName());
         this.el('adj-look-amount').classList.toggle('hidden', !Develop.lookOf(this.a));
         this.syncLookDial();
         this.drawWheels();
         const l = this.a.levels[this.channel];
-        this.el('adj-levels-read').textContent = `${Math.round(l[0] * 255)} · ${l[1].toFixed(2)} · ${Math.round(l[2] * 255)}` +
-            (l[3] || l[4] !== 1 ? `  →  ${Math.round(l[3] * 255)} – ${Math.round(l[4] * 255)}` : '');
+        this.setText('adj-levels-read', `${Math.round(l[0] * 255)} · ${l[1].toFixed(2)} · ${Math.round(l[2] * 255)}` +
+            (l[3] || l[4] !== 1 ? `  →  ${Math.round(l[3] * 255)} – ${Math.round(l[4] * 255)}` : ''));
         const any = !!this.result();
         this.el('adj-reset').disabled = !any;
         this.root.classList.toggle('adj-changed', any);

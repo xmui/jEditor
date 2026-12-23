@@ -8889,6 +8889,24 @@ const PHOTO_SCENES = fs.readFileSync(path.join(__dirname, 'scenes.js'), 'utf8');
             out.undoInside = Adjust.a.exposure === 0;
             key('Z', { ctrlKey: true, shiftKey: true });
             out.redoInside = Adjust.a.exposure === 1;
+            // A step of a slider touches its own row and nothing else in the
+            // panel (words put in again, the same, had the browser restyle
+            // much of the window at every step); and a number typed that
+            // comes to what it was is put right
+            step = 'slider step';
+            const exp = document.getElementById('adj-exposure'), expRow = exp.closest('.adj-row');
+            const seen = new MutationObserver(() => {});
+            seen.observe(Adjust.root, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ['style'] });
+            exp.value = '1.5'; exp.dispatchEvent(new Event('input')); exp.dispatchEvent(new Event('change'));
+            const touched = seen.takeRecords();
+            seen.disconnect();
+            const others = [...new Set(touched.filter(m => !expRow.contains(m.target)).map(m => m.target.id || m.target.className || m.target.nodeName))];
+            out.sliderStep = Adjust.a.exposure === 1.5 && touched.length > 0 && !others.length || 'also changed: ' + others.join(', ');
+            const expNum = expRow.querySelector('.adj-num');
+            expNum.value = ''; Adjust.sync();
+            out.numberBack = expNum.value === '1.50';
+            key('z', { ctrlKey: true });
+            out.sliderStepUndone = Adjust.a.exposure === 1 && expNum.value === '1.00' && exp.value === '1';
             // A look: one line in Basic, its menu the films by process; one
             // chosen goes on, with an amount, and None takes it off
             step = 'looks';
@@ -9166,6 +9184,7 @@ const PHOTO_SCENES = fs.readFileSync(path.join(__dirname, 'scenes.js'), 'utf8');
         check('adjust: part of jEditor in a release, nothing to turn on (the mode switch and the menu offer it)', r.onShown, JSON.stringify(r));
         check('adjust: E opens it on the GPU, with a histogram', r.open, JSON.stringify(r));
         check('adjust: sliders change the photo and its histogram live; Ctrl+Z / Ctrl+Shift+Z inside; \\ shows before', r.live && r.undoInside && r.redoInside && r.beforeShown, JSON.stringify(r));
+        check('adjust: a step of a slider changes only its own row in the panel, and its number is always put right', r.sliderStep === true && r.numberBack && r.sliderStepUndone, JSON.stringify([r.sliderStep, r.numberBack, r.sliderStepUndone]));
         check('adjust: Look is one line whose menu has the films by process; one chosen goes on (with Amount), None takes it off', r.lookMenu && r.lookOn && r.lookOff, JSON.stringify(r));
         check('adjust: picking a look opens its sliders; Contrast and Fade change the look, shown as modified, and Reset puts it back', r.dialOpen && r.dialled && r.faded && r.dialReset, JSON.stringify(r));
         check('adjust: Save as a look keeps the look as dialled in under Your looks, with rename, duplicate and delete on its right-click; a photo done with it keeps it', r.saved && r.listed && r.ownOn && r.duplicated && r.deleted, JSON.stringify(r));
