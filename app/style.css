@@ -12954,54 +12954,175 @@ body.touring .controls.idle button { pointer-events: auto; }
 
 
 /* ==========================================================================
-   The 2.0 refinement: the grid and the viewer (jEditor's own look). Photos
-   lie straight on the canvas, with no plate behind them: a folder of mixed
-   shapes shows the photos' own shapes, not a wall of squares. The plate
-   comes back, faintly, under the pointer. What's chosen is shown one way:
-   a soft accent plate and a ring (the tick is flags.js's). The photo the
-   keys are on, when it isn't chosen, has a quiet ring of its own.
+   The grid (jEditor's own look). Photos whole, in even squares, each lifted
+   off the canvas by a soft shadow, with no plate behind it. What's shown
+   about a photo sits on the photo itself, not on its square: the ring, the
+   tick and the flags. app.fitTile (script.js) says how much of the square
+   the photo fills (--pw and --ph, of 1).
    ========================================================================== */
 
 :root:not([data-skin]) {
     --tile-bg: transparent;
+    --lift-line: rgb(0 0 0 / 0.12);
+    /* (one soft shadow, not two: it's drawn for every photo scrolled past) */
+    --lift: 0 0 0 0.5px var(--lift-line), 0 5px 12px -3px rgb(0 0 0 / 0.34);
+    --lift-up: 0 0 0 0.5px var(--lift-line), 0 4px 8px rgb(0 0 0 / 0.14), 0 18px 34px -8px rgb(0 0 0 / 0.5);
+}
+:root:not([data-skin])[data-theme="dark"] {
+    --lift-line: rgb(255 255 255 / 0.1);
+    --lift: 0 0 0 0.5px var(--lift-line), 0 5px 12px -3px #000;
+    --lift-up: 0 0 0 0.5px rgb(255 255 255 / 0.18), 0 4px 8px rgb(0 0 0 / 0.5), 0 18px 34px -8px #000;
 }
 
-:root:not([data-skin]) .grid-item:not(.folder-tile) img {
-    padding: 5px;
-    border-radius: calc(var(--r-photo) + 5px);
+/* Closer together as the photos get smaller */
+:root:not([data-skin]) .grid-view {
+    gap: clamp(8px, calc(var(--grid-item-size, 150px) * 0.08), 16px);
+}
+
+/* Where the photo's corner is in its square */
+:root:not([data-skin]) .grid-item {
+    --px: calc((1 - var(--pw, 1)) * 50%);
+    --py: calc((1 - var(--ph, 1)) * 50%);
+    border-radius: 0;
+    overflow: visible;
+    /* (nothing clipped, so it could grow past its square: a tile out of
+       sight stood at the last size, and resizing lost your place) */
+    min-width: 0;
+    min-height: 0;
+    /* The shadow and the ring go past the square's edge */
+    overflow-clip-margin: 20px;
+    transition: none;
+}
+/* Squares filled edge to edge (Settings, View menu) */
+:root:not([data-skin]) .grid-view:not(.thumb-contain) .grid-item {
+    --pw: 1 !important;
+    --ph: 1 !important;
+}
+
+:root:not([data-skin]) .grid-item > :is(img, canvas) {
+    position: absolute;
+    inset: 0;
+    margin: auto;
+    width: calc(var(--pw, 1) * 100%);
+    height: calc(var(--ph, 1) * 100%);
+    border-radius: 6px;
     background: transparent;
+    box-shadow: var(--lift);
+}
+/* Turned on its side while the turned one is made */
+:root:not([data-skin]) .grid-item > img.on-side {
+    width: calc(var(--ph, 1) * 100%);
+    height: calc(var(--pw, 1) * 100%);
+}
+/* (hidden rather than with no shadow, which would fade in on every photo
+   that loads as you scroll) */
+:root:not([data-skin]) .grid-item.thumb-loading > img {
+    visibility: hidden;
 }
 
-:root:not([data-skin]) .grid-item:not(.folder-tile):hover {
-    background: var(--bg-hover);
+:root:not([data-skin]) .grid-item:hover {
+    filter: none;
+    box-shadow: none;
+}
+@media (hover: hover) {
+    :root:not([data-skin]) .grid-item:not(.thumb-loading, .renaming):hover {
+        z-index: 3;
+        /* (the deeper shadow goes further than the clip) */
+        content-visibility: visible;
+    }
+    :root:not([data-skin]) .grid-item:not(.thumb-loading, .renaming):hover > img {
+        box-shadow: var(--lift-up);
+    }
+    :root:not([data-skin]) body.dragging-photos .grid-item:hover > img {
+        box-shadow: var(--lift);
+    }
+}
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+    :root:not([data-skin]):not([data-motion="off"]) .grid-item > img {
+        transition: transform 0.15s ease, scale var(--dur-base) var(--ease-out), box-shadow var(--dur-base) var(--ease-out);
+    }
+    :root:not([data-skin]):not([data-motion="off"]) body:not(.dragging-photos) .grid-item:not(.thumb-loading, .renaming):hover > img {
+        scale: 1.04;
+    }
 }
 
-/* Chosen: the ring and the tick, and no plate behind the photo (2.0,
-   audit M2: the photo is never dressed) */
+/* Chosen: a ring round the photo, and the tick on it */
 :root:not([data-skin]) .grid-item.selected {
-    background: transparent;
-    box-shadow: inset 0 0 0 2px var(--accent);
+    box-shadow: none;
 }
-:root:not([data-skin]) .grid-item.selected:hover {
-    background: var(--bg-hover);
+:root:not([data-skin]) .grid-item.selected > img {
+    outline: 2.5px solid var(--accent);
+    outline-offset: 2px;
 }
-
-/* In All photos, the folder's name shows under the pointer (or the
-   keyboard), not on every photo at once */
-:root:not([data-skin]) .grid-item .tile-folder {
-    opacity: 0;
-    transition: opacity var(--dur-fast) var(--ease-out);
-}
-:root:not([data-skin]) .grid-item:is(:hover, :focus-visible, .active) .tile-folder {
-    opacity: 1;
-}
-
+/* The photo the keys are on, when it isn't chosen */
 :root:not([data-skin]) .grid-item.active {
     outline: none;
 }
+:root:not([data-skin]) .grid-item.active:not(.selected) > img {
+    outline: 2px solid var(--text-2);
+    outline-offset: 2px;
+}
+/* (a ring fades with its photo: a rejected one that's chosen fades less) */
+:root:not([data-skin]) .grid-item.rejected.selected > img {
+    opacity: 0.65;
+}
 
-:root:not([data-skin]) .grid-item.active:not(.selected) {
-    box-shadow: inset 0 0 0 1.5px var(--text-3);
+/* What's on the photo, in its corners */
+:root:not([data-skin]) .grid-item.selected::before {
+    top: calc(var(--py) + 6px);
+    left: calc(var(--px) + 6px);
+}
+:root:not([data-skin]) .grid-item > .tile-flags {
+    top: calc(var(--py) + 6px);
+    right: calc(var(--px) + 6px);
+}
+:root:not([data-skin]) .grid-item > .tile-edit {
+    top: calc(var(--py) + 8px);
+    left: calc(var(--px) + 8px);
+}
+:root:not([data-skin]) .grid-item.selected > .tile-edit {
+    top: calc(var(--py) + 12px);
+    left: calc(var(--px) + 34px);
+}
+:root:not([data-skin]) .grid-item > .dupe-tile-keep {
+    bottom: calc(var(--py) + 6px);
+    left: calc(var(--px) + 6px);
+}
+/* In All photos, the folder's name shows under the pointer (or the
+   keyboard), not on every photo at once */
+:root:not([data-skin]) .grid-item > .tile-folder {
+    bottom: calc(var(--py) + 6px);
+    left: calc(var(--px) + 6px);
+    max-width: calc(var(--pw, 1) * 100% - 12px);
+    opacity: 0;
+    transition: opacity var(--dur-fast) var(--ease-out);
+}
+:root:not([data-skin]) .grid-item:is(:hover, :focus-visible, .active) > .tile-folder {
+    opacity: 1;
+}
+
+/* Just arrived: the glow is the photo's */
+:root:not([data-skin]) .grid-item.is-new {
+    animation: none;
+}
+:root:not([data-skin]) .grid-item.is-new > img {
+    animation: new-photo-lift 2.4s ease-out;
+}
+@keyframes new-photo-lift {
+    0%, 30% { box-shadow: 0 0 0 3px var(--accent), 0 0 24px color-mix(in srgb, var(--accent) 55%, transparent); }
+}
+
+/* A folder among them */
+:root:not([data-skin]) .folder-tile {
+    border-radius: 8px;
+    box-shadow: var(--lift);
+}
+:root:not([data-skin]) .folder-tile:hover {
+    filter: none;
+    box-shadow: var(--lift-up);
+}
+:root:not([data-skin]) .folder-tile.drop-target {
+    box-shadow: 0 0 0 3px var(--accent);
 }
 
 :root:not([data-skin]) .thumb-item {

@@ -228,6 +228,8 @@ const app = {
             this._gridPlaceTimer = setTimeout(() => this.rememberGridPlace(), 120);
         }, { passive: true });
         this.elements.gridView.addEventListener('click', () => this.rememberGridPlace());
+        // (load doesn't bubble, but the grid sees it on its way down)
+        this.elements.gridView.addEventListener('load', (e) => { if (e.target._file) this.fitTile(e.target); }, true);
         this.elements.thumbnailStrip.addEventListener('scroll', () => this.updateStripWindow(), { passive: true });
         if (typeof ResizeObserver === 'function') new ResizeObserver(() => this.updateStripWindow({ force: true })).observe(this.elements.thumbnailStrip);
 
@@ -1896,7 +1898,7 @@ const app = {
             f._turnHeld = (f._turnHeld || 0) + deg;
             for (const holder of [f._gridEl, f._stripEl]) {
                 const img = holder && holder.isConnected && holder.querySelector(':scope > img');
-                if (img && img.src && img.src !== this.BLANK_THUMB) img.style.transform = `rotate(${f._turnHeld}deg)`;
+                if (img && img.src && img.src !== this.BLANK_THUMB) this.turnThumb(img, f._turnHeld);
             }
             if (this.currentFile === f && this.viewMode === 'single' && this._displayFile === f) {
                 f._turnHeldView = (f._turnHeldView || 0) + deg;
@@ -3094,14 +3096,37 @@ const app = {
         });
     },
 
+    // A thumbnail turned with CSS, its tile fitted to the shape it now has
+    turnThumb(img, angle) {
+        img.style.transform = angle ? `rotate(${angle}deg)` : '';
+        img.classList.toggle('on-side', !!(Math.round(angle / 90) % 2));
+        this.fitTile(img);
+    },
+
+    // How much of its square tile a photo fills, across and down (--pw and
+    // --ph, of 1), so the shadow, the ring and the flags sit on the photo
+    // itself (style.css, "The grid"). Known from the last time for a tile
+    // built again as you scroll, so it's right from the first frame.
+    fitTile(img) {
+        const tile = img.parentNode, f = img._file;
+        if (!f || !tile || !tile.classList.contains('grid-item')) return;
+        if (img.naturalWidth && img.src !== this.BLANK_THUMB) f._thumbShape = img.naturalWidth / img.naturalHeight;
+        let shape = f._thumbShape;
+        if (!shape) return;
+        if (img.classList.contains('on-side')) shape = 1 / shape;
+        if (shape === tile._shape) return;
+        tile._shape = shape;
+        tile.style.setProperty('--pw', Math.min(1, shape).toFixed(4));
+        tile.style.setProperty('--ph', Math.min(1, 1 / shape).toFixed(4));
+    },
+
     // Instantly rotate every on-screen preview of a file via CSS
     applyPreviewRotation(file) {
         const angle = this.getDisplayRotation(file, 'thumb');
-        const transform = angle ? `rotate(${angle}deg)` : '';
         const gridImg = file._gridEl && file._gridEl.querySelector('img');
-        if (gridImg) gridImg.style.transform = transform;
+        if (gridImg) this.turnThumb(gridImg, angle);
         const stripImg = file._stripEl && file._stripEl.querySelector('img');
-        if (stripImg) stripImg.style.transform = transform;
+        if (stripImg) this.turnThumb(stripImg, angle);
         if (this.currentFile === file) this.updateImageTransform();
     },
 
@@ -4113,13 +4138,14 @@ const app = {
             // of old pixels, turned or edited since: it's made again first)
             img.src = file.thumbnailUrl;
             const angle = this.getDisplayRotation(file, 'thumb');
-            if (angle) img.style.transform = `rotate(${angle}deg)`;
+            if (angle) this.turnThumb(img, angle);
         } else {
             img.src = this.BLANK_THUMB;
             observer.observe(img);
         }
 
         div.appendChild(img);
+        this.fitTile(img);
         if (!file.thumbnailUrl) this.showThumbSpinner(div, img);
         Folders.addChip(div, file);
         Flags.decorate(div, file);
@@ -4537,7 +4563,7 @@ const app = {
                 img._interim = false;
                 const was = img.style.transition;
                 img.style.transition = 'none';
-                img.style.transform = '';
+                this.turnThumb(img, 0);
                 requestAnimationFrame(() => requestAnimationFrame(() => { img.style.transition = was; }));
             }
             img.decoding = 'async';
