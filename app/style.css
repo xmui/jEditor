@@ -1769,6 +1769,10 @@ body.slideshow #image-container:has(.slide-ctl.show) {
    rounding for a switch, below, would square them off) */
 :root:not([data-skin]) .folder-bar .fb-modes.seg {
     border-radius: var(--r-pill);
+    background: none; /* the chip on the glass itself, no tray between them */
+}
+:root:not([data-skin]) .folder-bar .seg > button.active {
+    box-shadow: 0 0 0 0.5px rgb(0 0 0 / 0.06), 0 1px 4px rgb(0 0 0 / 0.22);
 }
 
 :root:not([data-skin]) .folder-bar .seg > button {
@@ -11179,11 +11183,9 @@ body.sb-drop.drag-over #main-interface:not(.hidden)::after {
     position: absolute;
     inset: var(--rail-in) 0 var(--rail-in) var(--rail-in);
     z-index: -1;
-    border: 1px solid var(--sidebar-line);
     border-radius: var(--rail-r);
     background: var(--sidebar-bg);
-    background-clip: padding-box;
-    box-shadow: var(--shadow-1);
+    box-shadow: 0 0 0 0.5px var(--sidebar-line), var(--shadow-2), var(--glass-rim); /* lifted and lit as the pills are */
     pointer-events: none;
 }
 
@@ -12666,12 +12668,13 @@ body.touring .controls.idle button { pointer-events: auto; }
    at the right. tokens.css: --menu-bg, --menu-filter ---- */
 :root:not([data-skin]) :is(#context-menu, .ctx-fly) {
     --menu-row: 44px;
+    --text-2: color-mix(in srgb, var(--text-1) 72%, transparent); /* the quiet words, read over any photo */
     min-width: 248px;
     padding: 8px;
     border: 1px solid var(--glass-border, var(--border-subtle));
     border-radius: 26px;
     background: var(--menu-bg);
-    box-shadow: 0 18px 50px rgb(0 0 0 / 0.22), 0 2px 8px rgb(0 0 0 / 0.08), var(--highlight);
+    box-shadow: 0 20px 54px -8px rgb(0 0 0 / 0.36), 0 2px 8px rgb(0 0 0 / 0.1), var(--glass-rim);
     backdrop-filter: var(--menu-filter);
     -webkit-backdrop-filter: var(--menu-filter);
 }
@@ -12719,7 +12722,7 @@ body.touring .controls.idle button { pointer-events: auto; }
 :root:not([data-skin]) :is(#context-menu, .ctx-fly) .ctx-key {
     padding-left: 20px;
     font-size: 12px;
-    color: var(--text-3);
+    color: var(--text-2);
     opacity: 0.8;
 }
 
