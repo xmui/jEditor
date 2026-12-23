@@ -71,6 +71,7 @@ const Flags = {
     reset() {
         clearTimeout(this._saveTimer); // a save due now would land in the next project
         this._dirty = false;
+        this._unread = false;
         this.filter = null;
         this.query = '';
         this.orphans = new Map();
@@ -115,26 +116,44 @@ const Flags = {
         const app = this.app;
         this._loadedFor = app.dirHandle;
         this.orphans = new Map();
+        this._unread = false;
         if (!app.dirHandle || app.readOnlyMode) return;
-        let data = null;
-        try {
-            const root = await FolderCache.root(app, false);
-            const fh = root && await root.getFileHandle(this.FILE);
-            data = fh && JSON.parse(await (await fh.getFile()).text());
-        } catch (e) { /* no flags yet */ }
+        this._unread = true; // (nothing's written over it before it's read)
+        const state = await this.read();
         if (this._loadedFor !== app.dirHandle) return; // another folder opened meanwhile
-        const saved = new Map(Object.entries((data && data.flags) || {}));
+        if (state === 'failed') {
+            app.showToast('Couldn\'t read this project\'s flags just now. They\'re safe: nothing is saved over them, and jEditor tries again the next time you flag a photo', 10000, null, null, { type: 'error' });
+        } else if (state === 'damaged') {
+            app.showToast(this._unread ? 'This project\'s flags are damaged and can\'t be read. They\'re left as they are, so new flags aren\'t kept'
+                : 'This project\'s flags were damaged and couldn\'t be read. jEditor kept a copy of them and starts fresh', 10000, null, null, { type: 'error' });
+        }
+    },
+
+    // flags.json, read and put on the photos → its state (folder-cache.js:
+    // readKept). _unread stays while it can't be read, or is damaged with
+    // no copy made of it: nothing's written over it then (save)
+    async read() {
+        const app = this.app;
+        const dir = app.dirHandle;
+        const got = await FolderCache.readKept(app, this.FILE);
+        const aside = got.state === 'damaged' && await FolderCache.setAside(got, this.FILE);
+        if (app.dirHandle !== dir || this._loadedFor !== dir) return 'left';
+        if (got.state !== 'none' && got.state !== 'ok' && !aside) return got.state;
+        this._unread = false;
+        const saved = new Map(Object.entries((got.data && got.data.flags) || {}));
         for (const f of app.files) {
             const rel = f.relPath || f.name;
             const fl = this.clean(saved.get(rel));
-            if (fl) f._flags = fl;
+            // (flagged here before it could be read: that one's newer)
+            if (fl && !(this._dirty && this.any(f))) f._flags = fl;
             saved.delete(rel);
         }
         for (const [k, v] of saved) {
             const fl = this.clean(v);
-            if (fl) this.orphans.set(k, fl);
+            if (fl && !this.orphans.has(k)) this.orphans.set(k, fl);
         }
         this.refreshAll();
+        return got.state;
     },
 
     clean(v) {
@@ -161,6 +180,11 @@ const Flags = {
     async save() {
         const app = this.app;
         if (!this._dirty || !app.dirHandle || app.readOnlyMode) return;
+        // Not read yet: read now, or nothing's written
+        if (this._unread && this._loadedFor === app.dirHandle) {
+            await this.read();
+            if (this._unread || !this._dirty) return;
+        }
         this._dirty = false;
         const out = {};
         for (const [k, v] of this.orphans) out[k] = v;
@@ -188,6 +212,7 @@ const Flags = {
     clearAll() {
         clearTimeout(this._saveTimer);
         this._dirty = false;
+        this._unread = false;
         this.orphans = new Map();
         for (const f of this.app.files) delete f._flags;
         if (this.filter) this.setFilter(null);

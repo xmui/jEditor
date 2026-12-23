@@ -81,16 +81,31 @@ const Notes = {
         const p = this.p = { dir: app.dirHandle, root: null, text: '', saved: '', file: false, at: 0, stamp: null, ready: false, chain: Promise.resolve(), error: null };
         p.loaded = (async () => {
             if (this._last) await this._last; // the last project's last words: it may be this one
-            const root = await FolderCache.root(app, false);
-            if (this.p !== p) return;
-            p.root = root;
-            const set = root && await this.read(root, this.SET);
-            try { p.file = !!(set && JSON.parse(set.text).file); } catch (e) { /* in jEditor */ }
-            const got = p.file ? await this.read(p.dir, this.NAME) : root && await this.read(root, this.FILE);
+            const got = await this.fetch(p);
             if (got) this.took(p, got);
-        })().catch((e) => console.warn('Notes:', e)).then(() => { p.ready = true; if (this.p === p) this.sync(true); });
+        })().catch((e) => {
+            // Not taken for "no notes": nothing's written until they're read
+            console.warn('Notes:', e);
+            p.unread = true;
+            p.error = this.UNREAD;
+        }).then(() => { p.ready = true; if (this.p === p) this.sync(true); });
         this.sync(true);
         return p.loaded;
+    },
+
+    UNREAD: 'this project\'s notes couldn\'t be read just now. They\'re safe, and it tries again as you type',
+
+    // The project's notes as they're kept, wherever that is (null: none)
+    async fetch(p) {
+        if (!p.root && this.app.dirHandle === p.dir) {
+            const root = await FolderCache.root(this.app, false);
+            if (!root && FolderCache._rootFailed) throw FolderCache._rootFailed;
+            p.root = root;
+        }
+        if (!p.root && this.app.dirHandle !== p.dir) throw new Error('another project is open');
+        const set = p.root && await this.read(p.root, this.SET);
+        try { p.file = !!(set && JSON.parse(set.text).file); } catch (e) { /* in jEditor */ }
+        return p.file ? this.read(p.dir, this.NAME) : p.root && this.read(p.root, this.FILE);
     },
 
     // The project's being left: what's typed is written where it goes
@@ -109,19 +124,17 @@ const Notes = {
         clearTimeout(this._timer);
         p.root = null;
         if (p.file) await this.keepSet(p).catch(() => { });
-        else Object.assign(p, { text: '', saved: '', at: 0 });
+        else Object.assign(p, { text: '', saved: '', at: 0, unread: false, error: null });
         this.sync(true);
     },
 
     // ---- Reading and writing ----
 
     async read(dir, name) {
-        try {
-            const f = await (await dir.getFileHandle(name)).getFile();
-            return { text: (await f.text()).replace(/^\ufeff/, '').replace(/\r\n?/g, '\n'), at: f.lastModified, stamp: f.lastModified + ':' + f.size };
-        } catch (e) {
-            return null; // not there
-        }
+        const got = await FolderCache.readText(dir, name); // (throws if it can't be read)
+        if (!got) return null; // not there
+        const f = got.file;
+        return { text: got.text.replace(/^\ufeff/, '').replace(/\r\n?/g, '\n'), at: f.lastModified, stamp: f.lastModified + ':' + f.size };
     },
 
     async put(dir, name, text) {
@@ -179,6 +192,18 @@ const Notes = {
     },
 
     async write(p) {
+        if (p.unread) {
+            // Not read yet: read now, and what's typed goes under it
+            let got;
+            try { got = await this.fetch(p); } catch (e) { throw new Error(this.UNREAD); }
+            p.unread = false;
+            if (got) {
+                const typed = p.text;
+                this.took(p, got);
+                if (typed.trim()) p.text = this.both(got.text, typed);
+            }
+            if (this.p === p) this.sync(true);
+        }
         if (p.text === p.saved) return;
         if (p.file) {
             const now = await this.read(p.dir, this.NAME);
@@ -220,6 +245,7 @@ const Notes = {
     // The file, looked at again: changed only there, it's read again
     look() {
         const p = this.p;
+        if (p && p.ready && p.unread) return this.save(p); // (which reads them)
         if (!p || !p.ready || !p.file || p.looking) return Promise.resolve();
         p.looking = true;
         p.chain = p.chain.then(async () => {
@@ -238,6 +264,7 @@ const Notes = {
         const p = this.p;
         if (!p || !this.panel) return;
         await p.loaded;
+        if (p.unread) throw new Error(this.UNREAD);
         const got = await this.read(dir, this.FILE), set = await this.read(dir, this.SET);
         if (this.p !== p) throw new Error('another project is open');
         let file = false;
@@ -263,6 +290,7 @@ const Notes = {
         const p = this.p;
         if (!p || p.file || !this.canFile() || !this.app.ensureWritable({ files: true })) return;
         await this.flush();
+        if (p.unread) return this.app.showToast(`Couldn't save ${this.NAME}: ${this.UNREAD}`, 5000);
         try {
             const there = await this.read(p.dir, this.NAME);
             if (there && there.text.trim() && there.text !== p.text) {

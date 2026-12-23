@@ -54,9 +54,13 @@ const Edits = {
             const data = this.collect();
             const root = FolderCache.root(app, !this.isEmpty(data)).catch(() => null);
             const before = (this._saving || Promise.resolve()).catch(() => { });
-            this._final = before.then(async () => this.writeOut(await root, data));
+            // (what's kept was never read: what was made joins it)
+            const write = this._unread ? this.joinOut : this.writeOut;
+            this._final = before.then(async () => write.call(this, await root, data, left));
         }
         this._dirty = false;
+        this._unread = null;
+        this._reading = null;
         this.orphans = new Map();
         this.choice = null;
         this._loadedFor = null;
@@ -221,60 +225,114 @@ const Edits = {
         const dir = this.app.dirHandle;
         const p = this.loaded = this.load().then(files => {
             if (late && files.length && this.app.dirHandle === dir) this.changed(files, { save: false });
-        }).catch(() => { });
+        }).catch((e) => console.warn('Reading the edits:', e));
         await Promise.race([p, new Promise(r => setTimeout(() => { late = true; r(); }, ms))]);
     },
 
     // The edited photos
     async load() {
         const app = this.app;
-        this._loadedFor = app.dirHandle;
-        this.orphans = new Map();
-        if (!app.dirHandle || app.readOnlyMode) {
-                return [];
+        const dir = app.dirHandle;
+        // The same project read again: what's here is written first, and
+        // then goes by what's kept
+        const again = !!dir && this._loadedFor === dir && !this._unread;
+        if (again) await this.flush();
+        if (app.dirHandle !== dir) return [];
+        this._loadedFor = dir;
+        if (again || !dir) this.orphans = new Map();
+        if (!dir || app.readOnlyMode) return [];
+        // Until it's read nothing is written over it (save)
+        this._unread = 'reading';
+        const reading = this._reading = this.readIn(!again);
+        let got;
+        try { got = await reading; } finally { if (this._reading === reading) this._reading = null; }
+        if (this._loadedFor !== dir || app.dirHandle !== dir) return [];
+        if (this._unread) this.tellUnread(got.state);
+        else if (got.state === 'damaged') {
+            UI.alert({
+                title: 'This project\'s edits were damaged',
+                message: 'The edits jEditor kept for this project couldn\'t be read, so your photos show without them. The photos themselves are fine. jEditor kept a copy of the damaged edits, and new ones are kept as usual.'
+            });
         }
-        // (the last project's last write first: it may be this one)
+        // (made while it was being read)
+        if (this._dirty) this.saveSoon();
+        return app.files.filter(f => f._edit);
+    },
+
+    // Said once each time the project's opened. ('nowhere': orderPath has)
+    tellUnread(state) {
+        if (state === 'nowhere') return;
+        UI.alert({
+            title: 'Couldn\'t read this project\'s edits',
+            message: state === 'damaged'
+                ? 'The edits jEditor kept for this project are damaged, so your photos show without them. The photos themselves are fine. The damaged edits are left as they are, and jEditor couldn\'t make a copy of them, so new edits aren\'t kept until it can.'
+                : 'The edits jEditor keeps for this project couldn\'t be read just now, so your photos show without them. They\'re safe: nothing is saved over them. jEditor tries again each time you edit a photo, or you can close the project and open it again.'
+        });
+    },
+
+    // edits.json, read and put on the photos → what readKept gave
+    // (folder-cache.js). _unread is cleared once it's safe to write: it was
+    // read, isn't there, or was damaged and a copy of it is kept. mine: an
+    // edit a photo has already was made since it was opened, and stays
+    async readIn(mine) {
+        const app = this.app;
+        const dir = this._loadedFor;
+        const here = () => this._loadedFor === dir && app.dirHandle === dir;
+        const left = { state: 'left' };
+        // The last write first: the last project's (it may be this one), or
+        // one of this one's still under way
         if (this._final) await this._final.catch(() => { });
-        if (this._loadedFor !== app.dirHandle) return [];
-        let data = null;
-        let editsAt = 0;
-        try {
-            const root = await FolderCache.root(app, false);
-            const fh = root && await root.getFileHandle(this.FILE);
-            const file = fh && await fh.getFile();
-            editsAt = file ? file.lastModified : 0;
-            data = file && JSON.parse(await file.text());
-        } catch (e) { /* nothing kept */ }
-        if (this._loadedFor !== app.dirHandle) return [];
+        if (!here()) return left;
+        const got = await FolderCache.readKept(app, this.FILE);
+        const aside = got.state === 'damaged' && await FolderCache.setAside(got, this.FILE);
+        if (!here()) return left;
+        const read = got.state === 'ok' || got.state === 'none' || aside;
+        const data = got.data || null;
+        const editsAt = got.at || 0;
         // Its own choice (only `keep`: the old `defer` was written for every
         // project, asked or not, so it says nothing about a choice)
-        this.choice = data && typeof data.keep === 'boolean' ? data.keep : null;
+        if (!mine) this.choice = null;
+        const chosen = this.choice; // (chosen since it was opened)
+        if (chosen === null && data && typeof data.keep === 'boolean') this.choice = data.keep;
         // ...or as kept by its path, when edits.json wasn't where it was left
         if (this.choice === null) {
             const kept = await this.rememberedChoice();
-            if (this._loadedFor !== app.dirHandle) return [];
-            if (kept !== null) {
+            if (!here()) return left;
+            if (kept !== null && this.choice === null) {
                 this.choice = kept;
-                this._dirty = true; // into edits.json again, where it's looked for now
+                if (read) this._dirty = true; // into edits.json again, where it's looked for now
             }
         } else this.rememberChoice(this.choice);
+        if (!read) {
+            this._unread = got.state;
+            return got;
+        }
+        this._unread = null;
         const saved = new Map(Object.entries((data && data.edits) || {}));
         for (const f of app.files) {
             const rel = f.relPath || f.name;
             const e = this.clean(saved.get(rel));
+            const was = mine ? { edit: f._edit, exported: f._exported, exportedEdit: f._exportedEdit } : {};
             // A photo changed since (outside jEditor): its edit no longer fits
-            if (e && (!e.size || e.size === f.size)) f._edit = e;
+            if (was.edit) { /* made since it was opened: the newer one */ }
+            else if (e && (!e.size || e.size === f.size)) f._edit = e;
             else delete f._edit;
             // When and where it was exported (unsaved.js)
             Unsaved.restore(f, rel, data);
+            if (was.edit) {
+                if (was.exportedEdit) f._exportedEdit = was.exportedEdit;
+                else delete f._exportedEdit;
+            }
+            if (was.exported) f._exported = was.exported;
             saved.delete(rel);
         }
         for (const [k, v] of saved) {
             const e = this.clean(v);
-            if (e) this.orphans.set(k, e);
+            if (e && !this.orphans.has(k)) this.orphans.set(k, e);
         }
-        // Paint layers nothing in edits.json uses any more (paint.js)
-        Paint.tidy(Object.values((data && data.edits) || {}).map(v => this.clean(v)).filter(Boolean)).catch(() => { });
+        // Paint layers nothing in edits.json uses any more (paint.js). Not
+        // when it was damaged or empty: what was in it may use them
+        if (data || got.missing) this.tidyPaint(got.root, data || {});
         if (typeof Places !== 'undefined' && Places.boxes) Places.drawCard();
         // Once per project: exports made before jEditor kept track of them,
         // looked for in the background (unsaved.js: backfill)
@@ -292,7 +350,16 @@ const Edits = {
                 });
             }, 1500);
         }
-        return app.files.filter(f => f._edit);
+        return got;
+    },
+
+    tidyPaint(root, data) {
+        const app = this.app, dir = app.dirHandle;
+        const kept = Object.values(data.edits || {}).map(v => this.clean(v)).filter(Boolean);
+        FolderCache.hasAside(root, this.FILE).then(aside => {
+            // (Paint.tidy goes by the project that's open: still this one)
+            if (!aside && app.dirHandle === dir) return Paint.tidy([...kept, ...app.files.map(f => f._edit).filter(Boolean)]);
+        }).catch(() => { });
     },
 
     // Edits from a .jeditor found in the project (prefix: the subfolder it
@@ -353,7 +420,8 @@ const Edits = {
         if (this._saving) return;
         this._saving = this.save().finally(() => {
             this._saving = null;
-            if (this._dirty) this.saveSoon();
+            // (not when it couldn't be read: the next edit tries again)
+            if (this._dirty && !this._unread) this.saveSoon();
         });
     },
 
@@ -366,7 +434,18 @@ const Edits = {
 
     async save() {
         const app = this.app;
-        if (!this._dirty || !app.dirHandle || app.readOnlyMode) return;
+        const dir = app.dirHandle;
+        if (!this._dirty || !dir || app.readOnlyMode) return;
+        if (this._unread && this._loadedFor === dir) {
+            // Still being read, or it couldn't be: read now, or nothing's
+            // written, since that would lose what's in it
+            if (this._reading) await this._reading;
+            else if ((await this.readIn(true)).state === 'ok') {
+                this.changed(app.files.filter(f => f._edit), { save: false });
+                app.showToast('This project\'s edits could be read again: they\'re back', 4000, null, null, { type: 'success' });
+            }
+            if (this._unread || !this._dirty || app.dirHandle !== dir) return;
+        }
         this._dirty = false;
         const data = this.collect();
         await this.writeOut(await FolderCache.root(app, !this.isEmpty(data)).catch(() => null), data);
@@ -400,8 +479,29 @@ const Edits = {
         }
     },
 
+    // A project left before its edits.json could be read, with edits made in
+    // it: read now, they go in with what's there (or nothing's written)
+    async joinOut(root, data, dir) {
+        if (!root || this.isEmpty(data)) return;
+        try {
+            const got = await FolderCache.readText(root, this.FILE);
+            let kept = {};
+            if (got && got.text) {
+                try { kept = JSON.parse(got.text) || {}; } catch (e) {
+                    if (!(await FolderCache.setAside({ root, text: got.text, at: got.file.lastModified }, this.FILE))) throw e;
+                }
+            }
+            await FolderCache.writeJson(root, this.FILE, { ...kept, ...data,
+                edits: { ...kept.edits, ...data.edits }, exports: { ...kept.exports, ...data.exports } });
+        } catch (e) {
+            console.warn('Saving edits failed:', e);
+            if (Object.keys(data.edits).length) this.app.showToast(`Your last edits in ${dir.name} couldn't be saved, because the edits kept there couldn't be read. Those are safe`, 10000, null, null, { type: 'error' });
+        }
+    },
+
     // Clean Up removed edits.json: the edits go
     clearAll() {
+        this._unread = null; // (so there's nothing to read)
         this.orphans = new Map();
         const had = this.edited();
         for (const f of had) delete f._edit;

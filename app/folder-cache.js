@@ -73,13 +73,94 @@ const FolderCache = {
         this.sync(app);
         if (this._root) return this._root;
         if (!app.dirHandle) return null;
+        this._rootFailed = null;
         try {
             this._root = this.native() ? await this.orderStore(app, create)
                 : await app.dirHandle.getDirectoryHandle(this.DIR, { create });
         } catch (e) {
+            if (!this.isMissing(e)) this._rootFailed = e;
             return null;
         }
         return this._root;
+    },
+
+    // ---- Reading what's kept (edits.json, flags.json, the notes) ----
+    //
+    // Only a file that isn't there means nothing is kept. One that couldn't
+    // be read (saved again just then: NotReadableError, or held by another
+    // program) or is damaged is never taken for an empty one: whoever reads
+    // it mustn't write over it, or what's in it is lost.
+
+    isMissing(e) {
+        return !!e && e.name === 'NotFoundError';
+    },
+
+    // A file's words, tried again for about a second (saved again while it
+    // was being read, it reads the next time) → { text, file }, or null when
+    // it isn't there. Throws when it can't be read
+    async readText(dir, name) {
+        for (let wait = 30; ; wait *= 2) {
+            try {
+                const file = await (await dir.getFileHandle(name)).getFile();
+                return { text: await file.text(), file };
+            } catch (e) {
+                if (this.isMissing(e)) return null;
+                if (wait > 500) throw e;
+            }
+            await new Promise(r => setTimeout(r, wait));
+        }
+    },
+
+    // The open project's edits.json or flags.json →
+    // { state, data, at, root, text }. state: 'ok', 'none' (not there:
+    // missing, or an empty file never finished being made), 'damaged' (text: what's in
+    // it), 'failed' (couldn't be read) or 'nowhere' (jEditor can't tell
+    // where the project is, and orderPath has said so)
+    async readKept(app, name) {
+        const dir = app.dirHandle;
+        const root = await this.root(app, false);
+        if (!root) {
+            if (this._rootFailed) return { state: 'failed' };
+            return { state: this.native() && this._pathFor !== dir ? 'nowhere' : 'none' };
+        }
+        let got;
+        try {
+            got = await this.readText(root, name);
+        } catch (e) {
+            console.warn(`Reading ${name} failed:`, e);
+            return { state: 'failed', root };
+        }
+        if (!got || !got.text) return { state: 'none', missing: !got, root };
+        try {
+            const data = JSON.parse(got.text);
+            if (data && typeof data === 'object') return { state: 'ok', data, at: got.file.lastModified, root };
+        } catch (e) { /* damaged */ }
+        return { state: 'damaged', at: got.file.lastModified, root, text: got.text };
+    },
+
+    // A damaged file copied beside itself as it is, so a new one can be
+    // written: edits.json → edits-damaged-1766000000000.json (one for each
+    // time it was written). True once the copy is there
+    async setAside(got, name) {
+        try {
+            const as = name.replace(/\.json$/, `-damaged-${got.at}.json`);
+            const there = await this.readText(got.root, as);
+            if (there && there.text === got.text) return true;
+            const w = await (await got.root.getFileHandle(as, { create: true })).createWritable();
+            await w.write(got.text);
+            await w.close();
+            return true;
+        } catch (e) {
+            console.warn(`Keeping a copy of the damaged ${name} failed:`, e);
+            return false;
+        }
+    },
+
+    // Damaged ones set aside (their paint layers stay too: edits.js)
+    async hasAside(root, name) {
+        const start = name.replace(/\.json$/, '-damaged-');
+        for await (const [n] of root.entries()) if (n.startsWith(start)) return true;
+        return false;
     },
 
     // ---- The order's folder in the app's storage ----
@@ -453,6 +534,16 @@ const FolderCache = {
 
     async absorbNested(app, nested) {
         const dir = app.dirHandle;
+        // The project's own edits and flags first: theirs join them, and if
+        // those couldn't be read, these wait where they are for next time
+        if (Edits.loaded) await Edits.loaded;
+        if (app.dirHandle !== dir || Edits._unread || Flags._unread) return;
+        // One of theirs, null if it isn't there. Not readable or damaged it
+        // throws, and that .jeditor stays (nothing's moved yet)
+        const theirs = async (h, name) => {
+            const got = await this.readText(h, name);
+            return got && got.text ? JSON.parse(got.text) : null;
+        };
         let flags = 0, trashed = 0, merged = 0, kept = 0, edits = 0;
         for (const { path, parent, handles } of nested) {
             for (const h of handles) {
@@ -464,11 +555,9 @@ const FolderCache = {
                         trashed += r.moved;
                         ok = r.ok;
                     } else {
-                        try {
-                            const fh = await h.getFileHandle(Flags.FILE);
-                            const data = JSON.parse(await (await fh.getFile()).text());
-                            flags += Flags.mergeFrom(path, (data && data.flags) || {});
-                        } catch (e) { /* no flags there */ }
+                        const theirFlags = await theirs(h, Flags.FILE);
+                        const theirEdits = await theirs(h, Edits.FILE);
+                        flags += Flags.mergeFrom(path, (theirFlags && theirFlags.flags) || {});
                         for (const sub of ['trash', 'originals', Paint.DIR]) {
                             let from;
                             try { from = await h.getDirectoryHandle(sub); } catch (e) { continue; }
@@ -478,13 +567,13 @@ const FolderCache = {
                         }
                         await Notes.mergeFrom(path, h);
                         // Kept edits (crops, adjustments, paint: its layers moved first)
-                        try {
-                            const fh = await h.getFileHandle(Edits.FILE);
-                            const data = JSON.parse(await (await fh.getFile()).text());
-                            edits += Edits.mergeFrom(path, (data && data.edits) || {});
-                        } catch (e) { /* no edits there */ }
+                        edits += Edits.mergeFrom(path, (theirEdits && theirEdits.edits) || {});
                     }
                     if (!ok) { kept++; continue; }
+                    // (theirs written with the project's before they go)
+                    await Edits.flush();
+                    await Flags.save();
+                    if (Edits._unread || Flags._unread) { kept++; continue; }
                     await parent.removeEntry(h.name, { recursive: true });
                     merged++;
                 } catch (e) {
