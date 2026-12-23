@@ -483,15 +483,12 @@ const Paint = {
     remember(paint, layer, bmp) {
         this._bmps = this._bmps || new Map();
         const key = this.fileName(paint, layer);
-        const old = this._bmps.get(key);
-        if (old && old !== bmp && old.close) old.close();
         this._bmps.delete(key);
         this._bmps.set(key, bmp);
-        while (this._bmps.size > 16) {
-            const [k, b] = this._bmps.entries().next().value;
-            this._bmps.delete(k);
-            if (b && b.close) b.close();
-        }
+        // Let go of, never closed: a photo being drawn (or open in Adjust)
+        // may still hold it, and closing it there failed to save a painting
+        // of more than 16 layers. The browser frees it when nothing does
+        while (this._bmps.size > 16) this._bmps.delete(this._bmps.keys().next().value);
     },
 
     async layerBitmap(paint, layer) {
