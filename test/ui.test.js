@@ -4761,7 +4761,7 @@ const PHOTO_SCENES = fs.readFileSync(path.join(__dirname, 'scenes.js'), 'utf8');
         check('folders: full screen: the sidebar and the film strip step aside and come back as they were; Ctrl+B brings the sidebar back', r.full && r.full.before[0] && !r.full.inFull[0] && !r.full.inFull[1] && String(r.full.after) === String(r.full.before) && r.full.gridAside && r.full.back && r.full.kept, JSON.stringify(r.full));
         check('folders: Rename All in a folder covers that folder only', r.renameScope === 'Wedding/b.jpg,Wedding/w1.jpg|All photos in Wedding (2)', r.renameScope);
         check('folders: folder menu', r.menu === 'Open|Folder info|—|New folder inside…|New blank image…|Rename folder…|—|Delete folder', r.menu);
-        check('folders: grid rows keep their gap (tiles never overlap)', r.rowGap === 16 && r.square, `gap=${r.rowGap}`);
+        check('folders: grid rows keep their gap (tiles never overlap)', r.rowGap === 12 && r.square, `gap=${r.rowGap}`);
         check('folders: folder menu moves or copies the selection there', r.menuSel === 'Open|Folder info|—|Move 2 photos here|Copy 2 photos here', r.menuSel);
 
         // Drag photos onto a folder in the list (Ctrl copies), never opening
