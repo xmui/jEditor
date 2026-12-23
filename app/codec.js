@@ -10,6 +10,8 @@
 //                               engine shows (itself when it can, else a PNG)
 //   Codec.thumbnail(blob, w)    one of those as a grid thumbnail, w wide
 //                               (a JPEG, or a PNG with alpha) → Blob
+//   Codec.ofCanvas(canvas, type, quality)
+//                               canvas.toBlob, off the page: the same bytes
 
 const Codec = {
     // exts: what files of it are called (the first, when one's written);
@@ -99,13 +101,14 @@ const Codec = {
             if (!w) return;
             const job = this.queue.shift();
             w.busy = job;
-            w.postMessage({ id: job.id, ...job.msg });
+            w.postMessage({ id: job.id, ...job.msg }, job.move);
         }
     },
 
-    run(msg) {
+    // move: what's handed over to the worker, not copied
+    run(msg, move = []) {
         return new Promise((resolve, reject) => {
-            this.queue.push({ id: this.nextId++, msg, resolve, reject });
+            this.queue.push({ id: this.nextId++, msg, move, resolve, reject });
             this.pump();
         });
     },
@@ -125,6 +128,43 @@ const Codec = {
             })();
         }
         return this._ready;
+    },
+
+    // A canvas as a JPEG, PNG or WebP: what canvas.toBlob gives, byte for
+    // byte, but the page isn't held up meanwhile and two can go at once.
+    // toBlob itself where a worker can't, or when anything goes wrong
+    async ofCanvas(canvas, type, quality) {
+        const here = () => new Promise(r => canvas.toBlob(r, type, quality));
+        if (!(await this.canvasReady())) return here();
+        try {
+            const bmp = await createImageBitmap(canvas);
+            const { blob } = await this.run({ op: 'canvas', bmp, type, quality }, [bmp]);
+            if (blob && blob.type === type) return blob;
+        } catch (e) {
+            console.warn('Encoding off the page failed, doing it here:', e.message);
+        }
+        return here();
+    },
+
+    // Once: does a worker start here, and can it write a canvas?
+    canvasReady() {
+        if (!this._canvasReady) {
+            this._canvasReady = (async () => {
+                if (location.protocol === 'file:' || typeof Worker === 'undefined' || typeof OffscreenCanvas === 'undefined') return false;
+                const c = document.createElement('canvas');
+                c.width = c.height = 1;
+                c.getContext('2d');
+                try {
+                    const bmp = await createImageBitmap(c);
+                    const r = await Promise.race([this.run({ op: 'canvas', bmp, type: 'image/png' }, [bmp]), new Promise((_, no) => setTimeout(() => no(new Error('timed out')), 10000))]);
+                    return !!r.blob;
+                } catch (e) {
+                    console.warn('Pictures are encoded on the page:', e.message);
+                    return false;
+                }
+            })();
+        }
+        return this._canvasReady;
     },
 
     async encode(blob, format, quality, { crop = null, preview = false } = {}) {

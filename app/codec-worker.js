@@ -12,6 +12,7 @@
 //       square that size from its middle: a sample;
 //       rgb: the picture's average colour; preview: the result, decoded
 //       again, as a PNG (for the close-up)
+//   { op: 'canvas', bmp, type, quality } → { blob }   (canvas.toBlob, here)
 //   { op: 'decode', file } → { png, w, h }   (a JPEG XL, HEIC or TIFF, for showing it)
 
 import { decodeTiff, encodeTiff } from './tiff-codec.js';
@@ -213,6 +214,14 @@ self.onmessage = async (e) => {
                 back = await png(await pixels(new Blob([bytes], { type })));
             }
             self.postMessage({ id, bytes, w: full.w, h: full.h, rgb, preview: back }, [bytes.buffer]);
+        } else if (op === 'canvas') {
+            const { bmp, type, quality } = e.data;
+            const c = new OffscreenCanvas(bmp.width, bmp.height);
+            c.getContext('2d', { willReadFrequently: true }).drawImage(bmp, 0, 0);
+            bmp.close();
+            const blob = await c.convertToBlob({ type, quality });
+            c.width = c.height = 0;
+            self.postMessage({ id, blob });
         } else if (op === 'decode') {
             const img = await pixels(e.data.file);
             self.postMessage({ id, png: await png(img), w: img.width, h: img.height });
