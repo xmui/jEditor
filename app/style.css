@@ -12982,6 +12982,10 @@ body.touring .controls.idle button { pointer-events: auto; }
     --py: calc((1 - var(--ph, 1)) * 50%);
     border-radius: 0;
     overflow: visible;
+    /* (nothing clipped, so it could grow past its square: a tile out of
+       sight stood at the last size, and resizing lost your place) */
+    min-width: 0;
+    min-height: 0;
     /* The shadow and the ring go past the square's edge */
     overflow-clip-margin: 20px;
     transition: none;
@@ -13007,8 +13011,10 @@ body.touring .controls.idle button { pointer-events: auto; }
     width: calc(var(--ph, 1) * 100%);
     height: calc(var(--pw, 1) * 100%);
 }
+/* (hidden rather than with no shadow, which would fade in on every photo
+   that loads as you scroll) */
 :root:not([data-skin]) .grid-item.thumb-loading > img {
-    box-shadow: none;
+    visibility: hidden;
 }
 
 :root:not([data-skin]) .grid-item:hover {
