@@ -1659,11 +1659,19 @@ const PHOTO_SCENES = fs.readFileSync(path.join(__dirname, 'scenes.js'), 'utf8');
             // The eye, the thumbnail and the name on one line
             out.line = Math.max(...rows().map(l => { const at = [l.querySelector('.paint-eye svg'), l.querySelector('canvas'), l.querySelector('.paint-layer-name')].map(mid); return Math.max(...at) - Math.min(...at); }));
             out.one = rows().filter(l => getComputedStyle(l).backgroundColor !== 'rgba(0, 0, 0, 0)').length;
-            out.round = [...document.querySelectorAll('.paint-swatch, #paint-palette button')].every(b => getComputedStyle(b).borderRadius === '50%' && Math.abs(box(b).width - box(b).height) < 1);
+            const round = () => [...document.querySelectorAll('.paint-swatch, #paint-palette button')].every(b => getComputedStyle(b).borderRadius === '50%' && Math.abs(box(b).width - box(b).height) < 1);
+            out.round = round();
+            // ...with a wider system font too (Linux)
+            const wide = document.createElement('style');
+            wide.textContent = '.paint-colors .btn { font-family: "DejaVu Sans", Verdana, sans-serif !important; font-size: 13px !important; }';
+            document.head.append(wide);
+            out.roundWide = round();
+            const row = document.querySelector('.paint-colors');
+            out.fits = row.scrollWidth <= row.clientWidth;
             return out;
         });
         check('a layer is one line, the one you\'re on the only one filled in', r.rows.length >= 3 && r.rows.every(h => h === 38) && r.line <= 1.5 && r.one === 1, JSON.stringify(r));
-        check('as wide as Adjust\'s, its colors round', r.width === 280 && r.round, JSON.stringify(r));
+        check('as wide as Adjust\'s, its colors round', r.width === 280 && r.round && r.roundWide && r.fits, JSON.stringify(r));
         check('Paint\'s panel: no JS errors', issues.errors.length === 0, issues.errors.join('; '));
         await page.close();
     }

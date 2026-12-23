@@ -15745,6 +15745,11 @@ body[data-view="single"] .interface:has(#thumbnail-strip:not(.hidden)) .notes-pa
 :root:not([data-skin]) .paint-swatch {
     border-color: color-mix(in srgb, var(--text-1) 20%, transparent);
     border-radius: 50%;
+    flex: none;
+}
+/* (with a wider system font, the words' space gives, not the circles) */
+:root:not([data-skin]) .paint-colors .btn {
+    min-width: 0;
 }
 :root:not([data-skin]) .paint-swatch.paint-bg {
     margin-left: -18px;
