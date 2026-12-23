@@ -12621,7 +12621,7 @@ body.touring .controls.idle button { pointer-events: auto; }
    middle scrolls under them ---- */
 :root:not([data-skin]) .dialog {
     border-color: var(--border-subtle);
-    border-radius: var(--r-xl);
+    border-radius: 20px;
 }
 
 :root:not([data-skin]) .dialog-head {
@@ -12678,9 +12678,6 @@ body.touring .controls.idle button { pointer-events: auto; }
     backdrop-filter: var(--menu-filter);
     -webkit-backdrop-filter: var(--menu-filter);
 }
-:root[data-density="compact"]:not([data-skin]) :is(#context-menu, .ctx-fly) {
-    --menu-row: 38px;
-}
 
 :root:not([data-skin]) :is(#context-menu, .ctx-fly) button {
     min-height: var(--menu-row);
@@ -12689,9 +12686,6 @@ body.touring .controls.idle button { pointer-events: auto; }
     border-radius: 18px;
     font-size: 15px;
     letter-spacing: -0.01em;
-}
-:root[data-density="compact"]:not([data-skin]) :is(#context-menu, .ctx-fly) button {
-    font-size: 14px;
 }
 
 /* The picture, and the space for one on a row without */
@@ -12734,6 +12728,61 @@ body.touring .controls.idle button { pointer-events: auto; }
 
 :root:not([data-skin]) :is(#context-menu, .ctx-fly) .ctx-heading {
     padding: 8px 14px 4px;
+}
+
+/* Compact: menus as tight as the pills they open beside. (On a touch
+   screen a row stays a finger's height, as in Comfortable) */
+@media not all and (pointer: coarse) {
+    :root[data-density="compact"]:not([data-skin]) :is(#context-menu, .ctx-fly) {
+        --menu-row: 30px;
+        min-width: 232px;
+        padding: 6px;
+        border-radius: 20px;
+    }
+    :root[data-density="compact"]:not([data-skin]) .ctx-fly {
+        min-width: 180px;
+    }
+    :root[data-density="compact"]:not([data-skin]) :is(#context-menu, .ctx-fly) button {
+        gap: 10px;
+        padding: 0 11px;
+        border-radius: 14px;
+        font-size: 13px;
+    }
+    :root[data-density="compact"]:not([data-skin]) :is(#context-menu, .ctx-fly) .ctx-ico {
+        width: 17px;
+        height: 17px;
+    }
+    /* (the tick is where the picture goes, the words under the others') */
+    :root[data-density="compact"]:not([data-skin]) :is(#context-menu, .ctx-fly) button[aria-checked] {
+        padding-left: 36px;
+    }
+    :root[data-density="compact"]:not([data-skin]) :is(#context-menu, .ctx-fly) button[aria-checked="true"]::before {
+        left: 14px;
+    }
+    :root[data-density="compact"]:not([data-skin]) :is(#context-menu, .ctx-fly) button.ctx-noted {
+        padding-block: 5px;
+    }
+    :root[data-density="compact"]:not([data-skin]) :is(#context-menu, .ctx-fly) .ctx-divider {
+        margin: 5px 11px;
+    }
+    :root[data-density="compact"]:not([data-skin]) :is(#context-menu, .ctx-fly) .ctx-heading {
+        padding: 6px 11px 3px;
+    }
+    /* The flags' row: spread evenly over the menu's width */
+    :root[data-density="compact"]:not([data-skin]) #context-menu .ctx-flags {
+        justify-content: space-between;
+        gap: 0;
+    }
+    :root[data-density="compact"]:not([data-skin]) #context-menu .ctx-flag {
+        width: 26px;
+        min-height: 26px;
+        padding: 0;
+        border-radius: 50%;
+    }
+    /* Export's list: seven lines at a glance */
+    :root[data-density="compact"]:not([data-skin]) .ex-sec-head {
+        padding-block: 7px;
+    }
 }
 
 /* A row with a menu of its own (Turn and flip): an arrow at its right,
@@ -15386,6 +15435,16 @@ body[data-view="single"] .interface:has(#thumbnail-strip:not(.hidden)) .notes-pa
     padding: 0;
     border: 0;
     background: none;
+}
+
+/* Names in Export in the interface's own font, a little stronger */
+:root:not([data-skin]) .ex-eg code {
+    color: var(--text-1);
+    font: inherit;
+}
+/* Words that act as buttons are blue, so they read as something to press */
+:root:not([data-skin]) .ex-top > .btn.ghost {
+    color: var(--accent-text);
 }
 
 /* Words that act as buttons line up with the edges round them */

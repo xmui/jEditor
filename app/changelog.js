@@ -19,6 +19,7 @@ const CHANGELOG = [
         // { big } a big upgrade, { polish } polish or a fix
         version: '2.1.0', date: '2026-12-15',
         items: [
+            { polish: 'Menus are as compact as the pills they open beside, so a long one fits a small window, and Export\'s list is tighter too. Comfortable (Settings → Appearance → Density) and touch screens keep the taller rows.' },
             { polish: 'Richer glass: more of the photo\'s own color glows through the pills and the menus, with a softer edge and light from above. The words on it read as well as before, and Settings → Glass still makes it clearer, frostier or solid.' },
             { polish: 'Photos in the grid look like prints: softly rounded and lifted off the page, closer together and larger, and one rises a little under the pointer. The ring, the tick and the flags are on the photo itself, not in the corners of the square round it.' },
             { polish: 'The sidebar floats: a round-cornered panel a little in from the window\'s edges, to match the pills and Adjust\'s and Paint\'s panels. Everything in it is where it was, and it still drags wider or narrower from its edge.' },

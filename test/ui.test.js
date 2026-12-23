@@ -1563,6 +1563,29 @@ const PHOTO_SCENES = fs.readFileSync(path.join(__dirname, 'scenes.js'), 'utf8');
 
     // The ring, the tick, the flags and the shadow sit on the photo, not on
     // the corners of the square round it (script.js: fitTile)
+    console.log('menus: compact ones are as tight as the pills');
+    {
+        const { page, issues } = await newPage(browser, `${baseUrl}/index.html`);
+        const r = await page.evaluate(async () => {
+            const say = (density) => {
+                app.uiPrefs.density = density;
+                app.applyAppearance();
+                app.openContextMenu([['Crop and straighten', () => {}], ['Ticked', () => {}, false, true], ['Not ticked', () => {}, false, false]], 200, 120);
+                document.getElementById('context-menu').style.animation = 'none';
+                const rows = [...document.querySelectorAll('#context-menu > button')];
+                const words = rows.map(b => { const w = document.createTreeWalker(b, NodeFilter.SHOW_TEXT); const g = document.createRange(); g.selectNodeContents(w.nextNode()); return Math.round(g.getBoundingClientRect().left); });
+                const out = { heights: rows.map(b => Math.round(b.getBoundingClientRect().height)), spread: Math.max(...words) - Math.min(...words) };
+                app.closeContextMenu();
+                return out;
+            };
+            return { compact: say('compact'), comfortable: say('comfortable') };
+        });
+        check('a row is 30 px in Compact, 44 in Comfortable', r.compact.heights.every(h => h === 30) && r.comfortable.heights.every(h => h === 44), JSON.stringify(r));
+        check('... with a ticked row\'s words under the others\'', r.compact.spread <= 3 && r.comfortable.spread <= 3, JSON.stringify(r));
+        check('menus: no JS errors', issues.errors.length === 0, issues.errors.join('; '));
+        await page.close();
+    }
+
     console.log('grid: what marks a photo is on the photo itself');
     {
         const { page, issues } = await newPage(browser, `${baseUrl}/index.html`);
