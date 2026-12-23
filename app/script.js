@@ -3919,7 +3919,7 @@ const app = {
             img.style.height = '100%';
             img.style.objectFit = 'cover';
             img.style.pointerEvents = 'none'; // let click pass to div
-            img.style.transition = 'transform 0.15s ease'; // snappy rotation previews
+            img.style.transition = 'transform var(--dur-fast) var(--ease-out)'; // snappy rotation previews
             div.appendChild(img);
             if (force || !file.thumbnailUrl) this.showThumbSpinner(div, img);
 

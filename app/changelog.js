@@ -19,6 +19,7 @@ const CHANGELOG = [
         // { big } a big upgrade, { polish } polish or a fix
         version: '2.1.0', date: '2026-12-15',
         items: [
+            { polish: 'Quicker and easier to hit: everything that moves uses the same short timings, Adjust\'s highlight glides to the part you choose, and small controls (the sidebar\'s arrows, eject, the sliders) take a click a little past their edges.' },
             { polish: 'Paint\'s panel matches Adjust\'s: layers are plain rows with the one you\'re on in soft blue, the colors are round, and more layers fit.' },
             { polish: 'Adjust\'s panel is calmer and fits more: its four parts are one switch, the sliders sit closer together, and Look and the quick fixes are soft pills. The levels\' end handles show whole, a color wheel\'s lightness slider sits under its own wheel, and the curve is redrawn when you go from light to dark.' },
             { polish: 'The film strip is slimmer and shows every photo whole, at its own shape, close together on the photo\'s own background, so the photo above it is bigger. Drag its edge for a taller one, and double-click the edge for its usual height.' },

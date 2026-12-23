@@ -1668,6 +1668,46 @@ const PHOTO_SCENES = fs.readFileSync(path.join(__dirname, 'scenes.js'), 'utf8');
         await page.close();
     }
 
+    console.log('one set of timings, and nothing small to hit');
+    {
+        // Every quick move in style.css is one of tokens.css's three times
+        // (what's left: loops, the guide's little films, the wheel's own zoom)
+        const css = fs.readFileSync(path.join(ROOT, 'app', 'style.css'), 'utf8');
+        const loose = css.split('\n').filter(l => /^\s*transition:/.test(l) && /\d(ms|s)\b/.test(l.replace(/opacity 0\.05s ease|visibility 0s|var\([^)]*\)/g, '')) && !/0\.08s|0\.6s|380ms/.test(l));
+        check('transitions take their time from tokens.css', loose.length === 0, loose.map(l => l.trim()).join(' | '));
+        const { page, issues } = await newPage(browser, `${baseUrl}/index.html`);
+        await page.setViewportSize({ width: 1400, height: 900 });
+        const r = await page.evaluate(async () => {
+            const wait = (ms) => new Promise(res => setTimeout(res, ms));
+            document.getElementById('main-interface').classList.remove('hidden');
+            app.files = [makeFakeFile('a.jpg', await makeRealJpeg(600, 400), 'image/jpeg')];
+            app.renderThumbnails();
+            app.openSingle(app.files[0]);
+            await wait(300);
+            await app.enterAdjust();
+            for (let i = 0; i < 100 && !Adjust.ready; i++) await wait(30);
+            await wait(200);
+            const box = (e) => e.getBoundingClientRect(), out = {};
+            // How far up and down from its middle a click still gets it
+            const reach = (e) => { const b = box(e), x = b.left + b.width / 2, y = b.top + b.height / 2; let n = 0; for (const s of [-1, 1]) for (let d = 0; d < 20 && e.contains(document.elementFromPoint(x, y + s * d)); d += 0.5) n += 0.5; return n; };
+            out.modes = [...document.querySelectorAll('.mode-row.float .mode-seg > button, #mode-seg > button')].filter(b => box(b).width).map(reach);
+            out.slider = reach(document.querySelector('#adj-light .adj-range'));
+            // The highlight: under the part you're in, and glides to the next
+            const tabs = document.getElementById('adj-panes'), hl = tabs.querySelector('.seg-glide');
+            const off = () => { const on = box(tabs.querySelector('[aria-selected="true"]')), h = box(hl); return Math.abs(h.left - on.left) + Math.abs(h.width - on.width); };
+            out.first = off();
+            tabs.querySelector('[data-pane="heal"]').click();
+            await wait(400);
+            out.next = off();
+            out.times = getComputedStyle(hl).transitionDuration;
+            return out;
+        });
+        check('small controls take a click 24 px tall', r.modes.length === 3 && r.modes.every(n => n >= 23.5) && r.slider >= 23.5, JSON.stringify(r));
+        check('Adjust\'s highlight is under the part you\'re in, and glides to the next', r.first < 1.5 && r.next < 1.5 && /0\.18s/.test(r.times), JSON.stringify(r));
+        check('timings: no JS errors', issues.errors.length === 0, issues.errors.join('; '));
+        await page.close();
+    }
+
     console.log('the film strip shows whole photos at their own shapes');
     {
         const { page, issues } = await newPage(browser, `${baseUrl}/index.html`);

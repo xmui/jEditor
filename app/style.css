@@ -1128,7 +1128,7 @@ header:has(.header-controls.expanded) {
 
 /* Double-click zoom: a smoother move than the wheel's quick steps */
 #current-image.zoom-animate {
-    transition: transform 0.24s var(--ease-out), opacity 0.05s ease;
+    transition: transform var(--dur-base) var(--ease-out), opacity 0.05s ease;
 }
 
 /* Brief zoom readout */
@@ -1181,7 +1181,7 @@ body.slideshow #zoom-level {
 
 /* Between photos: a short fade through black */
 body.slideshow #current-image {
-    transition: opacity 200ms var(--ease-out);
+    transition: opacity var(--dur-base) var(--ease-out);
 }
 
 body.slideshow #current-image.slide-out {
@@ -1411,7 +1411,7 @@ body.slideshow #image-container:has(.slide-ctl.show) {
     object-fit: cover;
     pointer-events: none;
     /* Snappy rotation previews */
-    transition: transform 0.15s ease;
+    transition: transform var(--dur-fast) var(--ease-out);
 }
 
 .thumb-contain .thumb-item img,
@@ -8207,7 +8207,7 @@ body:has(#loading-indicator:not(.hidden)) #toast-stack {
     max-width: 100%;
     max-height: 100%;
     object-fit: contain;
-    transition: transform 0.15s ease, opacity 0.15s ease;
+    transition: transform var(--dur-fast) var(--ease-out), opacity var(--dur-fast) var(--ease-out);
 }
 
 .dupe-card.marked .dupe-frame img {
@@ -8642,7 +8642,7 @@ html.backdrop .drop-zone:not(.hidden) ~ .interface {
     font: var(--fw-semibold) var(--fs-body) var(--font-ui);
     text-align: left;
     cursor: pointer;
-    transition: transform 160ms var(--ease-out), box-shadow 160ms var(--ease-out);
+    transition: transform var(--dur-base) var(--ease-out), box-shadow var(--dur-base) var(--ease-out);
 }
 
 .home-tile.hidden {
@@ -13088,7 +13088,7 @@ body.touring .controls.idle button { pointer-events: auto; }
 }
 @media (hover: hover) and (prefers-reduced-motion: no-preference) {
     :root:not([data-skin]):not([data-motion="off"]) .grid-item > img {
-        transition: transform 0.15s ease, scale var(--dur-base) var(--ease-out), box-shadow var(--dur-base) var(--ease-out);
+        transition: transform var(--dur-fast) var(--ease-out), scale var(--dur-base) var(--ease-out), box-shadow var(--dur-base) var(--ease-out);
     }
     :root:not([data-skin]):not([data-motion="off"]) body:not(.dragging-photos) .grid-item:not(.thumb-loading, .renaming):hover > img {
         scale: 1.04;
@@ -15819,4 +15819,57 @@ body[data-view="single"] .interface:has(#thumbnail-strip:not(.hidden)) .notes-pa
     :root:not([data-skin])[data-density="compact"] .paint-tools {
         padding: 3px;
     }
+}
+
+/* ==========================================================================
+   Quick, and easy to hit (jEditor's own look). Everything that moves takes
+   its time from the same three (tokens.css: --dur-…), which Reduce motion
+   and Settings → Animations turn off. What's small to look at isn't small
+   to click: its area reaches past it, into the room round it
+   ========================================================================== */
+
+@media (prefers-reduced-motion: no-preference) {
+    /* Adjust's four parts: the highlight glides to the one chosen, as the
+       modes' does (motion.js) */
+    :root:not([data-skin]):not([data-motion="off"]) :is(.adj-pane-tabs, .adj-pane-tabs > button) {
+        position: relative;
+    }
+    :root:not([data-skin]):not([data-motion="off"]) .adj-pane-tabs.glides > .seg-glide {
+        transition: left var(--dur-base) var(--ease-out), width var(--dur-base) var(--ease-out);
+    }
+    :root:not([data-skin]):not([data-motion="off"]) .adj-pane-tabs > button:is([aria-selected="true"], [aria-selected="true"]:hover) {
+        background: transparent;
+        box-shadow: none;
+    }
+    /* What's pressed gives a little, everywhere */
+    :root:not([data-skin]):not([data-motion="off"]) :is(.adj-tool, .paint-tool):active {
+        scale: 0.94;
+    }
+}
+
+/* Click areas, 24 px at least */
+:root:not([data-skin]) :is(.mode-seg > button, .folder-bar .seg > button, .sb-sec-btn, .sb-eject, .fr-caret) {
+    position: relative;
+}
+:root:not([data-skin]) :is(.mode-seg > button, .folder-bar .seg > button, .sb-card-more, .sb-sec-btn, .sb-eject, .fr-caret)::after {
+    content: "";
+    position: absolute;
+    inset: -3px 0;
+}
+:root:not([data-skin]) .fr-caret::after {
+    inset: -5px -6px;
+}
+:root:not([data-skin]) .sb-card-more::after {
+    inset: -3px;
+}
+:root:not([data-skin]) .sb-eject::after {
+    inset: -4px;
+}
+/* A slider: grabbed a little over or under its line too */
+:where(:root:not([data-skin])) input[type="range"] {
+    height: 24px;
+    margin-block: -4px;
+}
+:root:not([data-skin]) .adj-range {
+    height: 24px;
 }
