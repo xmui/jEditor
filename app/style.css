@@ -11466,7 +11466,7 @@ body[data-view="single"]:has(#main-interface.rail-open:not(.hidden)) :is(#toast-
 
 :root:not([data-skin]) .mode-row.float .mode-seg > button.on,
 :root:not([data-skin]) .mode-row.float .mode-seg .seg-glide {
-    background: var(--tb-pressed);
+    background: var(--seg-active);
     box-shadow: 0 0 0 0.5px rgb(0 0 0 / 0.08), 0 1px 3px rgb(0 0 0 / 0.18);
 }
 

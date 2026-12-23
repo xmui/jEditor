@@ -2215,6 +2215,8 @@ const Adjust = {
     CH_COLORS: { r: '#ff5b5b', g: '#4cd964', b: '#4c8dff' },
 
     // Red, green and blue over each other (where they meet: grey), or one
+    // (softly on dark: adding them up made it solid white, the brightest
+    // thing on the panel)
     drawHistogram() {
         const cv = this.el('adj-hist');
         if (!cv || !this.hist) return;
@@ -2225,9 +2227,9 @@ const Adjust = {
         let peak = 1;
         for (const c of chans) for (let i = 2; i < 254; i++) peak = Math.max(peak, H[c][i]);
         const light = document.documentElement.dataset.theme === 'light';
-        ctx.globalCompositeOperation = light ? 'multiply' : 'lighter';
+        ctx.globalCompositeOperation = light ? 'multiply' : 'screen';
         for (const c of chans) {
-            ctx.fillStyle = this.CH_COLORS[c] + (chans.length > 1 ? 'a0' : 'd0');
+            ctx.fillStyle = this.CH_COLORS[c] + (chans.length > 1 ? (light ? 'a0' : '80') : 'd0');
             ctx.beginPath();
             ctx.moveTo(0, h);
             for (let i = 0; i < 256; i++) {
