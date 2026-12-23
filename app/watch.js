@@ -550,6 +550,7 @@ const Watch = {
             app.currentFile = app.viewFiles()[0] || app.files[0];
             app.renderThumbnails();
             app.renderGrid();
+            if (app.currentFile) app.setCurrent(app.currentFile);
             app.setView(app.viewMode);
         } else if (dirsChanged || app.gridRendering) {
             app.sortFiles(false);

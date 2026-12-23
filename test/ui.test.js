@@ -2765,6 +2765,41 @@ const PHOTO_SCENES = fs.readFileSync(path.join(__dirname, 'scenes.js'), 'utf8');
         await page.close();
     }
 
+    // The top bar names the photo you're on and where it is, whatever way
+    // you got to it in the grid (it kept the last one, or the page's own
+    // "filename.jpg 1 / 50")
+    console.log('grid: the top bar shows the current photo');
+    {
+        const { page, issues } = await newPage(browser, `${baseUrl}/index.html`);
+        const r = await page.evaluate(async () => {
+            const out = {};
+            const sleep = (ms) => new Promise(res => setTimeout(res, ms));
+            const until = async (f) => { for (let i = 0; i < 100 && !f(); i++) await sleep(20); };
+            const root = makeDir('Order'), sub = makeDir('Smith');
+            const put = async (d, n) => { const h = makeHandle(n, await makeRealJpeg(90, 60, { color: 'teal' }), 'image/jpeg'); d._files.set(n, h); };
+            for (const n of ['a1.jpg', 'a2.jpg', 'a3.jpg']) await put(root, n);
+            for (const n of ['s1.jpg', 's2.jpg']) await put(sub, n);
+            root._dirs.set('Smith', sub);
+            root.values = async function* () { yield* root._files.values(); yield* root._dirs.values(); };
+            sub.values = async function* () { yield* sub._files.values(); };
+            const bar = () => `${document.getElementById('file-name-text').textContent} ${document.getElementById('file-count').textContent}`;
+            await app.openDirectory(root, { scope: 'Smith' });
+            await until(() => app.viewMode === 'grid' && !app.isLoading);
+            out.atFolder = bar();
+            Folders.setScope('');
+            app.contextItemsFor(app.files.find(f => f.name === 'a2.jpg')._gridEl, false);
+            out.rightClicked = bar();
+            app.removeFilesFromApp([app.currentFile]);
+            out.nextAfterDelete = bar();
+            return out;
+        });
+        check('opened at one of its folders, the top bar has that folder\'s first photo', r.atFolder === 's1.jpg 1 / 2', JSON.stringify(r));
+        check('a photo right-clicked in the grid is the one in the top bar', r.rightClicked === 'a2.jpg 2 / 3', JSON.stringify(r));
+        check('the current photo deleted in the grid: the top bar has the next one', r.nextAfterDelete === 'a3.jpg 2 / 2', JSON.stringify(r));
+        check('no page errors', issues.errors.length === 0, issues.errors.join(' | '));
+        await page.close();
+    }
+
     console.log('viewer: open, instant navigation, grid, read-only');
     {
         const { page, issues } = await newPage(browser, `${baseUrl}/index.html`);

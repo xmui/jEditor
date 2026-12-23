@@ -2219,6 +2219,7 @@ const app = {
                     if (!Folders.inView(this.currentFile)) Folders.scope = null;
                     this.renderThumbnails();
                     this.renderGrid();
+                    this.setCurrent(this.currentFile); // the top bar too: only the viewer sets it by itself
                 }
                 this.setView(this.viewMode);
 
@@ -8311,7 +8312,7 @@ const app = {
             if (this.viewMode === 'single') {
                 this.loadFile(next);
             } else {
-                this.currentFile = next;
+                this.setCurrent(next); // (its name in the top bar, not the one gone)
                 if (selectionGone) this.selection.add(next);
             }
         }
@@ -9369,7 +9370,7 @@ const app = {
         if (tile) {
             const file = tile._file;
             if (!this.selection.has(file)) {
-                this.currentFile = file;
+                this.setCurrent(file);
                 this.selection = new Set([file]);
                 this.updateSelectionUI();
             }
