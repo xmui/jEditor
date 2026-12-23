@@ -1092,7 +1092,7 @@ const PROJECT = `
     if (wanted('scrollbars')) {
         console.log('scroll bars stay inside a pane\'s round corners (style.css: --sb-end, --sb-pad)');
         const { page, issues } = await open();
-        await page.setViewportSize({ width: 1280, height: 520 }); // (short, so the panels scroll)
+        await page.setViewportSize({ width: 1280, height: 420 }); // (short, so the panels scroll)
         const r = await page.evaluate(async () => {
             let step = 'start';
             const bad = [], seen = new Set();
