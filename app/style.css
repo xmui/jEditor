@@ -640,9 +640,9 @@ kbd,
     justify-content: center;
     flex: none;
     gap: 6px;
-    height: calc(var(--ctl-lg) - 8px);
-    min-width: calc(var(--ctl-lg) - 8px);
-    padding: 0 calc((var(--ctl-lg) - 8px - var(--icon-md)) / 2);
+    height: var(--pill-btn);
+    min-width: var(--pill-btn);
+    padding: 0 calc((var(--pill-btn) - var(--icon-md)) / 2);
     border: none;
     border-radius: var(--r-pill);
     background: transparent;
@@ -748,12 +748,12 @@ header {
 .interface[data-fit~="sort-icon"] .sort-control .i {
     display: block;
     position: absolute;
-    left: calc(var(--sp-1) + (var(--ctl-lg) - 8px - var(--icon-sm)) / 2);
+    left: calc(var(--sp-1) + (var(--pill-btn) - var(--icon-sm)) / 2);
     pointer-events: none;
 }
 
 .interface[data-fit~="sort-icon"] .sort-control select {
-    width: calc(var(--ctl-lg) - 8px);
+    width: var(--pill-btn);
     padding: 0;
     background-image: none;
     color: transparent;
@@ -793,7 +793,7 @@ body[data-view="grid"] .interface[data-fit~="name-off"] .file-info {
 }
 
 .interface[data-fit~="sel-icons"] .selection-bar .tb-btn.labelled {
-    padding: 0 calc((var(--ctl-lg) - 8px - var(--icon-md)) / 2);
+    padding: 0 calc((var(--pill-btn) - var(--icon-md)) / 2);
 }
 
 .interface[data-fit~="sel-tight"] .selection-bar .tb-sep {
@@ -826,7 +826,7 @@ body[data-view="grid"] .interface[data-fit~="name-off"] .file-info {
     align-items: center;
     gap: 6px;
     min-width: 0;
-    height: calc(var(--ctl-lg) - 8px);
+    height: var(--pill-btn);
     padding: 0 var(--sp-3);
     border: none;
     border-radius: var(--r-pill);
@@ -1003,7 +1003,7 @@ body[data-view="grid"] #main-interface :is(#thumbnail-strip, #strip-resize) {
 }
 
 .sort-control select {
-    height: calc(var(--ctl-lg) - 8px);
+    height: var(--pill-btn);
     padding-left: var(--sp-2);
     border: none;
     border-radius: var(--r-pill);
@@ -1128,7 +1128,7 @@ header:has(.header-controls.expanded) {
 
 /* Double-click zoom: a smoother move than the wheel's quick steps */
 #current-image.zoom-animate {
-    transition: transform 0.24s var(--ease-out), opacity 0.05s ease;
+    transition: transform var(--dur-base) var(--ease-out), opacity 0.05s ease;
 }
 
 /* Brief zoom readout */
@@ -1181,7 +1181,7 @@ body.slideshow #zoom-level {
 
 /* Between photos: a short fade through black */
 body.slideshow #current-image {
-    transition: opacity 200ms var(--ease-out);
+    transition: opacity var(--dur-base) var(--ease-out);
 }
 
 body.slideshow #current-image.slide-out {
@@ -1411,7 +1411,7 @@ body.slideshow #image-container:has(.slide-ctl.show) {
     object-fit: cover;
     pointer-events: none;
     /* Snappy rotation previews */
-    transition: transform 0.15s ease;
+    transition: transform var(--dur-fast) var(--ease-out);
 }
 
 .thumb-contain .thumb-item img,
@@ -1769,6 +1769,10 @@ body.slideshow #image-container:has(.slide-ctl.show) {
    rounding for a switch, below, would square them off) */
 :root:not([data-skin]) .folder-bar .fb-modes.seg {
     border-radius: var(--r-pill);
+    background: none; /* the chip on the glass itself, no tray between them */
+}
+:root:not([data-skin]) .folder-bar .seg > button.active {
+    box-shadow: 0 0 0 0.5px rgb(0 0 0 / 0.06), 0 1px 4px rgb(0 0 0 / 0.22);
 }
 
 :root:not([data-skin]) .folder-bar .seg > button {
@@ -1804,7 +1808,7 @@ body.slideshow #image-container:has(.slide-ctl.show) {
     flex-shrink: 1;
     min-width: 0;
     max-width: 220px;
-    height: calc(var(--ctl-lg) - 8px);
+    height: var(--pill-btn);
     padding: 0 10px;
     border: 1px solid transparent;
     border-radius: var(--r-pill);
@@ -2676,7 +2680,7 @@ body.slideshow #image-container:has(.slide-ctl.show) {
 }
 .menu-bar.hidden { display: none; }
 .menu-bar-item {
-    height: calc(var(--ctl-lg) - 8px);
+    height: var(--pill-btn);
     padding: 0 12px;
     border: 0;
     border-radius: var(--r-pill);
@@ -6297,7 +6301,7 @@ body:has(#loading-indicator:not(.hidden)) #toast-stack {
 }
 
 .adj-panel {
-    width: min(var(--side-adjust, 300px), 45vw);
+    width: min(var(--side-adjust, var(--pane-w, 300px)), 45vw);
     flex: none;
     overflow-y: auto;
     overscroll-behavior: contain;
@@ -7903,7 +7907,7 @@ body:has(#loading-indicator:not(.hidden)) #toast-stack {
 .mode-float.over-mode {
     top: 8px;
     left: var(--gutter);
-    height: calc(var(--ctl-lg) - 8px);
+    height: var(--pill-btn);
     z-index: calc(var(--z-mode) + 1);
     zoom: 1;
 }
@@ -8203,7 +8207,7 @@ body:has(#loading-indicator:not(.hidden)) #toast-stack {
     max-width: 100%;
     max-height: 100%;
     object-fit: contain;
-    transition: transform 0.15s ease, opacity 0.15s ease;
+    transition: transform var(--dur-fast) var(--ease-out), opacity var(--dur-fast) var(--ease-out);
 }
 
 .dupe-card.marked .dupe-frame img {
@@ -8638,7 +8642,7 @@ html.backdrop .drop-zone:not(.hidden) ~ .interface {
     font: var(--fw-semibold) var(--fs-body) var(--font-ui);
     text-align: left;
     cursor: pointer;
-    transition: transform 160ms var(--ease-out), box-shadow 160ms var(--ease-out);
+    transition: transform var(--dur-base) var(--ease-out), box-shadow var(--dur-base) var(--ease-out);
 }
 
 .home-tile.hidden {
@@ -11105,10 +11109,10 @@ body.sb-drop.drag-over #main-interface:not(.hidden)::after {
 }
 /* The clearer the glass (Settings → Glass strength), the bolder its icons */
 :root:not([data-skin]) :is(.toolbar, .file-info, .mode-file, .mode-head-acts, .mode-row, .adj-zoom, .crop-zoom, .adj-panel, .paint-panel, .paint-tools, .paint-options, .paint-zoom, .picked-bar, .task-pill, .toast, .sb-picker, .popover) .i {
-    stroke-width: calc(1.75 + 0.5 * var(--glass-u));
+    stroke-width: calc(1.6 + 0.3 * var(--glass-u));
 }
 :root:not([data-skin]) :is(.toolbar, .file-info, .mode-file, .mode-head-acts, .mode-row, .adj-zoom, .crop-zoom, .adj-panel, .paint-panel, .paint-tools, .paint-options, .paint-zoom, .picked-bar, .task-pill, .toast, .sb-picker, .popover) .i.sm {
-    stroke-width: calc(2 + 0.5 * var(--glass-u));
+    stroke-width: calc(1.8 + 0.3 * var(--glass-u));
 }
 /* The accent's own buttons (Done, the tool in hand) are solid: no scrim */
 :root:not([data-skin]) :is(.toolbar, .file-info, .mode-file, .mode-head-acts, .mode-row, .adj-zoom, .crop-zoom, .adj-panel, .paint-panel, .paint-tools, .paint-options, .paint-zoom, .picked-bar, .task-pill, .toast, .sb-picker, .popover) :is(.btn.primary, .paint-tool[aria-pressed="true"]) {
@@ -11145,32 +11149,50 @@ body.sb-drop.drag-over #main-interface:not(.hidden)::after {
    ========================================================================== */
 
 :root:not([data-skin]) {
-    --rail-w: 232px;
+    --rail-w: 240px;
+    --rail-in: 8px; /* the card, in from the window's edges */
+    --rail-r: 18px; /* its corners: round the switch in its top one */
     /* What's beside it starts this far in: the sidebar, then the gutter */
     --rail-room: calc(var(--rail-now) + var(--gutter));
 }
 
 :root:not([data-skin])[data-density="comfortable"] {
-    --rail-w: 256px;
+    --rail-w: 264px;
 }
 
 :root:not([data-skin]) .folder-rail {
     top: 0;
     left: 0;
     bottom: 0;
-    padding: var(--sp-3) var(--sp-2) var(--sp-2);
+    padding: var(--sp-3) var(--sp-2) calc(var(--rail-in) + var(--sp-2)) calc(var(--rail-in) + var(--sp-1));
     border: 0;
-    border-right: 1px solid var(--sidebar-line);
     border-radius: 0;
-    background: var(--sidebar-bg);
+    background: none;
     box-shadow: none;
     backdrop-filter: none;
     -webkit-backdrop-filter: none;
+    isolation: isolate;
+}
+
+/* The sidebar floats: a round-cornered card a little in from the window's
+   edges. The sidebar's own box is still the full height at the window's
+   edge, so everything beside it, and the Mac's lights, stay where they
+   were; the card is drawn inside it, under what's in it. */
+:root:not([data-skin]) .folder-rail::after {
+    content: "";
+    position: absolute;
+    inset: var(--rail-in) 0 var(--rail-in) var(--rail-in);
+    z-index: -1;
+    border-radius: var(--rail-r);
+    background: var(--sidebar-bg);
+    box-shadow: 0 0 0 0.5px var(--sidebar-line), var(--shadow-2), var(--glass-rim); /* lifted and lit as the pills are */
+    pointer-events: none;
 }
 
 :root:not([data-skin]) .folder-rail > .side-grip {
-    top: 0;
-    bottom: 0;
+    top: calc(var(--rail-in) + var(--rail-r));
+    bottom: calc(var(--rail-in) + var(--rail-r));
+    border-radius: 3px;
 }
 
 /* The pills start beside it, the file pill centred over what's beside it */
@@ -11219,8 +11241,8 @@ body[data-view="single"]:has(#main-interface.rail-open:not(.hidden)) :is(#toast-
     height: calc(var(--ctl-lg) * var(--ui-scale, 1));
     margin: calc(var(--gutter) + var(--mac-drag)) 0 var(--sp-2);
     /* The lights: from max(12px, the gutter), 54px wide, then 4px (the
-       sidebar's own 8px in already) */
-    padding: 0 0 0 calc(max(12px, var(--gutter)) + 50px);
+       sidebar's own padding in already) */
+    padding: 0 0 0 calc(max(12px, var(--gutter)) + 58px - var(--rail-in) - var(--sp-1));
     overflow: hidden;
 }
 
@@ -11243,16 +11265,16 @@ body[data-view="single"]:has(#main-interface.rail-open:not(.hidden)) :is(#toast-
     min-width: 0;
 }
 
-/* They need 214px inside the sidebar (the Mac's is 232px wide). A
+/* They need 212px inside the sidebar (the Mac's is 240px wide). A
    narrower one: Find anything goes first (⌘F), then its own button (⌘B,
    or its edge) */
-@container rail (max-width: 213px) {
+@container rail (max-width: 211px) {
     :root[data-platform="mac"]:not([data-skin]):not(.fullscreen):not(.native-toolbar) #mode-row-find {
         display: none;
     }
 }
 
-@container rail (max-width: 183px) {
+@container rail (max-width: 181px) {
     :root[data-platform="mac"]:not([data-skin]):not(.fullscreen):not(.native-toolbar) #mode-row-side {
         display: none;
     }
@@ -11268,6 +11290,14 @@ body[data-view="single"]:has(#main-interface.rail-open:not(.hidden)) :is(#toast-
 
 :root[data-platform="mac"]:not([data-skin]) {
     --sidebar-bg: color-mix(in srgb, var(--sidebar-solid) 74%, transparent);
+    --rail-in: 6px;
+    --rail-r: 16px;
+}
+
+/* The window's material shows through the card alone: round it, the canvas */
+:root[data-platform="mac"]:not([data-skin]) .folder-rail::after {
+    box-shadow: 0 0 0 24px var(--bg-canvas);
+    clip-path: inset(calc(-1 * var(--rail-in)) 0 calc(-1 * var(--rail-in)) calc(-1 * var(--rail-in)));
 }
 
 :root[data-platform="mac"]:not([data-skin]) .interface.rail-open {
@@ -11336,7 +11366,8 @@ body[data-view="single"]:has(#main-interface.rail-open:not(.hidden)) :is(#toast-
     flex: none;
     height: var(--ctl-lg);
     padding: 0 var(--sp-1);
-    margin: var(--sp-2) 0 var(--sp-2);
+    /* On the pills' line: the gutter, less the sidebar's own padding */
+    margin: calc(var(--gutter) - var(--sp-3)) 0 var(--sp-2);
 }
 
 :root:not([data-skin]) .mode-row.hidden {
@@ -11435,7 +11466,7 @@ body[data-view="single"]:has(#main-interface.rail-open:not(.hidden)) :is(#toast-
 
 :root:not([data-skin]) .mode-row.float .mode-seg > button.on,
 :root:not([data-skin]) .mode-row.float .mode-seg .seg-glide {
-    background: var(--tb-pressed);
+    background: var(--seg-active);
     box-shadow: 0 0 0 0.5px rgb(0 0 0 / 0.08), 0 1px 3px rgb(0 0 0 / 0.18);
 }
 
@@ -11878,16 +11909,15 @@ body[data-view="single"]:has(#main-interface.rail-open:not(.hidden)) :is(#toast-
 
 /* Phones: the sidebar over the grid, with a shadow, as before */
 @media (max-width: 767px) {
-    :root:not([data-skin]) .folder-rail {
+    :root:not([data-skin]) .folder-rail::after {
         box-shadow: var(--shadow-4);
+        clip-path: none;
     }
     /* ...and from under the top row, whose pills keep the window's whole
        width (beside the sidebar there's no room for them: fit.js) and the
        button that closes it */
     :root:not([data-skin]):not([data-platform="mac"]) .folder-rail {
-        top: calc(var(--top-row) + var(--sp-3));
-        border-top: 1px solid var(--sidebar-line);
-        border-top-right-radius: var(--r-lg);
+        top: calc(var(--top-row) + var(--sp-3) - var(--rail-in));
     }
     :root:not([data-skin]) .interface.rail-open .folder-bar {
         left: calc(var(--gutter) / var(--ui-scale, 1));
@@ -12591,7 +12621,7 @@ body.touring .controls.idle button { pointer-events: auto; }
    middle scrolls under them ---- */
 :root:not([data-skin]) .dialog {
     border-color: var(--border-subtle);
-    border-radius: var(--r-xl);
+    border-radius: 20px;
 }
 
 :root:not([data-skin]) .dialog-head {
@@ -12638,17 +12668,15 @@ body.touring .controls.idle button { pointer-events: auto; }
    at the right. tokens.css: --menu-bg, --menu-filter ---- */
 :root:not([data-skin]) :is(#context-menu, .ctx-fly) {
     --menu-row: 44px;
+    --text-2: color-mix(in srgb, var(--text-1) 72%, transparent); /* the quiet words, read over any photo */
     min-width: 248px;
     padding: 8px;
     border: 1px solid var(--glass-border, var(--border-subtle));
     border-radius: 26px;
     background: var(--menu-bg);
-    box-shadow: 0 18px 50px rgb(0 0 0 / 0.22), 0 2px 8px rgb(0 0 0 / 0.08), var(--highlight);
+    box-shadow: 0 20px 54px -8px rgb(0 0 0 / 0.36), 0 2px 8px rgb(0 0 0 / 0.1), var(--glass-rim);
     backdrop-filter: var(--menu-filter);
     -webkit-backdrop-filter: var(--menu-filter);
-}
-:root[data-density="compact"]:not([data-skin]) :is(#context-menu, .ctx-fly) {
-    --menu-row: 38px;
 }
 
 :root:not([data-skin]) :is(#context-menu, .ctx-fly) button {
@@ -12658,9 +12686,6 @@ body.touring .controls.idle button { pointer-events: auto; }
     border-radius: 18px;
     font-size: 15px;
     letter-spacing: -0.01em;
-}
-:root[data-density="compact"]:not([data-skin]) :is(#context-menu, .ctx-fly) button {
-    font-size: 14px;
 }
 
 /* The picture, and the space for one on a row without */
@@ -12691,7 +12716,7 @@ body.touring .controls.idle button { pointer-events: auto; }
 :root:not([data-skin]) :is(#context-menu, .ctx-fly) .ctx-key {
     padding-left: 20px;
     font-size: 12px;
-    color: var(--text-3);
+    color: var(--text-2);
     opacity: 0.8;
 }
 
@@ -12703,6 +12728,61 @@ body.touring .controls.idle button { pointer-events: auto; }
 
 :root:not([data-skin]) :is(#context-menu, .ctx-fly) .ctx-heading {
     padding: 8px 14px 4px;
+}
+
+/* Compact: menus as tight as the pills they open beside. (On a touch
+   screen a row stays a finger's height, as in Comfortable) */
+@media not all and (pointer: coarse) {
+    :root[data-density="compact"]:not([data-skin]) :is(#context-menu, .ctx-fly) {
+        --menu-row: 30px;
+        min-width: 232px;
+        padding: 6px;
+        border-radius: 20px;
+    }
+    :root[data-density="compact"]:not([data-skin]) .ctx-fly {
+        min-width: 180px;
+    }
+    :root[data-density="compact"]:not([data-skin]) :is(#context-menu, .ctx-fly) button {
+        gap: 10px;
+        padding: 0 11px;
+        border-radius: 14px;
+        font-size: 13px;
+    }
+    :root[data-density="compact"]:not([data-skin]) :is(#context-menu, .ctx-fly) .ctx-ico {
+        width: 17px;
+        height: 17px;
+    }
+    /* (the tick is where the picture goes, the words under the others') */
+    :root[data-density="compact"]:not([data-skin]) :is(#context-menu, .ctx-fly) button[aria-checked] {
+        padding-left: 36px;
+    }
+    :root[data-density="compact"]:not([data-skin]) :is(#context-menu, .ctx-fly) button[aria-checked="true"]::before {
+        left: 14px;
+    }
+    :root[data-density="compact"]:not([data-skin]) :is(#context-menu, .ctx-fly) button.ctx-noted {
+        padding-block: 5px;
+    }
+    :root[data-density="compact"]:not([data-skin]) :is(#context-menu, .ctx-fly) .ctx-divider {
+        margin: 5px 11px;
+    }
+    :root[data-density="compact"]:not([data-skin]) :is(#context-menu, .ctx-fly) .ctx-heading {
+        padding: 6px 11px 3px;
+    }
+    /* The flags' row: spread evenly over the menu's width */
+    :root[data-density="compact"]:not([data-skin]) #context-menu .ctx-flags {
+        justify-content: space-between;
+        gap: 0;
+    }
+    :root[data-density="compact"]:not([data-skin]) #context-menu .ctx-flag {
+        width: 26px;
+        min-height: 26px;
+        padding: 0;
+        border-radius: 50%;
+    }
+    /* Export's list: seven lines at a glance */
+    :root[data-density="compact"]:not([data-skin]) .ex-sec-head {
+        padding-block: 7px;
+    }
 }
 
 /* A row with a menu of its own (Turn and flip): an arrow at its right,
@@ -12923,54 +13003,180 @@ body.touring .controls.idle button { pointer-events: auto; }
 
 
 /* ==========================================================================
-   The 2.0 refinement: the grid and the viewer (jEditor's own look). Photos
-   lie straight on the canvas, with no plate behind them: a folder of mixed
-   shapes shows the photos' own shapes, not a wall of squares. The plate
-   comes back, faintly, under the pointer. What's chosen is shown one way:
-   a soft accent plate and a ring (the tick is flags.js's). The photo the
-   keys are on, when it isn't chosen, has a quiet ring of its own.
+   The grid (jEditor's own look). Photos whole, in even squares, each lifted
+   off the canvas by a soft shadow, with no plate behind it. What's shown
+   about a photo sits on the photo itself, not on its square: the ring, the
+   tick and the flags. app.fitTile (script.js) says how much of the square
+   the photo fills (--pw and --ph, of 1).
    ========================================================================== */
 
 :root:not([data-skin]) {
     --tile-bg: transparent;
+    --lift-line: rgb(0 0 0 / 0.12);
+    /* (one soft shadow, not two: it's drawn for every photo scrolled past) */
+    --lift: 0 0 0 0.5px var(--lift-line), 0 5px 12px -3px rgb(0 0 0 / 0.34);
+    --lift-up: 0 0 0 0.5px var(--lift-line), 0 4px 8px rgb(0 0 0 / 0.14), 0 18px 34px -8px rgb(0 0 0 / 0.5);
+}
+:root:not([data-skin])[data-theme="dark"] {
+    --lift-line: rgb(255 255 255 / 0.1);
+    --lift: 0 0 0 0.5px var(--lift-line), 0 5px 12px -3px #000;
+    --lift-up: 0 0 0 0.5px rgb(255 255 255 / 0.18), 0 4px 8px rgb(0 0 0 / 0.5), 0 18px 34px -8px #000;
 }
 
-:root:not([data-skin]) .grid-item:not(.folder-tile) img {
-    padding: 5px;
-    border-radius: calc(var(--r-photo) + 5px);
+/* The same gap at every size: one that shrank with the photos had every tile
+   in the folder sized again at each step of the size slider, which ran at
+   half its speed */
+:root:not([data-skin]) .grid-view {
+    gap: 12px;
+    /* (the app keeps your place itself: the browser's own go at it, a frame
+       later, moved the photo you're on by 16px) */
+    overflow-anchor: none;
+}
+
+/* Where the photo's corner is in its square */
+:root:not([data-skin]) .grid-item {
+    --px: calc((1 - var(--pw, 1)) * 50%);
+    --py: calc((1 - var(--ph, 1)) * 50%);
+    border-radius: 0;
+    overflow: visible;
+    /* (nothing clipped, so it could grow past its square: a tile out of
+       sight stood at the last size, and resizing lost your place) */
+    min-width: 0;
+    min-height: 0;
+    /* The shadow and the ring go past the square's edge */
+    overflow-clip-margin: 20px;
+    transition: none;
+}
+/* Squares filled edge to edge (Settings, View menu) */
+:root:not([data-skin]) .grid-view:not(.thumb-contain) .grid-item {
+    --pw: 1 !important;
+    --ph: 1 !important;
+}
+
+:root:not([data-skin]) .grid-item > :is(img, canvas) {
+    position: absolute;
+    inset: 0;
+    margin: auto;
+    width: calc(var(--pw, 1) * 100%);
+    height: calc(var(--ph, 1) * 100%);
+    border-radius: 6px;
     background: transparent;
+    box-shadow: var(--lift);
+}
+/* Turned on its side while the turned one is made */
+:root:not([data-skin]) .grid-item > img.on-side {
+    width: calc(var(--ph, 1) * 100%);
+    height: calc(var(--pw, 1) * 100%);
+}
+/* (hidden rather than with no shadow, which would fade in on every photo
+   that loads as you scroll) */
+:root:not([data-skin]) .grid-item.thumb-loading > img {
+    visibility: hidden;
 }
 
-:root:not([data-skin]) .grid-item:not(.folder-tile):hover {
-    background: var(--bg-hover);
+:root:not([data-skin]) .grid-item:hover {
+    filter: none;
+    box-shadow: none;
+}
+@media (hover: hover) {
+    :root:not([data-skin]) .grid-item:not(.thumb-loading, .renaming):hover {
+        z-index: 3;
+        /* (the deeper shadow goes further than the clip) */
+        content-visibility: visible;
+    }
+    :root:not([data-skin]) .grid-item:not(.thumb-loading, .renaming):hover > img {
+        box-shadow: var(--lift-up);
+    }
+    :root:not([data-skin]) body.dragging-photos .grid-item:hover > img {
+        box-shadow: var(--lift);
+    }
+}
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+    :root:not([data-skin]):not([data-motion="off"]) .grid-item > img {
+        transition: transform var(--dur-fast) var(--ease-out), scale var(--dur-base) var(--ease-out), box-shadow var(--dur-base) var(--ease-out);
+    }
+    :root:not([data-skin]):not([data-motion="off"]) body:not(.dragging-photos) .grid-item:not(.thumb-loading, .renaming):hover > img {
+        scale: 1.04;
+    }
 }
 
-/* Chosen: the ring and the tick, and no plate behind the photo (2.0,
-   audit M2: the photo is never dressed) */
+/* Chosen: a ring round the photo, and the tick on it */
 :root:not([data-skin]) .grid-item.selected {
-    background: transparent;
-    box-shadow: inset 0 0 0 2px var(--accent);
+    box-shadow: none;
 }
-:root:not([data-skin]) .grid-item.selected:hover {
-    background: var(--bg-hover);
+:root:not([data-skin]) .grid-item.selected > img {
+    outline: 2.5px solid var(--accent);
+    outline-offset: 2px;
 }
-
-/* In All photos, the folder's name shows under the pointer (or the
-   keyboard), not on every photo at once */
-:root:not([data-skin]) .grid-item .tile-folder {
-    opacity: 0;
-    transition: opacity var(--dur-fast) var(--ease-out);
-}
-:root:not([data-skin]) .grid-item:is(:hover, :focus-visible, .active) .tile-folder {
-    opacity: 1;
-}
-
+/* The photo the keys are on, when it isn't chosen */
 :root:not([data-skin]) .grid-item.active {
     outline: none;
 }
+:root:not([data-skin]) .grid-item.active:not(.selected) > img {
+    outline: 2px solid var(--text-2);
+    outline-offset: 2px;
+}
+/* (a ring fades with its photo: a rejected one that's chosen fades less) */
+:root:not([data-skin]) .grid-item.rejected.selected > img {
+    opacity: 0.65;
+}
 
-:root:not([data-skin]) .grid-item.active:not(.selected) {
-    box-shadow: inset 0 0 0 1.5px var(--text-3);
+/* What's on the photo, in its corners */
+:root:not([data-skin]) .grid-item.selected::before {
+    top: calc(var(--py) + 6px);
+    left: calc(var(--px) + 6px);
+}
+:root:not([data-skin]) .grid-item > .tile-flags {
+    top: calc(var(--py) + 6px);
+    right: calc(var(--px) + 6px);
+}
+:root:not([data-skin]) .grid-item > .tile-edit {
+    top: calc(var(--py) + 8px);
+    left: calc(var(--px) + 8px);
+}
+:root:not([data-skin]) .grid-item.selected > .tile-edit {
+    top: calc(var(--py) + 12px);
+    left: calc(var(--px) + 34px);
+}
+:root:not([data-skin]) .grid-item > .dupe-tile-keep {
+    bottom: calc(var(--py) + 6px);
+    left: calc(var(--px) + 6px);
+}
+/* In All photos, the folder's name shows under the pointer (or the
+   keyboard), not on every photo at once */
+:root:not([data-skin]) .grid-item > .tile-folder {
+    bottom: calc(var(--py) + 6px);
+    left: calc(var(--px) + 6px);
+    max-width: calc(var(--pw, 1) * 100% - 12px);
+    opacity: 0;
+    transition: opacity var(--dur-fast) var(--ease-out);
+}
+:root:not([data-skin]) .grid-item:is(:hover, :focus-visible, .active) > .tile-folder {
+    opacity: 1;
+}
+
+/* Just arrived: the glow is the photo's */
+:root:not([data-skin]) .grid-item.is-new {
+    animation: none;
+}
+:root:not([data-skin]) .grid-item.is-new > img {
+    animation: new-photo-lift 2.4s ease-out;
+}
+@keyframes new-photo-lift {
+    0%, 30% { box-shadow: 0 0 0 3px var(--accent), 0 0 24px color-mix(in srgb, var(--accent) 55%, transparent); }
+}
+
+/* A folder among them */
+:root:not([data-skin]) .folder-tile {
+    border-radius: 8px;
+    box-shadow: var(--lift);
+}
+:root:not([data-skin]) .folder-tile:hover {
+    filter: none;
+    box-shadow: var(--lift-up);
+}
+:root:not([data-skin]) .folder-tile.drop-target {
+    box-shadow: 0 0 0 3px var(--accent);
 }
 
 :root:not([data-skin]) .thumb-item {
@@ -13019,7 +13225,7 @@ body.touring .controls.idle button { pointer-events: auto; }
     position: absolute;
     top: 0;
     left: 0;
-    right: min(var(--side-adjust, 300px), 45vw);
+    right: min(var(--side-adjust, var(--pane-w, 300px)), 45vw);
     z-index: 3;
 }
 
@@ -13078,7 +13284,7 @@ body.touring .controls.idle button { pointer-events: auto; }
 
 /* Their buttons: the pill's own (.tb-btn's size and round ends) */
 :root:not([data-skin]) .mode-head .mode-head-acts .btn {
-    height: calc(var(--ctl-lg) - 8px);
+    height: var(--pill-btn);
     padding: 0 var(--sp-3);
     border: 0;
     border-radius: var(--r-pill);
@@ -13121,7 +13327,7 @@ body.touring .controls.idle button { pointer-events: auto; }
 }
 
 :root:not([data-skin]) .adj-zoom-btn {
-    height: calc(var(--ctl-lg) - 8px);
+    height: var(--pill-btn);
     padding: 0 var(--sp-3);
     font-size: var(--fs-body);
     font-weight: var(--fw-medium);
@@ -13275,8 +13481,8 @@ body.touring .controls.idle button { pointer-events: auto; }
 }
 
 :root:not([data-skin]) .paint-undo-redo .btn {
-    width: calc(var(--ctl-lg) - 8px);
-    height: calc(var(--ctl-lg) - 8px);
+    width: var(--pill-btn);
+    height: var(--pill-btn);
     padding: 0;
     border: 0;
     border-radius: var(--r-pill);
@@ -13616,7 +13822,7 @@ body.touring .controls.idle button { pointer-events: auto; }
     padding: var(--sp-3) var(--sp-4) var(--sp-4);
 }
 :root:not([data-skin]) .adj-head {
-    right: calc(min(var(--side-adjust, 300px), 45vw) + var(--gutter));
+    right: calc(min(var(--side-adjust, var(--pane-w, 300px)), 45vw) + var(--gutter));
 }
 :root:not([data-skin]) .adj-row {
     grid-template-columns: minmax(64px, 32%) minmax(0, 1fr) 54px;
@@ -14156,7 +14362,7 @@ body.touring .controls.idle button { pointer-events: auto; }
 /* The panel: the layers first, taking the height; the colours under them
    (not 16 swatches leading); as wide as Adjust's to start with */
 :root:not([data-skin]) .paint-panel {
-    width: min(var(--side-paint, var(--side-adjust, 300px)), 45vw);
+    width: min(var(--side-paint, var(--side-adjust, var(--pane-w, 300px))), 45vw);
 }
 
 :root:not([data-skin]) .paint-panel > .paint-layers-sec {
@@ -14348,7 +14554,7 @@ body.touring .controls.idle button { pointer-events: auto; }
         position: absolute;
         top: 0;
         left: 0;
-        right: calc(min(var(--side-paint, var(--side-adjust, 300px)), 45vw) + var(--gutter));
+        right: calc(min(var(--side-paint, var(--side-adjust, var(--pane-w, 300px))), 45vw) + var(--gutter));
         z-index: 3;
     }
 
@@ -14435,7 +14641,7 @@ body.touring .controls.idle button { pointer-events: auto; }
     align-items: center;
     flex: none;
     max-width: 120px;
-    height: calc(var(--ctl-lg) - 8px);
+    height: var(--pill-btn);
     padding: 0 var(--sp-4);
     overflow: hidden;
     border: 0;
@@ -15205,10 +15411,10 @@ body[data-view="single"] .interface:has(#thumbnail-strip:not(.hidden)) .notes-pa
 /* Icons: the same weight in menus, dialogs and the sidebar as on the
    toolbars, which draw theirs bolder on clear glass */
 :root:not([data-skin]) .i {
-    stroke-width: 1.9;
+    stroke-width: 1.8;
 }
 :root:not([data-skin]) .i.sm {
-    stroke-width: 2.1;
+    stroke-width: 2;
 }
 
 /* A dialog's buttons end where what's above them does */
@@ -15234,6 +15440,16 @@ body[data-view="single"] .interface:has(#thumbnail-strip:not(.hidden)) .notes-pa
     padding: 0;
     border: 0;
     background: none;
+}
+
+/* Names in Export in the interface's own font, a little stronger */
+:root:not([data-skin]) .ex-eg code {
+    color: var(--text-1);
+    font: inherit;
+}
+/* Words that act as buttons are blue, so they read as something to press */
+:root:not([data-skin]) .ex-top > .btn.ghost {
+    color: var(--accent-text);
 }
 
 /* Words that act as buttons line up with the edges round them */
@@ -15302,4 +15518,368 @@ body[data-view="single"] .interface:has(#thumbnail-strip:not(.hidden)) .notes-pa
 /* A menu's keys: quiet, and still easy to read */
 :root:not([data-skin]) :is(#context-menu, .ctx-fly) .ctx-key {
     opacity: 1;
+}
+
+/* ==========================================================================
+   Blue for "this one", icons and headings (jEditor's own look). The accent
+   says where you are, everywhere: the mode, the row in the sidebar, a
+   panel's tab, the layer. Words to press are the accent too. Everything
+   else is plain, so the photos have the color.
+   ========================================================================== */
+
+/* The mode you're in */
+:root:not([data-skin]) .mode-row .mode-seg > button.on,
+:root:not([data-skin]) .mode-row .mode-seg > button.on:hover {
+    color: var(--accent-text);
+}
+
+/* (floating over photos on dark glass: paler, to show over a bright one) */
+:root:not([data-skin])[data-theme="dark"] .mode-row.float .mode-seg > button.on,
+:root:not([data-skin])[data-theme="dark"] .mode-row.float .mode-seg > button.on:hover {
+    color: color-mix(in oklab, var(--accent) 38%, #fff);
+}
+
+/* What the grid shows */
+:root:not([data-skin]) .folder-rail .fr-row {
+    border-radius: var(--r-pill);
+}
+:root:not([data-skin]) .folder-rail .fr-row.active {
+    background: var(--accent-soft);
+}
+:root:not([data-skin]) .folder-rail .fr-row.active :is(.fr-icon, .sb-icon) {
+    color: var(--accent-text);
+}
+
+/* The project's name heads the sidebar */
+:root:not([data-skin]) .sb-card-name span {
+    font-size: 15px;
+    letter-spacing: -0.01em;
+}
+
+/* The name first, then its number and the order, quieter by weight */
+:root:not([data-skin]) :is(#file-count, .sort-control select) {
+    font-weight: 450;
+}
+
+/* A panel's headings: the words' own color and size, a little stronger */
+:root:not([data-skin]) :is(.adj-sec > summary > span:first-of-type, .adj-sub, .adj-sub > span, .paint-sec-head > span:first-child) {
+    color: var(--text-1);
+    font-size: 13px;
+    font-weight: var(--fw-semibold);
+}
+
+/* Words to press in a panel */
+:root:not([data-skin]) :is(.adj-sec-acts, .adj-sub-acts, .paint-colors) > .btn.ghost:not(:disabled) {
+    color: var(--accent-text);
+}
+
+/* ==========================================================================
+   The film strip (jEditor's own look): every photo whole, at its own shape,
+   side by side on the photo's own background, as contact prints are. The
+   open one has the ring (script.js: fitStripItem gives --shape, across over
+   down)
+   ========================================================================== */
+
+:root:not([data-skin]) .thumbnails {
+    gap: 7px;
+    background: var(--surround);
+    z-index: calc(var(--z-chrome) - 1); /* (the sidebar's shadow falls on it) */
+}
+:root:not([data-skin]) .thumb-item {
+    --strip-photo: calc(var(--strip-height) - 16px);
+    width: calc(var(--strip-photo) * var(--shape, 1.5));
+    min-width: 0;
+    border-radius: 4px;
+    background: none;
+    opacity: 0.8;
+    contain-intrinsic-size: calc(var(--strip-photo) * var(--shape, 1.5)) var(--strip-photo);
+}
+:root:not([data-skin]) .thumb-item:is(:hover, .active, .sel) {
+    opacity: 1;
+}
+:root:not([data-skin]) .thumb-item.active {
+    outline-offset: 1.5px;
+}
+/* (not here yet: a quiet place for it) */
+:root:not([data-skin]) .thumb-item.thumb-loading {
+    background: var(--tile-bg);
+}
+:root:not([data-skin]) .thumb-contain .thumb-item img {
+    background: none;
+}
+/* Turned with CSS, until it's saved: as long as the item is high */
+:root:not([data-skin]) .thumb-contain .thumb-item img.on-side {
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    width: var(--strip-photo) !important;
+    height: calc(var(--strip-photo) * var(--shape, 1.5)) !important;
+    max-width: none;
+    translate: -50% -50%;
+}
+
+/* ==========================================================================
+   Adjust's panel, calmer (jEditor's own look). Its four parts are one
+   switch, as the modes are; what holds a value sits in a soft well with no
+   line round it; a slider's name is quieter than its number; and in Compact
+   the rows are close enough that the histogram, Light and Presence fit
+   without a scroll
+   ========================================================================== */
+
+/* Edit, Restore, Heal, Masks: a track, and the one you're in raised, blue */
+:root:not([data-skin]) .adj-pane-tabs {
+    gap: 0;
+    padding: 3px;
+    border-radius: var(--r-pill);
+    background: var(--seg-bg);
+}
+:root:not([data-skin]) .adj-tool {
+    border-radius: var(--r-pill);
+}
+:root:not([data-skin]) .adj-tool:is([aria-selected="true"], [aria-selected="true"]:hover) {
+    background: var(--seg-active);
+    color: var(--accent-text);
+    box-shadow: var(--shadow-1);
+}
+
+:root:not([data-skin]) .adj-hist {
+    border-radius: 12px;
+}
+
+/* (whole handles at both ends: adjust.js, levelsPad) */
+:root:not([data-skin]) .adj-levels {
+    width: calc(100% + 16px);
+    margin-inline: -8px;
+}
+
+/* Every switch between a few, the same: the one it's on is raised */
+:root:not([data-skin]) .adj-tab:is([aria-selected="true"], [aria-pressed="true"]) {
+    background: var(--seg-active);
+}
+
+/* Words to press, as in Edit */
+:root:not([data-skin]) .adj-panel .btn.ghost:not(.danger-text, :disabled) {
+    color: var(--accent-text);
+}
+
+/* A wheel's lightness: under it, as wide as it is */
+:root:root:not([data-skin]) .adj-row.adj-wheel-lum {
+    grid-template-columns: minmax(0, 1fr);
+}
+:root:not([data-skin]) .adj-row.adj-wheel-lum > .adj-range {
+    grid-column: 1;
+}
+
+/* A look, an effect: a pill to press, as the buttons over it */
+:root:not([data-skin]) .adj-look-pick {
+    height: var(--ctl-md);
+    padding: 0 var(--sp-2) 0 var(--sp-3);
+    border-color: transparent;
+    border-radius: var(--r-pill);
+    background: var(--seg-bg);
+}
+:root:not([data-skin]) .adj-look-pick:hover {
+    background: var(--bg-pressed);
+}
+:root:not([data-skin]) :is(.adj-panel, .paint-panel) .btn.secondary {
+    border-color: transparent;
+    background: var(--seg-bg);
+}
+:root:not([data-skin]) :is(.adj-panel, .paint-panel) .btn.secondary:hover {
+    background: var(--bg-pressed);
+}
+
+/* The number is what changes: it's the stronger of the two */
+:root:not([data-skin]) .adj-row > .adj-num {
+    color: var(--text-1);
+}
+
+@media not all and (pointer: coarse) {
+    :root:not([data-skin])[data-density="compact"] {
+        --pane-w: 280px;
+    }
+    :root:not([data-skin])[data-density="compact"] .adj-panel {
+        padding: 10px 12px 12px;
+        border-radius: 18px;
+    }
+    :root:not([data-skin])[data-density="compact"] .adj-hist {
+        height: 80px;
+    }
+    :root:not([data-skin])[data-density="compact"] .adj-pane-tabs {
+        padding: 2px;
+    }
+    :root:not([data-skin])[data-density="compact"] .adj-tool {
+        height: 26px;
+    }
+    :root:not([data-skin])[data-density="compact"] .adj-sec {
+        padding: 5px 0;
+    }
+    :root:not([data-skin])[data-density="compact"] .adj-rows {
+        gap: 0;
+    }
+    :root:not([data-skin])[data-density="compact"] .adj-row {
+        grid-template-columns: 84px minmax(0, 1fr) 40px;
+        min-height: 26px;
+    }
+    :root:not([data-skin])[data-density="compact"] .adj-row > .adj-num {
+        width: 40px;
+    }
+}
+
+/* ==========================================================================
+   Paint's panel, to match (jEditor's own look): a layer is a plain row, the
+   one you're on a soft blue pill of a card, as in the sidebar; the colors
+   are round, as the accent's in Settings are
+   ========================================================================== */
+
+:root:not([data-skin]) .paint-layer {
+    border-color: transparent;
+    border-radius: 12px;
+    background: none;
+}
+:root:not([data-skin]) .paint-layer:hover {
+    background: var(--bg-hover);
+}
+:root:not([data-skin]) .paint-layer[aria-selected="true"] {
+    background: var(--accent-soft);
+}
+:root:not([data-skin]) .paint-layer canvas {
+    border-radius: 6px;
+}
+
+:root:not([data-skin]) .paint-swatch {
+    border-color: color-mix(in srgb, var(--text-1) 20%, transparent);
+    border-radius: 50%;
+    flex: none;
+}
+/* (with a wider system font, the words' space gives, not the circles) */
+:root:not([data-skin]) .paint-colors .btn {
+    min-width: 0;
+}
+:root:not([data-skin]) .paint-swatch.paint-bg {
+    margin-left: -18px;
+}
+/* (the background color sits half under the brush's) */
+:root:not([data-skin]) .paint-swatch.paint-fg {
+    z-index: 1;
+    box-shadow: 0 0 0 2px var(--bg-surface);
+}
+:root:not([data-skin]) .paint-palette {
+    gap: 7px;
+}
+:root:not([data-skin]) .paint-palette button {
+    border-color: color-mix(in srgb, var(--text-1) 20%, transparent);
+    border-radius: 50%;
+}
+:root:not([data-skin]) .paint-palette .paint-palette-add {
+    border-color: var(--border);
+}
+
+/* The blend: a soft pill, as Adjust's Look is */
+:root:not([data-skin]) #paint-layer-blend {
+    border-color: transparent;
+    background-color: var(--seg-bg);
+}
+:root:not([data-skin]) #paint-layer-blend:hover {
+    background-color: var(--bg-pressed);
+}
+
+/* (its eye on the line its name is on) */
+:root:not([data-skin]) .paint-eye {
+    display: grid;
+    place-items: center;
+}
+
+/* The tool's options: the same switches and pills as everywhere, what's on
+   raised */
+:root:not([data-skin]) :is(.paint-toggles, .paint-seg) {
+    border-radius: var(--r-pill);
+    background: var(--seg-bg);
+}
+:root:not([data-skin]) :is(.paint-toggle, .paint-seg button) {
+    border-radius: var(--r-pill);
+}
+:root:not([data-skin]) .paint-options .paint-font-btn {
+    padding-inline: var(--sp-3);
+    border-color: transparent;
+    border-radius: var(--r-pill);
+    background: var(--seg-bg);
+}
+:root:not([data-skin]) :is(.paint-toggle[aria-pressed="true"], .paint-seg button[aria-checked="true"]) {
+    background: var(--seg-active);
+}
+
+@media not all and (pointer: coarse) {
+    :root:not([data-skin])[data-density="compact"] .paint-panel {
+        padding: 8px 12px 12px;
+        border-radius: 18px;
+    }
+    :root:not([data-skin])[data-density="compact"] .paint-layer {
+        min-height: 38px;
+        padding: 3px 6px;
+    }
+    :root:not([data-skin])[data-density="compact"] .paint-layer canvas {
+        width: 42px;
+        height: 30px;
+    }
+    :root:not([data-skin])[data-density="compact"] .paint-swatch.paint-fg {
+        width: 30px;
+        height: 30px;
+    }
+    :root:not([data-skin])[data-density="compact"] .paint-tools {
+        padding: 3px;
+    }
+}
+
+/* ==========================================================================
+   Quick, and easy to hit (jEditor's own look). Everything that moves takes
+   its time from the same three (tokens.css: --dur-…), which Reduce motion
+   and Settings → Animations turn off. What's small to look at isn't small
+   to click: its area reaches past it, into the room round it
+   ========================================================================== */
+
+@media (prefers-reduced-motion: no-preference) {
+    /* Adjust's four parts: the highlight glides to the one chosen, as the
+       modes' does (motion.js) */
+    :root:not([data-skin]):not([data-motion="off"]) :is(.adj-pane-tabs, .adj-pane-tabs > button) {
+        position: relative;
+    }
+    :root:not([data-skin]):not([data-motion="off"]) .adj-pane-tabs.glides > .seg-glide {
+        transition: left var(--dur-base) var(--ease-out), width var(--dur-base) var(--ease-out);
+    }
+    :root:not([data-skin]):not([data-motion="off"]) .adj-pane-tabs > button:is([aria-selected="true"], [aria-selected="true"]:hover) {
+        background: transparent;
+        box-shadow: none;
+    }
+    /* What's pressed gives a little, everywhere */
+    :root:not([data-skin]):not([data-motion="off"]) :is(.adj-tool, .paint-tool):active {
+        scale: 0.94;
+    }
+}
+
+/* Click areas, 24 px at least */
+:root:not([data-skin]) :is(.mode-seg > button, .folder-bar .seg > button, .sb-sec-btn, .sb-eject, .fr-caret) {
+    position: relative;
+}
+:root:not([data-skin]) :is(.mode-seg > button, .folder-bar .seg > button, .sb-card-more, .sb-sec-btn, .sb-eject, .fr-caret)::after {
+    content: "";
+    position: absolute;
+    inset: -3px 0;
+}
+:root:not([data-skin]) .fr-caret::after {
+    inset: -5px -6px;
+}
+:root:not([data-skin]) .sb-card-more::after {
+    inset: -3px;
+}
+:root:not([data-skin]) .sb-eject::after {
+    inset: -4px;
+}
+/* A slider: grabbed a little over or under its line too */
+:where(:root:not([data-skin])) input[type="range"] {
+    height: 24px;
+    margin-block: -4px;
+}
+:root:not([data-skin]) .adj-range {
+    height: 24px;
 }

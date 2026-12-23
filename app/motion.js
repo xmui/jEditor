@@ -18,6 +18,7 @@ const Motion = {
             if (el && !el.querySelector(':scope > .seg-glide')) this.glide(el);
         };
         seg();
+        this.glide(document.getElementById('adj-panes')); // Adjust's Edit, Restore, Heal and Masks
         if (rail) new MutationObserver(seg).observe(rail, { childList: true });
         // A rotate button: its arrow turns once, as the photo does
         document.addEventListener('click', (e) => {
@@ -127,7 +128,8 @@ const Motion = {
         const c = document.createElement('canvas');
         c.className = n.className;
         c.style.cssText = n.style.cssText;
-        Object.assign(c.style, { width: '100%', height: '100%', display: 'block', objectFit: document.getElementById('grid-view').classList.contains('thumb-contain') ? 'contain' : 'cover' });
+        Object.assign(c.style, { display: 'block', // (its size is the tile's: style.css)
+            objectFit: document.getElementById('grid-view').classList.contains('thumb-contain') ? 'contain' : 'cover' });
         if (n.complete && n.naturalWidth) {
             c.width = n.naturalWidth;
             c.height = n.naturalHeight;
@@ -423,24 +425,30 @@ const Motion = {
         hl.setAttribute('aria-hidden', 'true');
         seg.prepend(hl);
         const place = () => {
-            const on = seg.querySelector(':scope > button.on');
+            const on = seg.querySelector(':scope > button.on, :scope > button[aria-selected="true"]');
             hl.style.opacity = on ? '' : '0';
-            if (!on) return;
+            if (!on || !seg.offsetWidth) return;
             hl.style.left = on.offsetLeft + 'px';
             hl.style.top = on.offsetTop + 'px';
             hl.style.width = on.offsetWidth + 'px';
             hl.style.height = on.offsetHeight + 'px';
         };
         place();
-        // Placed at once the first time, so it never slides in from the edge
-        requestAnimationFrame(() => seg.classList.add('glides'));
+        seg.classList.add('glides');
         // Its buttons are made again for each mode (modes.js), which takes
         // the highlight out: put back, it moves from where it was
         new MutationObserver(() => {
             if (!hl.isConnected) seg.prepend(hl);
             place();
-        }).observe(seg, { childList: true, subtree: true, attributes: true, attributeFilter: ['class'] });
-        new ResizeObserver(place).observe(seg);
+        }).observe(seg, { childList: true, subtree: true, attributes: true, attributeFilter: ['class', 'aria-selected'] });
+        // Placed at once when it's first shown, or shown again, or sized, so
+        // it never slides in from the edge
+        new ResizeObserver(() => {
+            hl.style.transition = 'none';
+            place();
+            void hl.offsetWidth;
+            hl.style.transition = '';
+        }).observe(seg);
     }
 };
 

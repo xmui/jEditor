@@ -1092,7 +1092,7 @@ const PROJECT = `
     if (wanted('scrollbars')) {
         console.log('scroll bars stay inside a pane\'s round corners (style.css: --sb-end, --sb-pad)');
         const { page, issues } = await open();
-        await page.setViewportSize({ width: 1280, height: 520 }); // (short, so the panels scroll)
+        await page.setViewportSize({ width: 1280, height: 420 }); // (short, so the panels scroll)
         const r = await page.evaluate(async () => {
             let step = 'start';
             const bad = [], seen = new Set();
@@ -2884,7 +2884,8 @@ const PROJECT = `
         check('paint: the fill takes the photo\'s blue square, not beyond it; text is drawn', r.fill && r.fill[0][0] === 255 && r.fill[0][1] === 255 && r.fill[1] === 0 && r.text > 50, JSON.stringify(r));
         check('paint: the fill can fill the whole layer (only what\'s selected, with a selection), without the color options; Ctrl+Z undoes it', r.wholeOpts && r.wholeSel && String(r.wholeSel[0]) === '255,0,255,255' && r.wholeSel[1] === 0 && String(r.whole) === '255,0,255,255,255,0,255,255' && r.wholeUndone, JSON.stringify([r.wholeOpts, r.wholeSel, r.whole, r.wholeUndone]));
         check('paint: a selection; Delete clears only inside it', r.selected && r.cleared[0] === 0 && r.cleared[1] === 255, JSON.stringify(r));
-        check('paint: the ⋯ menu has Image, Select, Layer, Filter, Brushes and View (and History and QuickShape, ticked when on, Smoothing and Pen pressure); Invert, Grow and Shrink change the selection', r.menu && r.inverted && JSON.stringify(r.reshaped) === '[6,0]', JSON.stringify([r.menu, r.inverted, r.reshaped]));
+        // (within a pixel: where a drag on the screen lands on the photo depends on how big it's shown)
+        check('paint: the ⋯ menu has Image, Select, Layer, Filter, Brushes and View (and History and QuickShape, ticked when on, Smoothing and Pen pressure); Invert, Grow and Shrink change the selection', r.menu && r.inverted && r.reshaped && Math.abs(r.reshaped[0] - 6) <= 1 && Math.abs(r.reshaped[1]) <= 1, JSON.stringify([r.menu, r.inverted, r.reshaped]));
         check('paint: the wand selects by color; Move drags it, Enter puts it down', r.wand && r.moved[0] === 0 && r.moved[1][3] === 255 && r.notDone, JSON.stringify(r));
         check('paint: Done keeps it with the photo (layers in the project\'s folder), the file untouched', r.kept && r.files === 2 && r.fileSame, JSON.stringify(r));
         check('paint: shown painted; opened again, the layers come back', r.shown && r.shown[0][0] > 200 && r.shown[1][1] > 200 && r.shown[2][0] > 200 && r.reopened, JSON.stringify(r));
@@ -5203,7 +5204,8 @@ const PROJECT = `
         check('paint warp styles: Bend below 0 bows it down; up and down bows the side instead', r.down === 70 && r.turned && r.turned[0] === 50 && r.turned[1] === 30, R);
         check('paint warp styles: H makes one side taller than the other', r.h && r.h[1] > r.h[0] + 40, R);
         check('paint warp styles: all 15 shapes bend it', r.allBend === 15, R);
-        check('paint warp styles: moved whole, it keeps its style; a point dragged makes it Custom from where it was; Reset flattens it', r.moved && r.moved.join() === 'arc,66,50' && r.movedBend === '67,50' && r.toCustom && r.toCustom.join() === 'custom,0,true' && r.reset.join() === 'custom,100,50', R);
+        // (within a pixel: where a drag on the screen lands on the photo depends on how big it's shown)
+        check('paint warp styles: moved whole, it keeps its style; a point dragged makes it Custom from where it was; Reset flattens it', r.moved && r.moved.join() === 'arc,66,50' && /^6[78],50$/.test(r.movedBend) && r.toCustom && r.toCustom.join() === 'custom,0,true' && r.reset.join() === 'custom,100,50', R);
         check('paint warp styles: Done bends the pixels (bowed up, top and bottom); one undo puts them back', r.bent && r.bent.join() === '255,0,255,0' && r.undone && r.undone.join() === '0,255', R);
         check('paint warp styles: no JS errors', issues.errors.length === 0, issues.errors.join('; '));
         await page.close();
@@ -6363,7 +6365,7 @@ const PROJECT = `
                 out.panelBack = getComputedStyle($('adj-panel')).display !== 'none' && $('adjust-editor').querySelector('.side-edge-right').classList.contains('hidden') && !app.uiPrefs.panelsHidden.adjust;
                 // The film strip is Photos' own, moved in: its items, its height
                 out.strip = Modes.strip === $('thumbnail-strip') && Modes.strip.parentElement === $('adjust-editor') && Modes.strip.children.length === 3 && Modes.strip.children[0].classList.contains('active')
-                    && Modes.strip.children[0].classList.contains('thumb-item') && Math.round(Modes.strip.getBoundingClientRect().height) === app.uiPrefs.stripHeight
+                    && Modes.strip.children[0].classList.contains('thumb-item') && Modes.strip.getBoundingClientRect().height === parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--strip-height'))
                     && $('strip-resize').parentElement === $('adjust-editor');
                 // Another photo from the strip: still in Adjust, on that one
                 step = 'strip';

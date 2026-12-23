@@ -1561,6 +1561,308 @@ const PHOTO_SCENES = fs.readFileSync(path.join(__dirname, 'scenes.js'), 'utf8');
         await page.close();
     }
 
+    // The ring, the tick, the flags and the shadow sit on the photo, not on
+    // the corners of the square round it (script.js: fitTile)
+    console.log('the accent shows where you are');
+    {
+        const { page, issues } = await newPage(browser, `${baseUrl}/index.html`);
+        const r = await page.evaluate(() => {
+            const out = {};
+            // A color as the browser paints it
+            const px = (c) => { const x = Object.assign(document.createElement('canvas'), { width: 1, height: 1 }).getContext('2d'); x.fillStyle = c; x.fillRect(0, 0, 1, 1); return [...x.getImageData(0, 0, 1, 1).data].slice(0, 3); };
+            const lum = (v) => v.map(n => (n /= 255) <= 0.03928 ? n / 12.92 : ((n + 0.055) / 1.055) ** 2.4).reduce((t, n, i) => t + n * [0.2126, 0.7152, 0.0722][i], 0);
+            // The parts as the page makes them, with no photo open
+            const make = (outer, inner, html) => { const o = document.createElement('div'); o.className = outer; o.innerHTML = html; document.body.appendChild(o); return o.querySelector(inner); };
+            const tool = make('paint-tools', '.paint-tool', '<button class="paint-tool" aria-pressed="true"></button>');
+            const mode = make('folder-rail', '.on', '<div class="mode-row"><div class="mode-seg"><button class="on"></button></div></div>');
+            tool.style.transition = mode.style.transition = 'none';
+            for (const theme of ['light', 'dark']) {
+                app.uiPrefs.theme = theme;
+                app.applyAppearance();
+                const cs = getComputedStyle(tool), a = lum(px(cs.color)), b = lum(px(cs.backgroundColor));
+                const c = px(getComputedStyle(mode).color);
+                out[theme] = { icon: px(cs.color).join(), contrast: +((Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05)).toFixed(1), modeIsBlue: c[2] > c[0] + 40 };
+            }
+            return out;
+        });
+        check('the tool in hand: white on the accent, light and dark', ['light', 'dark'].every(t => r[t].icon === '255,255,255' && r[t].contrast >= 4.5), JSON.stringify(r));
+        check('the mode you\'re in is the accent', r.light.modeIsBlue && r.dark.modeIsBlue, JSON.stringify(r));
+        check('accent: no JS errors', issues.errors.length === 0, issues.errors.join('; '));
+        await page.close();
+    }
+
+    console.log('Adjust: a calm panel, its parts in line');
+    {
+        const { page, issues } = await newPage(browser, `${baseUrl}/index.html`);
+        await page.setViewportSize({ width: 1400, height: 900 });
+        const r = await page.evaluate(async () => {
+            const wait = (ms) => new Promise(res => setTimeout(res, ms));
+            const near = (a, b, d = 1.5) => Math.abs(a - b) <= d;
+            document.getElementById('main-interface').classList.remove('hidden');
+            app.files = [makeFakeFile('a.jpg', await makeRealJpeg(600, 400), 'image/jpeg')];
+            app.renderThumbnails();
+            app.openSingle(app.files[0]);
+            await wait(300);
+            await app.enterAdjust();
+            for (let i = 0; i < 100 && !Adjust.ready; i++) await wait(30);
+            const $ = (id) => document.getElementById(id), box = (e) => e.getBoundingClientRect(), out = {};
+            const say = async (density) => {
+                app.uiPrefs.density = density;
+                app.applyAppearance();
+                await wait(150);
+                const rows = [...document.querySelectorAll('#adj-light .adj-row')];
+                return { panel: Math.round(box($('adj-panel')).width), row: Math.round(box(rows[1]).top - box(rows[0]).top) };
+            };
+            out.comfortable = await say('comfortable');
+            out.compact = await say('compact');
+            // The levels' end handles: whole, at the histogram's own edges, and dragged from there
+            const cv = $('adj-levels'), h = box($('adj-hist')), c = box(cv);
+            out.levels = near(Adjust.levelAt(cv, h.left), 0, 0.01) && near(Adjust.levelAt(cv, h.right), 1, 0.01) && h.left - c.left >= 6 && c.right - h.right >= 6 && c.right <= box($('adj-panel')).right;
+            // A wheel's lightness under its own wheel
+            document.querySelector('.adj-sec[data-reset="grading"]').open = true;
+            await wait(100);
+            out.wheels = [...document.querySelectorAll('#adj-wheels .adj-wheel')].map(w => { const a = box(w.querySelector('canvas')), b = box(w.querySelector('.adj-range')); return near(a.left + a.width / 2, b.left + b.width / 2, 3) && b.width > 50; });
+            // Light to dark: the curve is drawn again
+            document.querySelector('.adj-sec[data-reset="curve"]').open = true;
+            app.uiPrefs.theme = 'light'; app.applyAppearance(); await wait(150);
+            const a = $('adj-curve').toDataURL();
+            app.uiPrefs.theme = 'dark'; app.applyAppearance(); await wait(150);
+            out.redrawn = a !== $('adj-curve').toDataURL();
+            return out;
+        });
+        check('Compact: the panel is slimmer and its sliders closer; Comfortable keeps its sizes', r.compact.panel === 280 && r.compact.row === 26 && r.comfortable.panel === 300 && r.comfortable.row === 32, JSON.stringify(r));
+        check('the levels\' end handles are whole and at the histogram\'s edges', r.levels, JSON.stringify(r));
+        check('a wheel\'s lightness slider is under its wheel', r.wheels.length > 2 && r.wheels.every(Boolean), JSON.stringify(r));
+        check('light to dark: the curve is drawn again', r.redrawn, JSON.stringify(r));
+        check('calm panel: no JS errors', issues.errors.length === 0, issues.errors.join('; '));
+        await page.close();
+    }
+
+    console.log('Paint: its panel matches Adjust\'s');
+    {
+        const { page, issues } = await newPage(browser, `${baseUrl}/index.html`);
+        await page.setViewportSize({ width: 1400, height: 900 });
+        const r = await page.evaluate(async () => {
+            const wait = (ms) => new Promise(res => setTimeout(res, ms));
+            document.getElementById('main-interface').classList.remove('hidden');
+            app.files = [makeFakeFile('a.jpg', await makeRealJpeg(600, 400), 'image/jpeg')];
+            app.renderThumbnails();
+            app.openSingle(app.files[0]);
+            await wait(300);
+            Modes.go('paint');
+            const rows = () => [...document.querySelectorAll('#paint-layer-list .paint-layer')];
+            for (let i = 0; i < 100 && !rows().length; i++) await wait(50);
+            document.getElementById('paint-layer-add').click();
+            await wait(200);
+            const box = (e) => e.getBoundingClientRect(), mid = (e) => box(e).top + box(e).height / 2;
+            const out = { width: Math.round(box(document.getElementById('paint-panel')).width), rows: rows().map(l => Math.round(box(l).height)) };
+            // The eye, the thumbnail and the name on one line
+            out.line = Math.max(...rows().map(l => { const at = [l.querySelector('.paint-eye svg'), l.querySelector('canvas'), l.querySelector('.paint-layer-name')].map(mid); return Math.max(...at) - Math.min(...at); }));
+            out.one = rows().filter(l => getComputedStyle(l).backgroundColor !== 'rgba(0, 0, 0, 0)').length;
+            const round = () => [...document.querySelectorAll('.paint-swatch, #paint-palette button')].every(b => getComputedStyle(b).borderRadius === '50%' && Math.abs(box(b).width - box(b).height) < 1);
+            out.round = round();
+            // ...with a wider system font too (Linux)
+            const wide = document.createElement('style');
+            wide.textContent = '.paint-colors .btn { font-family: "DejaVu Sans", Verdana, sans-serif !important; font-size: 13px !important; }';
+            document.head.append(wide);
+            out.roundWide = round();
+            const row = document.querySelector('.paint-colors');
+            out.fits = row.scrollWidth <= row.clientWidth;
+            return out;
+        });
+        check('a layer is one line, the one you\'re on the only one filled in', r.rows.length >= 3 && r.rows.every(h => h === 38) && r.line <= 1.5 && r.one === 1, JSON.stringify(r));
+        check('as wide as Adjust\'s, its colors round', r.width === 280 && r.round && r.roundWide && r.fits, JSON.stringify(r));
+        check('Paint\'s panel: no JS errors', issues.errors.length === 0, issues.errors.join('; '));
+        await page.close();
+    }
+
+    console.log('one set of timings, and nothing small to hit');
+    {
+        // Every quick move in style.css is one of tokens.css's three times
+        // (what's left: loops, the guide's little films, the wheel's own zoom)
+        const css = fs.readFileSync(path.join(ROOT, 'app', 'style.css'), 'utf8');
+        const loose = css.split('\n').filter(l => /^\s*transition:/.test(l) && /\d(ms|s)\b/.test(l.replace(/opacity 0\.05s ease|visibility 0s|var\([^)]*\)/g, '')) && !/0\.08s|0\.6s|380ms/.test(l));
+        check('transitions take their time from tokens.css', loose.length === 0, loose.map(l => l.trim()).join(' | '));
+        const { page, issues } = await newPage(browser, `${baseUrl}/index.html`);
+        await page.setViewportSize({ width: 1400, height: 900 });
+        const r = await page.evaluate(async () => {
+            const wait = (ms) => new Promise(res => setTimeout(res, ms));
+            document.getElementById('main-interface').classList.remove('hidden');
+            app.files = [makeFakeFile('a.jpg', await makeRealJpeg(600, 400), 'image/jpeg')];
+            app.renderThumbnails();
+            app.openSingle(app.files[0]);
+            await wait(300);
+            await app.enterAdjust();
+            for (let i = 0; i < 100 && !Adjust.ready; i++) await wait(30);
+            await wait(200);
+            const box = (e) => e.getBoundingClientRect(), out = {};
+            // How far up and down from its middle a click still gets it
+            const reach = (e) => { const b = box(e), x = b.left + b.width / 2, y = b.top + b.height / 2; let n = 0; for (const s of [-1, 1]) for (let d = 0; d < 20 && e.contains(document.elementFromPoint(x, y + s * d)); d += 0.5) n += 0.5; return n; };
+            out.modes = [...document.querySelectorAll('.mode-row.float .mode-seg > button, #mode-seg > button')].filter(b => box(b).width).map(reach);
+            out.slider = reach(document.querySelector('#adj-light .adj-range'));
+            // The highlight: under the part you're in, and glides to the next
+            const tabs = document.getElementById('adj-panes'), hl = tabs.querySelector('.seg-glide');
+            const off = () => { const on = box(tabs.querySelector('[aria-selected="true"]')), h = box(hl); return Math.abs(h.left - on.left) + Math.abs(h.width - on.width); };
+            out.first = off();
+            tabs.querySelector('[data-pane="heal"]').click();
+            await wait(400);
+            out.next = off();
+            out.times = getComputedStyle(hl).transitionDuration;
+            return out;
+        });
+        check('small controls take a click 24 px tall', r.modes.length === 3 && r.modes.every(n => n >= 23.5) && r.slider >= 23.5, JSON.stringify(r));
+        check('Adjust\'s highlight is under the part you\'re in, and glides to the next', r.first < 1.5 && r.next < 1.5 && /0\.18s/.test(r.times), JSON.stringify(r));
+        check('timings: no JS errors', issues.errors.length === 0, issues.errors.join('; '));
+        await page.close();
+    }
+
+    console.log('the film strip shows whole photos at their own shapes');
+    {
+        const { page, issues } = await newPage(browser, `${baseUrl}/index.html`);
+        // A small folder, and a huge one (only the photos in view are built)
+        for (const n of [30, 1200]) {
+            const r = await page.evaluate(async (n) => {
+                const wait = (ms) => new Promise(res => setTimeout(res, ms));
+                const near = (a, b, d = 1.5) => Math.abs(a - b) <= d;
+                app.uiPrefs.thumbContain = true;
+                app.uiPrefs.stripHeight = 0;
+                app.applyUiPrefs();
+                const bytes = [await makeRealJpeg(300, 200), await makeRealJpeg(200, 300), await makeRealJpeg(400, 200)];
+                app.files = Array.from({ length: n }, (_, i) => makeFakeFile(`s${String(i).padStart(4, '0')}.jpg`, bytes[i % 3], 'image/jpeg'));
+                document.getElementById('main-interface').classList.remove('hidden');
+                app.sortFiles(false);
+                app.renderThumbnails();
+                const f = app.files, strip = document.getElementById('thumbnail-strip');
+                const at = (i) => f[i]._stripEl;
+                const loaded = async () => { for (let k = 0; k < 100; k++) { await wait(50); const v = [...strip.querySelectorAll('.thumb-item')].filter(e => { const b = e.getBoundingClientRect(); return b.right > 0 && b.left < innerWidth; }); if (v.length && v.every(e => { const i = e.querySelector('img'); return i && i.naturalWidth; })) break; } await wait(80); };
+                const middle = (i) => { const b = at(i).getBoundingClientRect(), s = strip.getBoundingClientRect(); return b.left + b.width / 2 - s.left - s.width / 2; };
+                const out = { n, windowed: !!app._stripWin };
+                app.openSingle(f[15]);
+                await loaded();
+                const h = at(15).offsetHeight;
+                out.height = strip.offsetHeight;
+                out.shapes = near(at(15).offsetWidth, h * 1.5) && near(at(16).offsetWidth, h / 1.5) && near(at(17).offsetWidth, h * 2);
+                out.middle = near(middle(15), 0, 3);
+                // Scrolled by hand: photos taking their shape don't move the ones in view
+                strip.scrollLeft = 0;
+                await loaded();
+                strip.scrollLeft = at(1).offsetLeft + 4; // (the first one just out of view)
+                await wait(80);
+                const mark = at(4), was = mark.getBoundingClientRect().left;
+                f[0]._thumbShape = 1;
+                at(0).querySelector('img').remove();
+                app.setStripShape(at(0), 1);
+                await wait(80);
+                out.still = near(mark.getBoundingClientRect().left, was, 1.5) && near(at(0).offsetWidth, h);
+                // Turned on its side: its item turns too, and the photo fills it
+                app.openSingle(f[15]);
+                await loaded();
+                app.turnThumb(at(15).querySelector('img'), 90);
+                f[15].pendingRotation = 90;
+                app.applyPreviewRotation(f[15]);
+                await wait(300);
+                const b = at(15).getBoundingClientRect(), i = at(15).querySelector('img').getBoundingClientRect();
+                out.turned = near(b.width, h / 1.5) && near(i.width, b.width) && near(i.height, b.height) && near(i.left, b.left) && near(middle(15), 0, 3);
+                f[15].pendingRotation = 0;
+                app.applyPreviewRotation(f[15]);
+                // Filled squares, and back
+                app.toggleThumbnailFit();
+                await wait(150);
+                out.squares = near(at(16).offsetWidth, h) && near(at(17).offsetWidth, h) && near(middle(15), 0, 3);
+                app.toggleThumbnailFit();
+                await wait(150);
+                out.whole = near(at(17).offsetWidth, h * 2) && near(middle(15), 0, 3);
+                // Dragged taller, then its usual height again
+                app.setStripHeight(120);
+                await wait(150);
+                out.tall = strip.offsetHeight === 120 && near(at(17).offsetWidth, 208, 2);
+                app.elements.stripResize.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }));
+                await wait(150);
+                out.usual = strip.offsetHeight === out.height && app.uiPrefs.stripHeight === 0;
+                // The last one
+                app.openSingle(f[n - 1]);
+                await loaded();
+                const e = at(n - 1).getBoundingClientRect(), s = strip.getBoundingClientRect();
+                out.last = at(n - 1).classList.contains('active') && e.right <= s.right && e.right > s.right - 40;
+                return out;
+            }, n);
+            const ok = ['shapes', 'middle', 'still', 'turned', 'squares', 'whole', 'tall', 'usual', 'last'].filter(k => !r[k]);
+            check(`${n} photos: each at its own shape, the open one in the middle, and steady as they load`, !ok.length && r.height === 56 && r.windowed === (n > 1000), JSON.stringify(r));
+        }
+        check('film strip: no JS errors', issues.errors.length === 0, issues.errors.join('; '));
+        await page.close();
+    }
+
+    console.log('menus: compact ones are as tight as the pills');
+    {
+        const { page, issues } = await newPage(browser, `${baseUrl}/index.html`);
+        const r = await page.evaluate(async () => {
+            const say = (density) => {
+                app.uiPrefs.density = density;
+                app.applyAppearance();
+                app.openContextMenu([['Crop and straighten', () => {}], ['Ticked', () => {}, false, true], ['Not ticked', () => {}, false, false]], 200, 120);
+                document.getElementById('context-menu').style.animation = 'none';
+                const rows = [...document.querySelectorAll('#context-menu > button')];
+                const words = rows.map(b => { const w = document.createTreeWalker(b, NodeFilter.SHOW_TEXT); const g = document.createRange(); g.selectNodeContents(w.nextNode()); return Math.round(g.getBoundingClientRect().left); });
+                const out = { heights: rows.map(b => Math.round(b.getBoundingClientRect().height)), spread: Math.max(...words) - Math.min(...words) };
+                app.closeContextMenu();
+                return out;
+            };
+            return { compact: say('compact'), comfortable: say('comfortable') };
+        });
+        check('a row is 30 px in Compact, 44 in Comfortable', r.compact.heights.every(h => h === 30) && r.comfortable.heights.every(h => h === 44), JSON.stringify(r));
+        check('... with a ticked row\'s words under the others\'', r.compact.spread <= 3 && r.comfortable.spread <= 3, JSON.stringify(r));
+        check('menus: no JS errors', issues.errors.length === 0, issues.errors.join('; '));
+        await page.close();
+    }
+
+    console.log('grid: what marks a photo is on the photo itself');
+    {
+        const { page, issues } = await newPage(browser, `${baseUrl}/index.html`);
+        const r = await page.evaluate(async () => {
+            const sleep = (ms) => new Promise(res => setTimeout(res, ms));
+            const until = async (f) => { for (let i = 0; i < 150 && !f(); i++) await sleep(20); };
+            const dir = makeDir('Shapes');
+            for (const [n, w, h] of [['tall.jpg', 200, 300], ['wide.jpg', 300, 150]]) dir._files.set(n, makeHandle(n, await makeRealJpeg(w, h, { color: '#37a' }), 'image/jpeg'));
+            dir.values = async function* () { yield* dir._files.values(); };
+            window.showDirectoryPicker = async () => dir;
+            await app.browseFolder();
+            app.setView('grid');
+            const file = (n) => app.files.find(f => f.name === n), tile = (n) => file(n)._gridEl;
+            await until(() => app.files.length === 2 && tile('tall.jpg') && tile('tall.jpg')._shape && tile('wide.jpg')._shape);
+            const box = (n) => {
+                const t = tile(n).getBoundingClientRect(), i = tile(n).querySelector('img').getBoundingClientRect(), b = tile(n).querySelector('.tile-flags');
+                const f = b && b.getBoundingClientRect();
+                return { shape: +(i.width / i.height).toFixed(2), full: Math.abs(Math.max(i.width, i.height) - t.width) < 1, flag: f && [Math.round(i.right - f.right), Math.round(f.top - i.top)].join() };
+            };
+            for (const n of ['tall.jpg', 'wide.jpg']) { file(n)._flags = { star: true }; Flags.decorate(tile(n), file(n)); }
+            app.selection = new Set([file('tall.jpg')]);
+            app.updateSelectionUI();
+            await sleep(300);
+            const out = { tall: box('tall.jpg'), wide: box('wide.jpg') };
+            const img = tile('tall.jpg').querySelector('img');
+            out.ring = getComputedStyle(img).outlineStyle === 'solid' && getComputedStyle(tile('tall.jpg')).boxShadow === 'none';
+            // Turned on its side while the turned one is made
+            app.turnThumb(img, 90);
+            await sleep(300);
+            out.turned = box('tall.jpg');
+            app.turnThumb(img, 0);
+            await sleep(300);
+            out.back = box('tall.jpg');
+            // Squares filled: the square's corners are the photo's
+            app.elements.gridView.classList.remove('thumb-contain');
+            await sleep(50);
+            out.filled = box('tall.jpg');
+            return out;
+        });
+        check('grid: a photo fills its square one way and keeps its own shape', r.tall.shape === 0.67 && r.wide.shape === 2 && r.tall.full && r.wide.full, JSON.stringify(r));
+        check('grid: the flags are in the photo\'s corner, the ring round the photo', r.tall.flag === '6,6' && r.wide.flag === '6,6' && r.ring, JSON.stringify(r));
+        check('grid: they follow a photo turned on its side, and back', r.turned.shape === 1.5 && r.turned.flag === '6,6' && r.back.shape === 0.67 && r.back.flag === '6,6', JSON.stringify(r));
+        check('grid: with squares filled they\'re in the square\'s corner', r.filled.shape === 1 && r.filled.flag === '6,6', JSON.stringify(r));
+        check('grid marks: no JS errors', issues.errors.length === 0, issues.errors.join('; '));
+        await page.close();
+    }
+
     console.log('motion: a photo selected bounces (motion.js)');
     {
         const { page, issues } = await newPage(browser, `${baseUrl}/index.html`);
@@ -4572,7 +4874,7 @@ const PHOTO_SCENES = fs.readFileSync(path.join(__dirname, 'scenes.js'), 'utf8');
         check('folders: full screen: the sidebar and the film strip step aside and come back as they were; Ctrl+B brings the sidebar back', r.full && r.full.before[0] && !r.full.inFull[0] && !r.full.inFull[1] && String(r.full.after) === String(r.full.before) && r.full.gridAside && r.full.back && r.full.kept, JSON.stringify(r.full));
         check('folders: Rename All in a folder covers that folder only', r.renameScope === 'Wedding/b.jpg,Wedding/w1.jpg|All photos in Wedding (2)', r.renameScope);
         check('folders: folder menu', r.menu === 'Open|Folder info|—|New folder inside…|New blank image…|Rename folder…|—|Delete folder', r.menu);
-        check('folders: grid rows keep their gap (tiles never overlap)', r.rowGap === 16 && r.square, `gap=${r.rowGap}`);
+        check('folders: grid rows keep their gap (tiles never overlap)', r.rowGap === 12 && r.square, `gap=${r.rowGap}`);
         check('folders: folder menu moves or copies the selection there', r.menuSel === 'Open|Folder info|—|Move 2 photos here|Copy 2 photos here', r.menuSel);
 
         // Drag photos onto a folder in the list (Ctrl copies), never opening
@@ -6389,8 +6691,9 @@ const PHOTO_SCENES = fs.readFileSync(path.join(__dirname, 'scenes.js'), 'utf8');
             await frame();
             const s = files()[1200]._stripEl;
             out.strip = strip.querySelectorAll('.thumb-item').length < 200 && !!s && s.isConnected && s.classList.contains('active');
-            const pitch = app._stripWin.pitch;
-            out.stripPlace = !!s && Math.abs(s.offsetLeft - app._stripWin.base - 1200 * pitch) < 1;
+            // (where the strip has worked out it is, though most of the ones before it aren't built)
+            const mid = s && s.offsetLeft + s.offsetWidth / 2 - strip.scrollLeft;
+            out.stripPlace = !!s && Math.abs(s.offsetLeft - app._stripWin.base - app.stripOffsets()[1200]) < 1 && Math.abs(mid - strip.clientWidth / 2) < 2;
             app.loadIndex(app.getCurrentIndex() + 1);
             await frame();
             out.stripNext = !!files()[1201]._stripEl && files()[1201]._stripEl.classList.contains('active') && !s.classList.contains('active');
@@ -7164,7 +7467,8 @@ const PHOTO_SCENES = fs.readFileSync(path.join(__dirname, 'scenes.js'), 'utf8');
             // the photo starts under the top pills, never under them
             const strip = document.getElementById('thumbnail-strip');
             const ib = document.getElementById('info-panel').getBoundingClientRect();
-            out.cardRoom = !strip.classList.contains('hidden') && ib.bottom <= strip.getBoundingClientRect().top - 12;
+            const room = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--gutter'));
+            out.cardRoom = room >= 10 && !strip.classList.contains('hidden') && ib.bottom <= strip.getBoundingClientRect().top - Math.min(12, room);
             const pillB = document.querySelector('header .file-info').getBoundingClientRect().bottom;
             out.underPills = app.viewBox().top >= pillB + 8
                 && document.getElementById('current-image').getBoundingClientRect().top >= pillB + 8;

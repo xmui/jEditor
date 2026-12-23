@@ -470,6 +470,7 @@ const MenuBar = {
     closeMenu() {
         if (this.menuOpen()) this.app.closeContextMenu();
         this.openName = null;
+        if (this.bar) for (const b of this.bar.querySelectorAll('.menu-bar-item')) b.setAttribute('aria-expanded', 'false');
     },
 
     step(by, andOpen) {

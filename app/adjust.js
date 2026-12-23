@@ -2228,6 +2228,8 @@ const Adjust = {
     CH_COLORS: { r: '#ff5b5b', g: '#4cd964', b: '#4c8dff' },
 
     // Red, green and blue over each other (where they meet: grey), or one
+    // (softly on dark: adding them up made it solid white, the brightest
+    // thing on the panel)
     drawHistogram() {
         const cv = this.el('adj-hist');
         if (!cv || !this.hist) return;
@@ -2238,9 +2240,9 @@ const Adjust = {
         let peak = 1;
         for (const c of chans) for (let i = 2; i < 254; i++) peak = Math.max(peak, H[c][i]);
         const light = document.documentElement.dataset.theme === 'light';
-        ctx.globalCompositeOperation = light ? 'multiply' : 'lighter';
+        ctx.globalCompositeOperation = light ? 'multiply' : 'screen';
         for (const c of chans) {
-            ctx.fillStyle = this.CH_COLORS[c] + (chans.length > 1 ? 'a0' : 'd0');
+            ctx.fillStyle = this.CH_COLORS[c] + (chans.length > 1 ? (light ? 'a0' : '80') : 'd0');
             ctx.beginPath();
             ctx.moveTo(0, h);
             for (let i = 0; i < 256; i++) {
@@ -2269,7 +2271,7 @@ const Adjust = {
         cv.addEventListener('pointerdown', (e) => {
             if (!this.ready) return;
             const r = cv.getBoundingClientRect();
-            const x = (e.clientX - r.left) / r.width, y = e.clientY - r.top;
+            const x = this.levelAt(cv, e.clientX), y = e.clientY - r.top;
             const l = this.a.levels[this.channel];
             const handles = y < 16
                 ? [['in0', l[0]], ['gamma', this.gammaAt(l)], ['in1', l[2]]]
@@ -2288,13 +2290,24 @@ const Adjust = {
         });
         cv.addEventListener('pointermove', (e) => {
             if (!this._levelDrag) return;
-            const r = cv.getBoundingClientRect();
-            this.moveLevel((e.clientX - r.left) / r.width);
+            this.moveLevel(this.levelAt(cv, e.clientX));
         });
         const end = () => { this._levelDrag = null; };
         cv.addEventListener('pointerup', end);
         cv.addEventListener('pointercancel', end);
         cv.addEventListener('dblclick', () => this.resetSection('levels'));
+        // Light to dark while it's open: the drawn parts too
+        new MutationObserver(() => this.drawPanels()).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
+    },
+
+    // The canvas is a little wider than the histogram over it (style.css), so
+    // the handles at the ends are whole and still point at its edges
+    levelsPad(cv) {
+        return Math.max(0, (cv.getBoundingClientRect().width - this.el('adj-hist').getBoundingClientRect().width) / 2);
+    },
+    levelAt(cv, clientX) {
+        const r = cv.getBoundingClientRect(), pad = this.levelsPad(cv);
+        return (clientX - r.left - pad) / (r.width - 2 * pad);
     },
 
     // Where the middle handle sits: the input that comes out as mid grey
@@ -2322,10 +2335,12 @@ const Adjust = {
     drawLevels() {
         const cv = this.el('adj-levels');
         if (!cv) return;
-        const { ctx, w } = this.fit(cv);
+        const pad = this.levelsPad(cv);
+        const { ctx, w: full } = this.fit(cv);
+        const w = full - 2 * pad;
         const l = this.a.levels[this.channel];
         const tri = (at, y, up, fill) => {
-            const x = at * w;
+            const x = pad + at * w;
             ctx.beginPath();
             ctx.moveTo(x, up ? y : y + 8);
             ctx.lineTo(x - 6, up ? y + 9 : y - 1);
@@ -2341,11 +2356,11 @@ const Adjust = {
         tri(l[0], 2, true, '#000');
         tri(this.gammaAt(l), 2, true, '#808080');
         tri(l[2], 2, true, end);
-        const g = ctx.createLinearGradient(0, 0, w, 0);
+        const g = ctx.createLinearGradient(pad, 0, pad + w, 0);
         g.addColorStop(0, '#000');
         g.addColorStop(1, end);
         ctx.fillStyle = g;
-        ctx.fillRect(0, 18, w, 6);
+        ctx.fillRect(pad, 18, w, 6);
         tri(l[3], 26, true, '#000');
         tri(l[4], 26, true, end);
     },
