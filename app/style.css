@@ -15567,3 +15567,48 @@ body[data-view="single"] .interface:has(#thumbnail-strip:not(.hidden)) .notes-pa
 :root:not([data-skin]) :is(.adj-sec-acts, .adj-sub-acts, .paint-colors) > .btn.ghost:not(:disabled) {
     color: var(--accent-text);
 }
+
+/* ==========================================================================
+   The film strip (jEditor's own look): every photo whole, at its own shape,
+   side by side on the photo's own background, as contact prints are. The
+   open one has the ring (script.js: fitStripItem gives --shape, across over
+   down)
+   ========================================================================== */
+
+:root:not([data-skin]) .thumbnails {
+    gap: 7px;
+    background: var(--surround);
+    z-index: calc(var(--z-chrome) - 1); /* (the sidebar's shadow falls on it) */
+}
+:root:not([data-skin]) .thumb-item {
+    --strip-photo: calc(var(--strip-height) - 16px);
+    width: calc(var(--strip-photo) * var(--shape, 1.5));
+    min-width: 0;
+    border-radius: 4px;
+    background: none;
+    opacity: 0.8;
+    contain-intrinsic-size: calc(var(--strip-photo) * var(--shape, 1.5)) var(--strip-photo);
+}
+:root:not([data-skin]) .thumb-item:is(:hover, .active, .sel) {
+    opacity: 1;
+}
+:root:not([data-skin]) .thumb-item.active {
+    outline-offset: 1.5px;
+}
+/* (not here yet: a quiet place for it) */
+:root:not([data-skin]) .thumb-item.thumb-loading {
+    background: var(--tile-bg);
+}
+:root:not([data-skin]) .thumb-contain .thumb-item img {
+    background: none;
+}
+/* Turned with CSS, until it's saved: as long as the item is high */
+:root:not([data-skin]) .thumb-contain .thumb-item img.on-side {
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    width: var(--strip-photo) !important;
+    height: calc(var(--strip-photo) * var(--shape, 1.5)) !important;
+    max-width: none;
+    translate: -50% -50%;
+}

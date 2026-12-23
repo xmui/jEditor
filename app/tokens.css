@@ -119,6 +119,7 @@
     --tile-bg: #1c1c1c;
     /* The film strip: black in dark; light in light (below) */
     --strip-bg: #000;
+    --strip-height: 80px; /* (dragged: applyStripHeight, script.js) */
     --hist-bg: #141414; /* Adjust's histogram well */
     --strip-text: rgb(255 255 255 / 0.62);
     --tb-hover: rgb(255 255 255 / 0.10);     /* buttons on glass toolbars */
@@ -501,6 +502,7 @@
         --ctl-md: 28px;
         --ctl-sm: 26px;
         --pill-btn: 28px;
+        --strip-height: 56px;
         --icon-md: 18px;
         --gutter: 10px;
         --row: 26px;

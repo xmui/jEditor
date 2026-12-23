@@ -230,8 +230,13 @@ const app = {
         this.elements.gridView.addEventListener('click', () => this.rememberGridPlace());
         // (load doesn't bubble, but the grid sees it on its way down)
         this.elements.gridView.addEventListener('load', (e) => { if (e.target._file) this.fitTile(e.target); }, true);
+        this.elements.thumbnailStrip.addEventListener('load', (e) => this.fitStripItem(e.target), true);
         this.elements.thumbnailStrip.addEventListener('scroll', () => this.updateStripWindow(), { passive: true });
-        if (typeof ResizeObserver === 'function') new ResizeObserver(() => this.updateStripWindow({ force: true })).observe(this.elements.thumbnailStrip);
+        if (typeof ResizeObserver === 'function') new ResizeObserver(() => {
+            const held = this.stripHeld();
+            this.updateStripWindow({ force: true });
+            if (held) this.centerStrip();
+        }).observe(this.elements.thumbnailStrip);
 
         // Sort Control (persisted; capture-date sort loads EXIF dates first)
         this.elements.sortModeSelect.addEventListener('change', async (e) => {
@@ -625,7 +630,7 @@ const app = {
             modeBar: { adjust: ['before'], paint: ['undo', 'redo'] },
             vertical: false,
             scale: 1,
-            stripHeight: 80,
+            stripHeight: 0, // px, once it's dragged; 0: the density's own (tokens.css)
             sides: {}, // each sidebar's width as dragged (SIDEBARS); none: its own
             panelsHidden: {}, // Adjust's and Paint's panel, dragged away (SIDE_HIDES): { adjust: true }
             thumbContain: true, // fit whole image in tiles by default
@@ -705,7 +710,8 @@ const app = {
                 }
                 if (typeof saved.vertical === 'boolean') this.uiPrefs.vertical = saved.vertical;
                 if (saved.scale >= 0.8 && saved.scale <= 1.6) this.uiPrefs.scale = saved.scale;
-                if (saved.stripHeight >= 50 && saved.stripHeight <= 240) this.uiPrefs.stripHeight = saved.stripHeight;
+                // (80 is what everyone had, dragged or not)
+                if (saved.stripHeight >= 50 && saved.stripHeight <= 240 && saved.stripHeight !== 80) this.uiPrefs.stripHeight = saved.stripHeight;
                 if (saved.sides && typeof saved.sides === 'object') {
                     for (const [k, [lo, hi]] of Object.entries(this.SIDEBARS)) {
                         if (saved.sides[k] >= lo && saved.sides[k] <= hi) this.uiPrefs.sides[k] = saved.sides[k];
@@ -881,7 +887,7 @@ const app = {
 
         container.classList.toggle('vertical', !!p.vertical);
         document.documentElement.style.setProperty('--ui-scale', p.scale);
-        document.documentElement.style.setProperty('--strip-height', `${p.stripHeight}px`);
+        this.applyStripHeight();
         for (const k of Object.keys(this.SIDEBARS)) this.setSideWidth(k, p.sides[k]);
         for (const k of ['adjust', 'paint']) this.showPanel(k, !(p.panelsHidden && p.panelsHidden[k]), { quiet: true });
 
@@ -1398,9 +1404,15 @@ const app = {
         handle.addEventListener('mousedown', (e) => {
             dragging = true;
             startY = e.clientY;
-            startH = this.uiPrefs.stripHeight;
+            startH = this.elements.thumbnailStrip.offsetHeight;
             document.body.style.cursor = 'ns-resize';
             e.preventDefault();
+        });
+        // Its usual height again, as a sidebar's edge does its width
+        handle.addEventListener('dblclick', () => {
+            this.uiPrefs.stripHeight = 0;
+            this.applyStripHeight();
+            this.saveUiPrefs();
         });
         window.addEventListener('mousemove', (e) => {
             if (!dragging) return;
@@ -1416,7 +1428,13 @@ const app = {
 
     setStripHeight(px) {
         this.uiPrefs.stripHeight = Math.max(50, Math.min(240, Math.round(px)));
-        document.documentElement.style.setProperty('--strip-height', `${this.uiPrefs.stripHeight}px`);
+        this.applyStripHeight();
+    },
+
+    applyStripHeight() {
+        const h = this.uiPrefs.stripHeight, root = document.documentElement.style;
+        if (h) root.setProperty('--strip-height', `${h}px`);
+        else root.removeProperty('--strip-height');
     },
 
     // ---- Sidebars resize (drag the inner edge) ----
@@ -1576,6 +1594,10 @@ const app = {
         this.uiPrefs.thumbContain = !this.uiPrefs.thumbContain;
         this.saveUiPrefs();
         this.applyUiPrefs();
+        // The film strip's photos: whole, or filled squares
+        for (const f of this.files) if (f._stripEl) this.setStripShape(f._stripEl, this.stripShape(f));
+        if (this._stripWin) this._stripWin.stale = true;
+        this.centerStrip();
     },
 
     // ---- Task registry ----
@@ -3101,6 +3123,7 @@ const app = {
         img.style.transform = angle ? `rotate(${angle}deg)` : '';
         img.classList.toggle('on-side', !!(Math.round(angle / 90) % 2));
         this.fitTile(img);
+        this.fitStripItem(img);
     },
 
     // How much of its square tile a photo fills, across and down (--pw and
@@ -3118,6 +3141,103 @@ const app = {
         tile._shape = shape;
         tile.style.setProperty('--pw', Math.min(1, shape).toFixed(4));
         tile.style.setProperty('--ph', Math.min(1, 1 / shape).toFixed(4));
+    },
+
+    // The film strip shows each photo at its own shape, one height, side by
+    // side (style.css: --shape). Known once its thumbnail loads, or from the
+    // last time; until then it's as wide as most photos are (3:2)
+    STRIP_SHAPE: 1.5,
+    stripShape(f, shape = f._thumbShape) {
+        if (!this.uiPrefs.thumbContain) return 1; // filled squares
+        if (shape && Math.round(this.getDisplayRotation(f, 'thumb') / 90) % 2) shape = 1 / shape;
+        return Math.max(0.4, Math.min(3, shape || this.STRIP_SHAPE));
+    },
+    fitStripItem(img) {
+        const div = img.parentNode, f = div && div._file;
+        if (!f || f._stripEl !== div) return;
+        if (img.naturalWidth && img.src !== this.BLANK_THUMB) f._thumbShape = img.naturalWidth / img.naturalHeight;
+        if (f._thumbShape) this.setStripShape(div, this.stripShape(f));
+    },
+    setStripShape(div, shape) {
+        shape = +shape.toFixed(4);
+        if (shape === (div._shape || this.STRIP_SHAPE)) return;
+        if (div.isConnected && !document.documentElement.dataset.skin) this.holdStrip();
+        div._shape = shape;
+        div.style.setProperty('--shape', shape);
+    },
+    // Photos taking their shape don't move the ones you're looking at: where
+    // the strip is, noted before the first of them, and put back once, in the
+    // next frame
+    holdStrip() {
+        if (this._stripHold) return;
+        const strip = this.elements.thumbnailStrip, win = this._stripWin;
+        const hold = this._stripHold = {};
+        // The open photo stays in the middle; or, scrolled since, the first
+        // photo in view stays where it is
+        if (!this.stripHeld()) {
+            const x = strip.scrollLeft;
+            if (win) {
+                if (win.offs) hold.i = this.stripIndex(x - win.base);
+                if (win.offs) hold.dx = win.base + win.offs[hold.i] - x;
+            } else {
+                hold.el = [...strip.children].find(el => el.offsetLeft + el.offsetWidth > x);
+                if (hold.el) hold.dx = hold.el.offsetLeft - x;
+            }
+        }
+        requestAnimationFrame(() => {
+            this._stripHold = null;
+            if (win !== this._stripWin) return; // (built again since)
+            if (win) {
+                win.offs = null;
+                if (!strip.clientWidth) { win.stale = true; return; }
+                this.stripSpacers();
+            }
+            if (hold.i != null) this.updateStripWindow({ left: win.base + this.stripOffsets()[hold.i] - hold.dx });
+            else if (hold.el && hold.el.isConnected) strip.scrollLeft = hold.el.offsetLeft - hold.dx;
+            else this.centerStrip();
+        });
+    },
+    // Still where the open photo put it (centerStrip), not scrolled since
+    stripHeld() {
+        const strip = this.elements.thumbnailStrip;
+        return this._stripAt != null && Math.abs(strip.scrollLeft - Math.min(this._stripAt, strip.scrollWidth - strip.clientWidth)) <= 2;
+    },
+    // A huge folder's strip: where each photo starts, from its first (a
+    // theme's are squares, all one width: win.even)
+    stripOffsets() {
+        const win = this._stripWin;
+        if (win.offs) return win.offs;
+        const n = win.files.length, offs = win.offs = new Float64Array(n + 1);
+        for (let i = 0; i < n; i++) {
+            const f = win.files[i], el = f._stripEl;
+            offs[i + 1] = offs[i] + (win.even ? win.pitch : win.h * (el ? el._shape || this.STRIP_SHAPE : this.stripShape(f)) + win.gap);
+        }
+        return offs;
+    },
+    // The photo at x of it
+    stripIndex(x) {
+        const offs = this.stripOffsets();
+        let lo = 0, hi = offs.length - 2;
+        while (lo < hi) {
+            const mid = (lo + hi + 1) >> 1;
+            if (offs[mid] <= x) lo = mid; else hi = mid - 1;
+        }
+        return lo;
+    },
+    // Where it is with its photo i in the middle
+    stripCenter(i, w) {
+        const win = this._stripWin, offs = this.stripOffsets();
+        return win.base + offs[i] - (w - (offs[i + 1] - offs[i] - win.gap)) / 2;
+    },
+    // The room kept for the photos not built, before and after
+    stripSpacers() {
+        const win = this._stripWin, offs = this.stripOffsets();
+        const size = (el, w) => {
+            el.style.display = w > 0 ? '' : 'none';
+            el.style.width = w > 0 ? `${w - win.gap}px` : '0px';
+        };
+        size(win.before, offs[win.start]);
+        size(win.after, offs[win.files.length] - offs[win.end]);
     },
 
     // Instantly rotate every on-screen preview of a file via CSS
@@ -3663,7 +3783,8 @@ const app = {
         if (!win) return;
         const strip = this.elements.thumbnailStrip;
         if (!strip.clientWidth) { win.stale = true; return; }
-        if (win.stale) { win.stale = false; force = true; }
+        const even = !!document.documentElement.dataset.skin;
+        if (win.stale || win.even !== even) { win.stale = false; force = true; }
         if (force && left === null) left = strip.scrollLeft;
         const files = win.files, n = files.length;
         // Items taken down for a rebuild (force) that are wanted again: put
@@ -3672,7 +3793,12 @@ const app = {
         const make = (i) => {
             let el = spare && spare.get(files[i]);
             if (el) spare.delete(files[i]);
-            else el = this.makeStripItem(files[i]);
+            else {
+                // (as wide as the room kept for it, until its picture's here)
+                const offs = this.stripOffsets();
+                el = this.makeStripItem(files[i]);
+                if (!win.even) this.setStripShape(el, (offs[i + 1] - offs[i] - win.gap) / win.h);
+            }
             win.tiles.set(files[i], el);
             return el;
         };
@@ -3695,12 +3821,15 @@ const app = {
             win.before.style.width = '0px';
             win.after.style.display = 'none';
             win.base = win.before.offsetLeft;
-            if (!win.pitch) win.pitch = Math.max(8, strip.clientHeight - 16) + win.gap;
+            win.even = even;
+            win.h = Math.max(8, strip.clientHeight - 16);
+            if (!win.pitch) win.pitch = win.h + win.gap;
+            win.offs = null;
         }
-        const place = (pitch) => {
+        const place = () => {
             const x = (left !== null ? left : strip.scrollLeft) - win.base;
-            const screen = Math.max(1, Math.ceil(strip.clientWidth / pitch));
-            const first = Math.floor(x / pitch), last = Math.floor((x + strip.clientWidth) / pitch);
+            const first = this.stripIndex(x), last = this.stripIndex(x + strip.clientWidth);
+            const screen = last - first + 1;
             if (!force && win.end > win.start && win.start <= Math.max(0, first - (screen >> 1)) && win.end - 1 >= Math.min(n - 1, last + (screen >> 1))) return false;
             const from = Math.max(0, Math.min(n - 1, first - screen));
             return { start: from, end: Math.min(n, Math.max(from, last + screen) + 1) };
@@ -3720,26 +3849,22 @@ const app = {
             win.after.before(back);
             win.start = start;
             win.end = end;
-            const size = (s, k) => {
-                s.style.display = k > 0 ? '' : 'none';
-                s.style.width = k > 0 ? `${k * win.pitch - win.gap}px` : '0px';
-            };
-            size(win.before, start);
-            size(win.after, n - end);
+            this.stripSpacers();
         };
-        const want = place(win.pitch);
+        const want = place();
         if (want) {
             apply(want);
-            // The real spacing, measured when it's built again (not as it
+            // A theme's real spacing, measured when it's built again (not as it
             // moves: a layout read in the middle of its writes, every time)
-            if (force || !win.measured) {
+            if (win.even && (force || !win.measured)) {
                 const a = win.tiles.get(files[win.start]), b = win.tiles.get(files[win.start + 1]);
                 const pitch = a && b ? b.offsetLeft - a.offsetLeft : a ? a.offsetWidth + win.gap : 0;
                 if (pitch > 0) win.measured = true;
                 if (pitch > 0 && Math.abs(pitch - win.pitch) > 0.5) {
                     win.pitch = pitch;
+                    win.offs = null;
                     force = true;
-                    apply(place(pitch));
+                    apply(place());
                 }
             }
         }
@@ -3758,7 +3883,7 @@ const app = {
         const strip = this.elements.thumbnailStrip;
         const i = win.files.indexOf(file);
         if (i < 0 || !strip.clientWidth) return null;
-        strip.scrollLeft = Math.max(0, win.base + i * win.pitch - (strip.clientWidth - win.pitch) / 2);
+        strip.scrollLeft = Math.max(0, this.stripCenter(i, strip.clientWidth));
         this.updateStripWindow();
         return file._stripEl && file._stripEl.isConnected ? file._stripEl : null;
     },
@@ -3768,6 +3893,7 @@ const app = {
         div.className = 'thumb-item';
         div._file = file;
         file._stripEl = div;
+        this.setStripShape(div, this.stripShape(file));
         // Built as the window moves: it starts highlighted if it's the one
         if (file === this.currentFile) {
             div.classList.add('active');
@@ -3837,14 +3963,13 @@ const app = {
             // Where it is, worked out: its item may not be built yet
             const i = win.files.indexOf(file);
             if (i < 0 || !win.pitch) return;
-            // (centered on the item itself: the spacing less the gap)
-            target = win.base + i * win.pitch - (w - (win.pitch - (win.gap || 0))) / 2;
+            target = this.stripCenter(i, w);
         } else {
             const el = file._stripEl;
             if (!el || !el.isConnected) return;
             target = el.offsetLeft - (w - el.offsetWidth) / 2;
         }
-        target = Math.max(0, Math.round(target));
+        target = this._stripAt = Math.max(0, Math.round(target));
         if (Math.abs(strip.scrollLeft - target) > 1) strip.scrollLeft = target;
         if (win) {
             this.updateStripWindow({ left: target });

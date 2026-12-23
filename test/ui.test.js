@@ -1591,6 +1591,83 @@ const PHOTO_SCENES = fs.readFileSync(path.join(__dirname, 'scenes.js'), 'utf8');
         await page.close();
     }
 
+    console.log('the film strip shows whole photos at their own shapes');
+    {
+        const { page, issues } = await newPage(browser, `${baseUrl}/index.html`);
+        // A small folder, and a huge one (only the photos in view are built)
+        for (const n of [30, 1200]) {
+            const r = await page.evaluate(async (n) => {
+                const wait = (ms) => new Promise(res => setTimeout(res, ms));
+                const near = (a, b, d = 1.5) => Math.abs(a - b) <= d;
+                app.uiPrefs.thumbContain = true;
+                app.uiPrefs.stripHeight = 0;
+                app.applyUiPrefs();
+                const bytes = [await makeRealJpeg(300, 200), await makeRealJpeg(200, 300), await makeRealJpeg(400, 200)];
+                app.files = Array.from({ length: n }, (_, i) => makeFakeFile(`s${String(i).padStart(4, '0')}.jpg`, bytes[i % 3], 'image/jpeg'));
+                document.getElementById('main-interface').classList.remove('hidden');
+                app.sortFiles(false);
+                app.renderThumbnails();
+                const f = app.files, strip = document.getElementById('thumbnail-strip');
+                const at = (i) => f[i]._stripEl;
+                const loaded = async () => { for (let k = 0; k < 100; k++) { await wait(50); const v = [...strip.querySelectorAll('.thumb-item')].filter(e => { const b = e.getBoundingClientRect(); return b.right > 0 && b.left < innerWidth; }); if (v.length && v.every(e => { const i = e.querySelector('img'); return i && i.naturalWidth; })) break; } await wait(80); };
+                const middle = (i) => { const b = at(i).getBoundingClientRect(), s = strip.getBoundingClientRect(); return b.left + b.width / 2 - s.left - s.width / 2; };
+                const out = { n, windowed: !!app._stripWin };
+                app.openSingle(f[15]);
+                await loaded();
+                const h = at(15).offsetHeight;
+                out.height = strip.offsetHeight;
+                out.shapes = near(at(15).offsetWidth, h * 1.5) && near(at(16).offsetWidth, h / 1.5) && near(at(17).offsetWidth, h * 2);
+                out.middle = near(middle(15), 0, 3);
+                // Scrolled by hand: photos taking their shape don't move the ones in view
+                strip.scrollLeft = 0;
+                await loaded();
+                strip.scrollLeft = at(1).offsetLeft + 4; // (the first one just out of view)
+                await wait(80);
+                const mark = at(4), was = mark.getBoundingClientRect().left;
+                f[0]._thumbShape = 1;
+                at(0).querySelector('img').remove();
+                app.setStripShape(at(0), 1);
+                await wait(80);
+                out.still = near(mark.getBoundingClientRect().left, was, 1.5) && near(at(0).offsetWidth, h);
+                // Turned on its side: its item turns too, and the photo fills it
+                app.openSingle(f[15]);
+                await loaded();
+                app.turnThumb(at(15).querySelector('img'), 90);
+                f[15].pendingRotation = 90;
+                app.applyPreviewRotation(f[15]);
+                await wait(300);
+                const b = at(15).getBoundingClientRect(), i = at(15).querySelector('img').getBoundingClientRect();
+                out.turned = near(b.width, h / 1.5) && near(i.width, b.width) && near(i.height, b.height) && near(i.left, b.left) && near(middle(15), 0, 3);
+                f[15].pendingRotation = 0;
+                app.applyPreviewRotation(f[15]);
+                // Filled squares, and back
+                app.toggleThumbnailFit();
+                await wait(150);
+                out.squares = near(at(16).offsetWidth, h) && near(at(17).offsetWidth, h) && near(middle(15), 0, 3);
+                app.toggleThumbnailFit();
+                await wait(150);
+                out.whole = near(at(17).offsetWidth, h * 2) && near(middle(15), 0, 3);
+                // Dragged taller, then its usual height again
+                app.setStripHeight(120);
+                await wait(150);
+                out.tall = strip.offsetHeight === 120 && near(at(17).offsetWidth, 208, 2);
+                app.elements.stripResize.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }));
+                await wait(150);
+                out.usual = strip.offsetHeight === out.height && app.uiPrefs.stripHeight === 0;
+                // The last one
+                app.openSingle(f[n - 1]);
+                await loaded();
+                const e = at(n - 1).getBoundingClientRect(), s = strip.getBoundingClientRect();
+                out.last = at(n - 1).classList.contains('active') && e.right <= s.right && e.right > s.right - 40;
+                return out;
+            }, n);
+            const ok = ['shapes', 'middle', 'still', 'turned', 'squares', 'whole', 'tall', 'usual', 'last'].filter(k => !r[k]);
+            check(`${n} photos: each at its own shape, the open one in the middle, and steady as they load`, !ok.length && r.height === 56 && r.windowed === (n > 1000), JSON.stringify(r));
+        }
+        check('film strip: no JS errors', issues.errors.length === 0, issues.errors.join('; '));
+        await page.close();
+    }
+
     console.log('menus: compact ones are as tight as the pills');
     {
         const { page, issues } = await newPage(browser, `${baseUrl}/index.html`);
@@ -6454,8 +6531,9 @@ const PHOTO_SCENES = fs.readFileSync(path.join(__dirname, 'scenes.js'), 'utf8');
             await frame();
             const s = files()[1200]._stripEl;
             out.strip = strip.querySelectorAll('.thumb-item').length < 200 && !!s && s.isConnected && s.classList.contains('active');
-            const pitch = app._stripWin.pitch;
-            out.stripPlace = !!s && Math.abs(s.offsetLeft - app._stripWin.base - 1200 * pitch) < 1;
+            // (where the strip has worked out it is, though most of the ones before it aren't built)
+            const mid = s && s.offsetLeft + s.offsetWidth / 2 - strip.scrollLeft;
+            out.stripPlace = !!s && Math.abs(s.offsetLeft - app._stripWin.base - app.stripOffsets()[1200]) < 1 && Math.abs(mid - strip.clientWidth / 2) < 2;
             app.loadIndex(app.getCurrentIndex() + 1);
             await frame();
             out.stripNext = !!files()[1201]._stripEl && files()[1201]._stripEl.classList.contains('active') && !s.classList.contains('active');

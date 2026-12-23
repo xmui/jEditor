@@ -6323,7 +6323,7 @@ const PROJECT = `
                 out.panelBack = getComputedStyle($('adj-panel')).display !== 'none' && $('adjust-editor').querySelector('.side-edge-right').classList.contains('hidden') && !app.uiPrefs.panelsHidden.adjust;
                 // The film strip is Photos' own, moved in: its items, its height
                 out.strip = Modes.strip === $('thumbnail-strip') && Modes.strip.parentElement === $('adjust-editor') && Modes.strip.children.length === 3 && Modes.strip.children[0].classList.contains('active')
-                    && Modes.strip.children[0].classList.contains('thumb-item') && Math.round(Modes.strip.getBoundingClientRect().height) === app.uiPrefs.stripHeight
+                    && Modes.strip.children[0].classList.contains('thumb-item') && Modes.strip.getBoundingClientRect().height === parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--strip-height'))
                     && $('strip-resize').parentElement === $('adjust-editor');
                 // Another photo from the strip: still in Adjust, on that one
                 step = 'strip';
