@@ -7129,7 +7129,8 @@ const PHOTO_SCENES = fs.readFileSync(path.join(__dirname, 'scenes.js'), 'utf8');
             // the photo starts under the top pills, never under them
             const strip = document.getElementById('thumbnail-strip');
             const ib = document.getElementById('info-panel').getBoundingClientRect();
-            out.cardRoom = !strip.classList.contains('hidden') && ib.bottom <= strip.getBoundingClientRect().top - 12;
+            const room = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--gutter'));
+            out.cardRoom = room >= 10 && !strip.classList.contains('hidden') && ib.bottom <= strip.getBoundingClientRect().top - Math.min(12, room);
             const pillB = document.querySelector('header .file-info').getBoundingClientRect().bottom;
             out.underPills = app.viewBox().top >= pillB + 8
                 && document.getElementById('current-image').getBoundingClientRect().top >= pillB + 8;

@@ -51,6 +51,7 @@
     --ctl-sm: 28px;      /* dense icon buttons, chips (hit area padded to 44) */
     --ctl-md: 32px;      /* buttons and fields in panels */
     --ctl-lg: 44px;      /* primary actions, floating toolbars */
+    --pill-btn: calc(var(--ctl-lg) - 8px); /* a button inside a floating toolbar */
     --hit-min: 44px;     /* invisible hit area around small controls */
     --icon-sm: 16px;
     --icon-md: 20px;
@@ -479,6 +480,22 @@
        whichever glass Settings has */
     --menu-bg: color-mix(in srgb, var(--bg-surface) 72%, transparent);
     --menu-filter: blur(40px) saturate(180%);
+}
+
+/* ---- Density: compact (what jEditor starts with), in its own look ----
+   As tight as a pro app's, with the words the same size, so the photos get
+   the room. Comfortable keeps the bigger controls (above), and on a touch
+   screen both stay a finger's size (style.css) */
+@media not all and (pointer: coarse) {
+    :root:not([data-skin])[data-density="compact"] {
+        --ctl-lg: 34px;
+        --ctl-md: 28px;
+        --ctl-sm: 26px;
+        --pill-btn: 28px;
+        --icon-md: 18px;
+        --gutter: 10px;
+        --row: 26px;
+    }
 }
 
 /* Opaque glass (Settings), Reduce transparency or Increase contrast: the
