@@ -4477,6 +4477,48 @@ const PROJECT = `
         await page.close();
     }
 
+    // ---- Paint: as many layers as it allows ----
+    // More than the 16 pictures kept: the first ones were closed before
+    // they were drawn, and saving or exporting failed
+    if (wanted('paintmany')) {
+        console.log('paint: a painting with every layer allowed is kept, saved and shown whole (paint.js: remember, prepare)');
+        const { page, issues } = await open();
+        const r = await page.evaluate(async () => {
+            let step = 'start';
+            try {
+                const c = document.createElement('canvas'); c.width = 240; c.height = 40;
+                c.getContext('2d').fillStyle = '#fff'; c.getContext('2d').fillRect(0, 0, 240, 40);
+                await openProject('many', { 'm.png': await canvasBlob(c) });
+                const f = app.files[0], n = Paint.MAX_LAYERS;
+                app.openSingle(f);
+                await app.enterPaint();
+                await until(() => PaintEditor.ready);
+                const P = PaintEditor;
+                step = 'layers';
+                while (P.layers.length < n) P.addLayer();
+                // A stripe on each
+                P.layers.forEach((l, i) => { const g = l.canvas.getContext('2d'); g.fillStyle = `rgb(${i * 10}, 0, 0)`; g.fillRect(i * 10, 0, 10, 40); l.changed = true; });
+                P.pushHistory && P.pushHistory();
+                await app.savePaint();
+                const kept = f._edit && f._edit.paint ? f._edit.paint.layers.length : 0;
+                const stripes = (cv) => { const px = cv.getContext('2d').getImageData(0, 20, 240, 1).data; let k = 0; for (let i = 0; i < n; i++) if (px[(i * 10 + 5) * 4] === i * 10 && px[(i * 10 + 5) * 4 + 1] === 0) k++; return k; };
+                const blank = () => { const cv = document.createElement('canvas'); cv.width = 240; cv.height = 40; return cv; };
+                // Adjust holds a photo's layers for as long as it's open
+                step = 'held';
+                const held = await Paint.prepare(f._edit);
+                step = 'saved';
+                const bmp = await createImageBitmap(await app.renderEdited(f, await f.handle.getFile()));
+                const saved = blank(); saved.getContext('2d').drawImage(bmp, 0, 0);
+                step = 'held, drawn';
+                const shown = blank(); Paint.composite(shown, held);
+                return { kept, saved: stripes(saved), shown: stripes(shown) };
+            } catch (e) { return { error: step + ': ' + e.message }; }
+        });
+        check('paint: all 24 layers are kept, are in the photo as saved, and are drawn from what Adjust holds', r.kept === 24 && r.saved === 24 && r.shown === 24, JSON.stringify(r));
+        check('paint (many layers): no JS errors', issues.errors.length === 0, issues.errors.join('; '));
+        await page.close();
+    }
+
     // ---- Paint: adjustment layers ----
     if (wanted('paintadj')) {
         console.log('paint: adjustment layers (paint-editor.js, paint.js)');

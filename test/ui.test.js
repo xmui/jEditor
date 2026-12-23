@@ -3067,6 +3067,41 @@ const PHOTO_SCENES = fs.readFileSync(path.join(__dirname, 'scenes.js'), 'utf8');
         await page.close();
     }
 
+    // The top bar names the photo you're on and where it is, whatever way
+    // you got to it in the grid (it kept the last one, or the page's own
+    // "filename.jpg 1 / 50")
+    console.log('grid: the top bar shows the current photo');
+    {
+        const { page, issues } = await newPage(browser, `${baseUrl}/index.html`);
+        const r = await page.evaluate(async () => {
+            const out = {};
+            const sleep = (ms) => new Promise(res => setTimeout(res, ms));
+            const until = async (f) => { for (let i = 0; i < 100 && !f(); i++) await sleep(20); };
+            const root = makeDir('Order'), sub = makeDir('Smith');
+            const put = async (d, n) => { const h = makeHandle(n, await makeRealJpeg(90, 60, { color: 'teal' }), 'image/jpeg'); d._files.set(n, h); };
+            for (const n of ['a1.jpg', 'a2.jpg', 'a3.jpg']) await put(root, n);
+            for (const n of ['s1.jpg', 's2.jpg']) await put(sub, n);
+            root._dirs.set('Smith', sub);
+            root.values = async function* () { yield* root._files.values(); yield* root._dirs.values(); };
+            sub.values = async function* () { yield* sub._files.values(); };
+            const bar = () => `${document.getElementById('file-name-text').textContent} ${document.getElementById('file-count').textContent}`;
+            await app.openDirectory(root, { scope: 'Smith' });
+            await until(() => app.viewMode === 'grid' && !app.isLoading);
+            out.atFolder = bar();
+            Folders.setScope('');
+            app.contextItemsFor(app.files.find(f => f.name === 'a2.jpg')._gridEl, false);
+            out.rightClicked = bar();
+            app.removeFilesFromApp([app.currentFile]);
+            out.nextAfterDelete = bar();
+            return out;
+        });
+        check('opened at one of its folders, the top bar has that folder\'s first photo', r.atFolder === 's1.jpg 1 / 2', JSON.stringify(r));
+        check('a photo right-clicked in the grid is the one in the top bar', r.rightClicked === 'a2.jpg 2 / 3', JSON.stringify(r));
+        check('the current photo deleted in the grid: the top bar has the next one', r.nextAfterDelete === 'a3.jpg 2 / 2', JSON.stringify(r));
+        check('no page errors', issues.errors.length === 0, issues.errors.join(' | '));
+        await page.close();
+    }
+
     console.log('viewer: open, instant navigation, grid, read-only');
     {
         const { page, issues } = await newPage(browser, `${baseUrl}/index.html`);
@@ -9193,6 +9228,24 @@ const PHOTO_SCENES = fs.readFileSync(path.join(__dirname, 'scenes.js'), 'utf8');
             out.undoInside = Adjust.a.exposure === 0;
             key('Z', { ctrlKey: true, shiftKey: true });
             out.redoInside = Adjust.a.exposure === 1;
+            // A step of a slider touches its own row and nothing else in the
+            // panel (words put in again, the same, had the browser restyle
+            // much of the window at every step); and a number typed that
+            // comes to what it was is put right
+            step = 'slider step';
+            const exp = document.getElementById('adj-exposure'), expRow = exp.closest('.adj-row');
+            const seen = new MutationObserver(() => {});
+            seen.observe(Adjust.root, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ['style'] });
+            exp.value = '1.5'; exp.dispatchEvent(new Event('input')); exp.dispatchEvent(new Event('change'));
+            const touched = seen.takeRecords();
+            seen.disconnect();
+            const others = [...new Set(touched.filter(m => !expRow.contains(m.target)).map(m => m.target.id || m.target.className || m.target.nodeName))];
+            out.sliderStep = Adjust.a.exposure === 1.5 && touched.length > 0 && !others.length || 'also changed: ' + others.join(', ');
+            const expNum = expRow.querySelector('.adj-num');
+            expNum.value = ''; Adjust.sync();
+            out.numberBack = expNum.value === '1.50';
+            key('z', { ctrlKey: true });
+            out.sliderStepUndone = Adjust.a.exposure === 1 && expNum.value === '1.00' && exp.value === '1';
             // A look: one line in Basic, its menu the films by process; one
             // chosen goes on, with an amount, and None takes it off
             step = 'looks';
@@ -9470,6 +9523,7 @@ const PHOTO_SCENES = fs.readFileSync(path.join(__dirname, 'scenes.js'), 'utf8');
         check('adjust: part of jEditor in a release, nothing to turn on (the mode switch and the menu offer it)', r.onShown, JSON.stringify(r));
         check('adjust: E opens it on the GPU, with a histogram', r.open, JSON.stringify(r));
         check('adjust: sliders change the photo and its histogram live; Ctrl+Z / Ctrl+Shift+Z inside; \\ shows before', r.live && r.undoInside && r.redoInside && r.beforeShown, JSON.stringify(r));
+        check('adjust: a step of a slider changes only its own row in the panel, and its number is always put right', r.sliderStep === true && r.numberBack && r.sliderStepUndone, JSON.stringify([r.sliderStep, r.numberBack, r.sliderStepUndone]));
         check('adjust: Look is one line whose menu has the films by process; one chosen goes on (with Amount), None takes it off', r.lookMenu && r.lookOn && r.lookOff, JSON.stringify(r));
         check('adjust: picking a look opens its sliders; Contrast and Fade change the look, shown as modified, and Reset puts it back', r.dialOpen && r.dialled && r.faded && r.dialReset, JSON.stringify(r));
         check('adjust: Save as a look keeps the look as dialled in under Your looks, with rename, duplicate and delete on its right-click; a photo done with it keeps it', r.saved && r.listed && r.ownOn && r.duplicated && r.deleted, JSON.stringify(r));
