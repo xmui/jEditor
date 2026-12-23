@@ -434,6 +434,7 @@ const Motion = {
             hl.style.height = on.offsetHeight + 'px';
         };
         place();
+        seg.classList.add('glides');
         // Its buttons are made again for each mode (modes.js), which takes
         // the highlight out: put back, it moves from where it was
         new MutationObserver(() => {
@@ -443,9 +444,10 @@ const Motion = {
         // Placed at once when it's first shown, or shown again, or sized, so
         // it never slides in from the edge
         new ResizeObserver(() => {
-            seg.classList.remove('glides');
+            hl.style.transition = 'none';
             place();
-            if (seg.offsetWidth) requestAnimationFrame(() => seg.classList.add('glides'));
+            void hl.offsetWidth;
+            hl.style.transition = '';
         }).observe(seg);
     }
 };
